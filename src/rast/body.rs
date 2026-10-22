@@ -37,35 +37,44 @@ use crate::ast::{self, CommKind, IrqKind, Statement, Type};
 use crate::error::Diagnostic;
 
 use super::expr::{call, fail, lower, Scope};
-use super::id::{BodyVarId, ChanId, EventId, IdVec, PdId, ProcId};
+use super::id::{BodyVarId, ChanId, EventId, IdVec, ImportId, PdId, ProcId};
 use super::scope::{BodyScope, Outer};
-use super::{Expr, TypeRef, VarRef};
+use super::{Entry, EventDecl, Expr, Import, ProcessDecl, TypeRef, VarRef};
 
 /// Every body of a project: one [`Body`] per program, by the
 /// program's id.
 pub type Bodies = IdVec<PdId, Body>;
 
-/// A program's body: its events' and processes' bodies, by their ids.
+/// A program's code: its imports, its events and processes, each its
+/// signature beside its body, and its entry points.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Body {
-    /// Each event's body.
+    /// Imports, in source order.
+    pub imports: IdVec<ImportId, Import>,
+    /// Each event, in source order.
     pub events: IdVec<EventId, EventBody>,
-    /// Each process's body.
+    /// Each process, in source order.
     pub processes: IdVec<ProcId, ProcBody>,
+    /// Platform entry points, each bound to its process.
+    pub entries: Vec<Entry>,
 }
 
-/// An event's variables and statements.
+/// An event: its signature, variables and statements.
 #[derive(Debug, Clone, Serialize)]
 pub struct EventBody {
+    /// Its signature.
+    pub sig: EventDecl,
     /// Every variable: the carriers, in order, then the declarations in source order.
     pub body_vars: IdVec<BodyVarId, BodyVar>,
     /// The statements.
     pub body: Vec<Stmt>,
 }
 
-/// A process's variables and term.
+/// A process: its signature, variables and term.
 #[derive(Debug, Clone, Serialize)]
 pub struct ProcBody {
+    /// Its signature.
+    pub sig: ProcessDecl,
     /// Every variable: the parameters, in order, then `x: T;` declarations and
     /// receive binders in source order.
     pub body_vars: IdVec<BodyVarId, BodyVar>,
@@ -206,6 +215,7 @@ pub enum Stmt {
 /// Lower `ast`'s body, its parameters its first body vars.
 pub(super) fn process(
     ast: &ast::ProcessDecl,
+    sig: ProcessDecl,
     entry: bool,
     outer: &Outer<'_, '_>,
     errors: &mut Vec<Diagnostic>,
@@ -218,6 +228,7 @@ pub(super) fn process(
     w.signature(&ast.params, BodyVarKind::Param, &ast.span, "parameter");
     let body = w.proc(&ast.body).unwrap_or(Proc::Skip);
     ProcBody {
+        sig,
         body_vars: take(&mut w.body_vars),
         body,
     }
@@ -226,6 +237,7 @@ pub(super) fn process(
 /// Lower `ast`'s statements, its carriers its first body vars.
 pub(super) fn event(
     ast: &ast::EvtDecl,
+    sig: EventDecl,
     outer: &Outer<'_, '_>,
     errors: &mut Vec<Diagnostic>,
 ) -> EventBody {
@@ -233,6 +245,7 @@ pub(super) fn event(
     w.signature(&ast.carriers, BodyVarKind::Carrier, &ast.span, "carrier");
     let body = ast.body.iter().filter_map(|s| w.stmt(s)).collect();
     EventBody {
+        sig,
         body_vars: take(&mut w.body_vars),
         body,
     }
@@ -560,25 +573,24 @@ mod tests {
     }
 
     /// The body of process `name`, and its signature's parameter count.
-    fn proc<'r>(env: &Env, bodies: &'r Bodies, name: &str) -> &'r ProcBody {
-        let p = &env.programs[PdId::new(0)];
-        let (id, _) = p
+    fn proc<'r>(bodies: &'r Bodies, name: &str) -> &'r ProcBody {
+        let (_, body) = bodies[PdId::new(0)]
             .processes
             .iter_enumerated()
-            .find(|(_, q)| q.name == name)
+            .find(|(_, q)| q.sig.name == name)
             .expect("declared");
-        &bodies[PdId::new(0)].processes[id]
+        body
     }
 
     #[test]
     fn a_binder_passed_to_a_helper_is_its_argument() {
-        let (env, bodies, _) = program(
+        let (_, bodies, _) = program(
             "proc P() { c?v -> Helper(v); }
              proc Helper(w: byte) { e.w -> Skip; }
              evt e.|p: byte|: x.f(p);",
         )
         .expect("builds");
-        let p = proc(&env, &bodies, "P");
+        let p = proc(&bodies, "P");
         let v = BodyVarId::new(0);
         assert_eq!(
             p.body_vars[v].kind,
@@ -591,7 +603,7 @@ mod tests {
         };
         assert_eq!(*binder, v);
         assert!(matches!(&**rest, Proc::Ref { args, .. } if args == &[VarRef::Body(v)]));
-        let helper = proc(&env, &bodies, "Helper");
+        let helper = proc(&bodies, "Helper");
         let Proc::Prefix(Event::Comp { carriers, .. }, _) = &helper.body else {
             panic!("e.w -> Skip");
         };
@@ -621,19 +633,19 @@ mod tests {
 
     #[test]
     fn sibling_branches_bind_the_same_name_twice() {
-        let (env, bodies, warnings) = program(
+        let (_, bodies, warnings) = program(
             "proc P() { [g > 0] c?v -> e.v -> Skip [] [g == 0] c?v -> e.v -> Skip; }
              evt e.|p: byte|: x.f(p);",
         )
         .expect("builds");
         assert!(warnings.is_empty());
-        assert_eq!(proc(&env, &bodies, "P").body_vars.len(), 2);
+        assert_eq!(proc(&bodies, "P").body_vars.len(), 2);
     }
 
     #[test]
     fn a_local_is_in_scope_for_the_rest_of_its_sequence() {
-        let (env, bodies, _) = program("proc P() { t: int; [t > 0] Skip; }").expect("builds");
-        let p = proc(&env, &bodies, "P");
+        let (_, bodies, _) = program("proc P() { t: int; [t > 0] Skip; }").expect("builds");
+        let p = proc(&bodies, "P");
         let Proc::Seq(items) = &p.body else {
             panic!("a sequence");
         };

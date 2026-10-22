@@ -28,21 +28,14 @@ use super::system::{report, structure, Mapping};
 use super::tree::{index, reject_duplicates, type_ref, Names};
 use super::{Body, Env, ProcBody, Struct, TypeRef};
 
-/// A `.fi` program: the implementation of one protection domain.
+/// A `.fi` program's data: what its PD holds beside its code, the
+/// [`Body`].
 #[derive(Debug, Clone, Serialize)]
 pub struct Program {
-    /// Imports, in source order.
-    pub imports: IdVec<ImportId, Import>,
     /// Program-local structs, in source order.
     pub structs: IdVec<LocalStructId, Struct>,
-    /// Global variables, in source order.
+    /// Local variables, in source order: the PD's state.
     pub locals: IdVec<LocalVarId, LocalVar>,
-    /// Events, in source order.
-    pub events: IdVec<EventId, EventDecl>,
-    /// Processes, in source order.
-    pub processes: IdVec<ProcId, ProcessDecl>,
-    /// Platform entry points, each bound to its process.
-    pub entries: Vec<Entry>,
 }
 
 /// `import "file" as alias;`.
@@ -131,14 +124,10 @@ pub(super) fn build<'s>(
     };
     declarations(p, &mut cx);
     let mut program = Program {
-        imports: IdVec::new(),
         structs: IdVec::new(),
         locals: IdVec::new(),
-        events: IdVec::new(),
-        processes: IdVec::new(),
-        entries: Vec::new(),
     };
-    imports(p, env, foreign, &mut cx, &mut program);
+    let imports = imports(p, env, foreign, &mut cx);
     for s in &p.structs {
         match structure(s, names, Some(&cx.local)) {
             Ok(s) => {
@@ -167,21 +156,27 @@ pub(super) fn build<'s>(
             Err(message) => cx.error(message, &v.span),
         }
     }
-    for evt in &p.events {
-        program.events.push(EventDecl {
-            name: evt.name.clone(),
-            carriers: cx.types(&evt.carriers, &evt.span),
-            span: evt.span.clone(),
-        });
-    }
-    for proc in &p.processes {
-        program.processes.push(ProcessDecl {
-            name: proc.name.clone(),
-            params: cx.types(&proc.params, &proc.span),
-            span: proc.span.clone(),
-        });
-    }
-    program.entries = p
+    let sigs = Sigs {
+        events: p
+            .events
+            .iter()
+            .map(|evt| EventDecl {
+                name: evt.name.clone(),
+                carriers: cx.types(&evt.carriers, &evt.span),
+                span: evt.span.clone(),
+            })
+            .collect(),
+        processes: p
+            .processes
+            .iter()
+            .map(|proc| ProcessDecl {
+                name: proc.name.clone(),
+                params: cx.types(&proc.params, &proc.span),
+                span: proc.span.clone(),
+            })
+            .collect(),
+    };
+    let entries = p
         .entry_bindings
         .iter()
         .map(|b| Entry {
@@ -190,17 +185,26 @@ pub(super) fn build<'s>(
             process: ProcId::new(b.process),
         })
         .collect();
-    let (rast, paddr_reads) = rast(p, &program, base, &env.modules, &mut cx);
+    let (body, paddr_reads) = rast(p, imports, sigs, entries, base, &env.modules, &mut cx);
     for m in paddr_reads {
         env.mappings[m].paddr_read = true;
     }
-    (program, rast)
+    (program, body)
 }
 
-/// Lower every process and event body of `program`.
+/// A program's event and process signatures, before their bodies.
+struct Sigs {
+    events: IdVec<EventId, EventDecl>,
+    processes: IdVec<ProcId, ProcessDecl>,
+}
+
+/// Lower every process and event body of `p`, each beside its signature,
+/// into the program's [`Body`] with its imports and entries.
 fn rast(
     p: &ast::Program,
-    program: &Program,
+    imports: IdVec<ImportId, Import>,
+    sigs: Sigs,
+    entries: Vec<Entry>,
     mappings: usize,
     modules: &IdVec<ModuleId, ForeignModule>,
     cx: &mut Cx<'_, '_>,
@@ -220,7 +224,7 @@ fn rast(
             p.processes.iter().map(|q| q.params.len()).collect(),
             p.events.iter().map(|e| e.carriers.len()).collect(),
         ),
-        imports: &program.imports,
+        imports: &imports,
         modules,
         process_vars: HashMap::new(),
         paddr_reads: RefCell::new(BTreeSet::new()),
@@ -228,10 +232,10 @@ fn rast(
     let processes: IdVec<ProcId, ProcBody> = p
         .processes
         .iter()
-        .enumerate()
-        .map(|(i, ast)| {
-            let entry = program.entries.iter().any(|e| e.process.index() == i);
-            body::process(ast, entry, &outer, cx.errors)
+        .zip(sigs.processes.into_iter_enumerated())
+        .map(|(ast, (id, sig))| {
+            let entry = entries.iter().any(|e| e.process == id);
+            body::process(ast, sig, entry, &outer, cx.errors)
         })
         .collect();
     for (body, ast) in processes.iter().zip(&p.processes) {
@@ -245,12 +249,20 @@ fn rast(
     let events = p
         .events
         .iter()
-        .map(|ast| body::event(ast, &outer, cx.errors))
+        .zip(sigs.events.into_iter_enumerated())
+        .map(|(ast, (_, sig))| body::event(ast, sig, &outer, cx.errors))
         .collect();
-    (Body { events, processes }, outer.paddr_reads.into_inner())
+    let paddr_reads = outer.paddr_reads.into_inner();
+    let body = Body {
+        imports,
+        events,
+        processes,
+        entries,
+    };
+    (body, paddr_reads)
 }
 
-/// What building one program's declarations reads and reports to.
+/// What building one program reads and reports to.
 struct Cx<'a, 's> {
     names: &'a Names<'s>,
     /// The program's own structs, which a type looks in first.
@@ -290,8 +302,8 @@ fn imports(
     env: &mut Env,
     foreign: &mut ForeignModules,
     cx: &mut Cx<'_, '_>,
-    program: &mut Program,
-) {
+) -> IdVec<ImportId, Import> {
+    let mut out = IdVec::new();
     for import in &p.imports {
         let Some(kind) = ForeignKind::of(&import.path) else {
             cx.error(
@@ -324,7 +336,7 @@ fn imports(
                 .expect("a file the store names is in it until taken");
             env.modules.push(module)
         });
-        program.imports.push(Import {
+        out.push(Import {
             alias: import.alias.clone(),
             lang: kind.lang(),
             header: kind.header(),
@@ -333,6 +345,7 @@ fn imports(
             span: import.span.clone(),
         });
     }
+    out
 }
 
 /// Reject a program's duplicate declarations, each kind its own namespace,
@@ -427,11 +440,11 @@ mod tests {
 
     #[test]
     fn declarations_are_built_in_source_order() {
-        let env = resolved(&[("a", A)]).expect("builds").0;
-        let p = &env.programs[PdId::new(0)];
+        let (env, bodies, _) = resolved(&[("a", A)]).expect("builds");
+        let p = &bodies[PdId::new(0)];
         assert_eq!(env.pds[PdId::new(0)].name, "a");
         assert_eq!(env.programs.len(), 2, "b's program is empty");
-        let names: Vec<_> = p.processes.iter().map(|q| q.name.as_str()).collect();
+        let names: Vec<_> = p.processes.iter().map(|q| q.sig.name.as_str()).collect();
         assert_eq!(names, ["Init", "Notified", "Helper"]);
         let entries: Vec<_> = p
             .entries
@@ -494,15 +507,14 @@ mod tests {
 
     #[test]
     fn parameters_and_carriers_open_their_bodys_locals() {
-        let (env, bodies, _) = resolved(&[("a", A)]).expect("builds");
-        let p = &env.programs[PdId::new(0)];
+        let (_, bodies, _) = resolved(&[("a", A)]).expect("builds");
         let b = &bodies[PdId::new(0)];
         // The signature has the types; the body's first vars the names.
-        assert_eq!(p.processes[ProcId::new(2)].params.len(), 1);
+        assert_eq!(b.processes[ProcId::new(2)].sig.params.len(), 1);
         let helper = &b.processes[ProcId::new(2)];
         assert_eq!(helper.body_vars[BodyVarId::new(0)].kind, BodyVarKind::Param);
         assert!(helper.body_vars[BodyVarId::new(0)].ty.is_none());
-        assert_eq!(p.events[EventId::new(0)].carriers.len(), 1);
+        assert_eq!(b.events[EventId::new(0)].sig.carriers.len(), 1);
         let e = &b.events[EventId::new(0)];
         assert_eq!(e.body_vars[BodyVarId::new(0)].name, "p");
         assert_eq!(e.body_vars[BodyVarId::new(0)].kind, BodyVarKind::Carrier);
@@ -515,9 +527,9 @@ mod tests {
             proc Init() { Skip; }
             @bind(microkit.notified)
             proc Notified() { Skip; }"#;
-        let env = resolved(&[("a", A), ("b", b)]).expect("builds").0;
+        let (env, bodies, _) = resolved(&[("a", A), ("b", b)]).expect("builds");
         assert_eq!(env.modules.len(), 1);
-        let module = |p: usize| env.programs[PdId::new(p)].imports[ImportId::new(0)].module;
+        let module = |p: usize| bodies[PdId::new(p)].imports[ImportId::new(0)].module;
         assert_eq!(module(0), module(1));
     }
 

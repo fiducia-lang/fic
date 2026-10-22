@@ -1,8 +1,8 @@
-//! One `.fi` program, typed. Its declarations ([`Program`], in the
-//! [`TyEnv`](super::TyEnv)): its imports with their signatures (Φ), its
-//! local structs laid out, its locals typed. Its bodies
-//! ([`Body`], in [`Bodies`](super::Bodies)): each event's and
-//! process's variables and term, typed.
+//! One `.fi` program, typed. Its data ([`Program`], in the
+//! [`TyEnv`](super::TyEnv)): its local structs laid out, its locals
+//! typed. Its code ([`Body`], in [`Bodies`](super::Bodies)): its imports
+//! with their signatures (Φ), each event's and process's signature beside
+//! its variables and term, typed, and its entry points.
 //!
 //! A parameter or carrier takes its signature's type, a receive binder
 //! its channel's payload type, every other variable its declared type.
@@ -25,22 +25,14 @@ use super::body::{BodyVar, Proc, Stmt};
 use super::system::{Channel, Layouts, Struct};
 use super::ty::{fn_sig, lower, FnSig, Ty, TyNames, Values};
 
-/// A `.fi` program's declarations, typed: the implementation of one
-/// protection domain.
+/// A `.fi` program's data, typed: what its PD holds beside its code, the
+/// [`Body`].
 #[derive(Debug, Clone, Serialize)]
 pub struct Program {
-    /// Imports, in source order, each with Φ.
-    pub imports: IdVec<ImportId, Import>,
     /// Program-local structs, laid out.
     pub structs: IdVec<LocalStructId, Struct>,
-    /// Global variables, typed.
+    /// Local variables, typed: the PD's state.
     pub locals: IdVec<LocalVarId, LocalVar>,
-    /// Events' signatures, as written; their bodies are [`EventBody`]s.
-    pub events: IdVec<EventId, rast::EventDecl>,
-    /// Processes' signatures, as written; their bodies are [`ProcBody`]s.
-    pub processes: IdVec<ProcId, rast::ProcessDecl>,
-    /// Platform entry points, each bound to its process.
-    pub entries: Vec<rast::Entry>,
 }
 
 /// `import "file" as alias;`, with the signatures of the file's functions.
@@ -75,28 +67,36 @@ pub struct LocalVar {
     pub span: Range<usize>,
 }
 
-/// A program's body, typed: its events' and processes' bodies, by their
-/// ids.
+/// A program's code, typed: its imports with Φ, its events and processes,
+/// each its signature beside its body, and its entry points.
 #[derive(Debug, Clone, Serialize)]
 pub struct Body {
-    /// Each event's body.
+    /// Imports, in source order, each with Φ.
+    pub imports: IdVec<ImportId, Import>,
+    /// Each event, in source order.
     pub events: IdVec<EventId, EventBody>,
-    /// Each process's body.
+    /// Each process, in source order.
     pub processes: IdVec<ProcId, ProcBody>,
+    /// Platform entry points, each bound to its process.
+    pub entries: Vec<rast::Entry>,
 }
 
-/// An event's variables and statements.
+/// An event: its signature as written, its variables and statements.
 #[derive(Debug, Clone, Serialize)]
 pub struct EventBody {
+    /// Its signature.
+    pub sig: rast::EventDecl,
     /// Every variable: the carriers, in order, then the declarations in source order.
     pub body_vars: IdVec<BodyVarId, BodyVar>,
     /// The statements.
     pub body: Vec<Stmt>,
 }
 
-/// A process's variables and term.
+/// A process: its signature as written, its variables and term.
 #[derive(Debug, Clone, Serialize)]
 pub struct ProcBody {
+    /// Its signature.
+    pub sig: rast::ProcessDecl,
     /// Every variable: the parameters, in order, then `x: T;` declarations and
     /// receive binders in source order.
     pub body_vars: IdVec<BodyVarId, BodyVar>,
@@ -111,7 +111,8 @@ pub(super) struct VarTables {
     pub processes: IdVec<ProcId, IdVec<BodyVarId, BodyVar>>,
 }
 
-/// Type one program's declarations. `None` when one does not type.
+/// Type one program's data: its local structs and locals. `None` when one
+/// does not type.
 pub(super) fn build(
     env: &Env,
     pd: PdId,
@@ -134,12 +135,8 @@ pub(super) fn build(
         .collect::<Option<Vec<_>>>()
         .map(IdVec::from_iter);
     Some(Program {
-        imports: imports(env, p),
         structs: structs?,
         locals: locals?,
-        events: p.events.clone(),
-        processes: p.processes.clone(),
-        entries: p.entries.clone(),
     })
 }
 
@@ -162,36 +159,28 @@ pub(super) fn variables(
     let mut typed = |who: String, sig: Sig<'_>, table| {
         vars(table, &who, sig, values, chans, names, &file, errors)
     };
-    let events: Vec<Option<IdVec<BodyVarId, BodyVar>>> = p
+    let events: Vec<Option<IdVec<BodyVarId, BodyVar>>> = rast
         .events
-        .iter()
-        .zip(rast.events.iter_mut())
-        .map(|(e, body)| {
+        .iter_mut()
+        .map(|e| {
+            let table = take(&mut e.body_vars);
             let sig = Sig {
-                types: &e.carriers,
-                span: &e.span,
+                types: &e.sig.carriers,
+                span: &e.sig.span,
             };
-            typed(
-                format!("event '{}'", e.name),
-                sig,
-                take(&mut body.body_vars),
-            )
+            typed(format!("event '{}'", e.sig.name), sig, table)
         })
         .collect();
-    let processes: Vec<Option<IdVec<BodyVarId, BodyVar>>> = p
+    let processes: Vec<Option<IdVec<BodyVarId, BodyVar>>> = rast
         .processes
-        .iter()
-        .zip(rast.processes.iter_mut())
-        .map(|(q, body)| {
+        .iter_mut()
+        .map(|q| {
+            let table = take(&mut q.body_vars);
             let sig = Sig {
-                types: &q.params,
-                span: &q.span,
+                types: &q.sig.params,
+                span: &q.sig.span,
             };
-            typed(
-                format!("process '{}'", q.name),
-                sig,
-                take(&mut body.body_vars),
-            )
+            typed(format!("process '{}'", q.sig.name), sig, table)
         })
         .collect();
     Some(VarTables {
@@ -200,9 +189,9 @@ pub(super) fn variables(
     })
 }
 
-/// The imports with Φ: each read file's signatures, lowered in this
-/// program's struct scope.
-fn imports(env: &Env, p: &rast::Program) -> IdVec<ImportId, Import> {
+/// The imports of `body` with Φ: each read file's signatures, lowered in
+/// its program `p`'s struct scope.
+pub(super) fn imports(env: &Env, p: &rast::Program, body: &rast::Body) -> IdVec<ImportId, Import> {
     let struct_ref = |name: &str| {
         let local = p.structs.iter_enumerated().find(|(_, s)| s.name == name);
         let system = env.structs.iter_enumerated().find(|(_, s)| s.name == name);
@@ -212,7 +201,7 @@ fn imports(env: &Env, p: &rast::Program) -> IdVec<ImportId, Import> {
             (None, None) => None,
         }
     };
-    p.imports
+    body.imports
         .iter()
         .map(|i| Import {
             alias: i.alias.clone(),
@@ -427,7 +416,7 @@ mod tests {
             e.body_vars[BodyVarId::new(1)].ty,
             Ty::Prim(PrimitiveType::Int64)
         );
-        assert_eq!(p.entries.len(), 2);
+        assert_eq!(bodies.entries.len(), 2);
     }
 
     #[test]
@@ -517,7 +506,7 @@ mod tests {
              void send(struct Packet p);\n",
         )
         .expect("builds");
-        let phi = &tast.tenv.programs[PdId::new(0)].imports[ImportId::new(0)].phi;
+        let phi = &tast.bodies[PdId::new(0)].imports[ImportId::new(0)].phi;
         let err = phi[0].as_ref().expect_err("a local struct");
         assert!(err.contains("local struct 'Rbd'"), "{err}");
         // A data-layer struct is the driver's to name.
@@ -527,7 +516,7 @@ mod tests {
     #[test]
     fn phi_holds_each_imported_functions_signature() {
         let tast = program();
-        let phi = &tast.tenv.programs[PdId::new(0)].imports[ImportId::new(0)].phi;
+        let phi = &tast.bodies[PdId::new(0)].imports[ImportId::new(0)].phi;
         assert_eq!(phi.len(), 2);
         let f = phi[0].as_ref().expect("lowers");
         assert_eq!(f.params, vec![Ty::Prim(PrimitiveType::UInt64)]);

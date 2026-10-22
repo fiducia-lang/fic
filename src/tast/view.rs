@@ -19,7 +19,7 @@ pub struct ProgramView<'a> {
 }
 
 impl<'a> ProgramView<'a> {
-    /// Program `id`: its declarations in `tenv`, its bodies in `tast`.
+    /// Program `pd`: its data in `tast.tenv`, its code in `tast.bodies`.
     #[must_use]
     pub fn new(tast: &'a Tast, pd: PdId) -> Self {
         Self {
@@ -35,7 +35,7 @@ impl<'a> ProgramView<'a> {
         self.body
     }
 
-    /// The program's declarations, typed.
+    /// The program's data, typed: its local structs and locals.
     #[must_use]
     pub fn decls(&self) -> &'a Program {
         &self.tenv.programs[self.pd]
@@ -82,7 +82,7 @@ impl<'a> ProgramView<'a> {
     /// A call's import alias and function name.
     #[must_use]
     pub fn callee(&self, callee: &Callee) -> (&'a str, &'a str) {
-        let alias = &self.decls().imports[callee.import].alias;
+        let alias = &self.body.imports[callee.import].alias;
         let function =
             &self.tenv.modules[callee.function.module].ffi[callee.function.index as usize];
         (alias, &function.name)

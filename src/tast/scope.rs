@@ -7,7 +7,9 @@ use std::ops::Range;
 use std::path::Path;
 
 use crate::error::Diagnostic;
-use crate::rast::{BodyVarId, Callee, ConstId, Env, IdVec, PdId, StructRef, VarRef};
+use crate::rast::{
+    self, BodyVarId, Callee, ConstId, Env, IdVec, ImportId, PdId, StructRef, VarRef,
+};
 use crate::ty::value::ConstValue;
 
 use super::body::BodyVar;
@@ -15,7 +17,7 @@ use super::program::VarTables;
 use super::system::{Const, Layouts, Struct};
 use super::tree::Typed;
 use super::ty::{FnSig, Ty, TyNames, Values};
-use super::Program;
+use super::{Import, Program};
 
 /// Where an expression is typed: the site, the project, and what every
 /// diagnostic is prefixed with.
@@ -53,6 +55,11 @@ pub(super) enum Site<'a> {
         tables: &'a VarTables,
         /// The program the body is in.
         pd: PdId,
+        /// The program's code as resolved: its signatures, read while
+        /// its bodies are typed.
+        written: &'a rast::Body,
+        /// The program's imports, with Φ.
+        imports: &'a IdVec<ImportId, Import>,
         /// The body's variables.
         body_vars: &'a IdVec<BodyVarId, BodyVar>,
     },
@@ -75,6 +82,26 @@ impl<'a> Scope<'a> {
     pub(super) fn program(&self) -> &'a Program {
         match self.site {
             Site::Body { typed, pd, .. } => &typed.programs[pd],
+            Site::System { .. } => panic!("a constant is in no program"),
+        }
+    }
+
+    /// The resolved code of a body site's program: its signatures.
+    ///
+    /// # Panics
+    ///
+    /// At a system site: a constant is in no program.
+    pub(super) fn written(&self) -> &'a rast::Body {
+        match self.site {
+            Site::Body { written, .. } => written,
+            Site::System { .. } => panic!("a constant is in no program"),
+        }
+    }
+
+    /// The imports of a body site's program, with Φ.
+    fn imports(&self) -> &'a IdVec<ImportId, Import> {
+        match self.site {
+            Site::Body { imports, .. } => imports,
             Site::System { .. } => panic!("a constant is in no program"),
         }
     }
@@ -220,14 +247,14 @@ impl<'a> Scope<'a> {
     /// Every call resolves to a read function (`rast`), and a constant
     /// cannot call, so this is a body's.
     pub(super) fn signature(&self, callee: &Callee) -> &'a Result<FnSig, String> {
-        &self.program().imports[callee.import].phi[callee.function.index as usize]
+        &self.imports()[callee.import].phi[callee.function.index as usize]
     }
 
     /// `alias.f`, as a diagnostic names a call.
     pub(super) fn callee_name(&self, callee: &Callee) -> String {
         match self.site {
             Site::Body { .. } => {
-                let alias = &self.program().imports[callee.import].alias;
+                let alias = &self.imports()[callee.import].alias;
                 let function =
                     &self.env.modules[callee.function.module].ffi[callee.function.index as usize];
                 format!("{alias}.{}", function.name)

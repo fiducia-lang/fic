@@ -19,12 +19,11 @@ pub fn build(tast: &Tast) -> Result<System> {
     let Tast { tenv, bodies } = tast;
     let programs = bodies
         .iter_enumerated()
-        .map(|(pd, program)| {
-            let decls = &tenv.programs[pd];
-            let entries = EntryPoints::resolve(&tenv.pds[pd].name, &decls.entries)?;
+        .map(|(pd, body)| {
+            let entries = EntryPoints::resolve(&tenv.pds[pd].name, &body.entries)?;
             Ok(Orchestration {
-                init: to_ccfg(decls, program, entries.init),
-                notified: to_ccfg(decls, program, entries.notified),
+                init: to_ccfg(body, entries.init),
+                notified: to_ccfg(body, entries.notified),
             })
         })
         .collect::<Result<_>>()?;

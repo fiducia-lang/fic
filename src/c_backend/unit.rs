@@ -116,7 +116,7 @@ fn pd_unit(
     let body = view.body();
     let decls = view.decls();
     let pd = &view.tenv.pds[view.pd];
-    let imports = &decls.imports;
+    let imports = &body.imports;
     if orchestration.init.edges.iter().any(Edge::blocks) {
         bail!(
             "{}: the `microkit.init` process must not contain channel receives \
@@ -331,11 +331,11 @@ static void fic_hang(void) {{
 /// never matters.
 fn prototypes(names: CView<'_>) -> String {
     let mut out = String::from("/* ── Forward declarations ── */\n");
-    for (id, evt) in names.decls().events.iter_enumerated() {
+    for (id, evt) in names.body().events.iter_enumerated() {
         let _ = writeln!(
             out,
             "static void {}({});",
-            names.spelling.event(&evt.name),
+            names.spelling.event(&evt.sig.name),
             params(names, id)
         );
     }
@@ -376,7 +376,7 @@ fn evt_fn(names: CView<'_>, id: EventId) -> String {
     }
     format!(
         "static void {}({}) {{\n{}}}\n",
-        names.spelling.event(&names.decls().events[id].name),
+        names.spelling.event(&names.body().events[id].sig.name),
         params(names, id),
         indent(&body, 1)
     )
@@ -384,7 +384,7 @@ fn evt_fn(names: CView<'_>, id: EventId) -> String {
 
 /// Render an event's carrier list as a C parameter list.
 fn params(names: CView<'_>, id: EventId) -> String {
-    let carriers = names.decls().events[id].carriers.len();
+    let carriers = names.body().events[id].sig.carriers.len();
     if carriers == 0 {
         return "void".to_string();
     }
@@ -414,10 +414,9 @@ const MICROKIT_ENTRY_POINTS: [&str; 3] = ["init", "notified", "protected"];
 /// contract `cml_main` expects — its memory, and `cml_exit`/`cml_err`.
 fn pancake_section(names: ProgramView<'_>) -> Result<String> {
     let body = names.body();
-    let decls = names.decls();
     let pd = names.tenv.pds[names.pd].name.as_str();
     // Over every export, called or not: cake compiles the whole file.
-    for import in decls.imports.iter() {
+    for import in body.imports.iter() {
         if import.lang != ForeignLang::Pancake {
             continue;
         }
@@ -450,14 +449,14 @@ fn pancake_section(names: ProgramView<'_>) -> Result<String> {
     let mut declared = HashSet::new();
     for site in call_sites(body) {
         let callee = *site.callee;
-        if decls.imports[callee.import].lang != ForeignLang::Pancake {
+        if body.imports[callee.import].lang != ForeignLang::Pancake {
             continue;
         }
         let (alias, name) = names.callee(&callee);
         if !declared.insert(name) {
             continue;
         }
-        let sig = decls.imports[callee.import].phi[callee.function.index as usize]
+        let sig = body.imports[callee.import].phi[callee.function.index as usize]
             .as_ref()
             .map_err(|_| anyhow!("{pd}: no C signature for Pancake function `{alias}.{name}`"))?;
         let ret = sig

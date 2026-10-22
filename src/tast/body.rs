@@ -159,7 +159,7 @@ pub(super) fn statements(
                 let rast::ExprKind::Call { callee, args } = &e.kind else {
                     unreachable!("a call statement is a call")
                 };
-                match call(callee, args, false, &e.span, cx, errors) {
+                match call(*callee, args, false, &e.span, cx, errors) {
                     Some(c) if all_constants(&c.args, cx, errors) => out.push(Stmt::Call(c)),
                     _ => ok = false,
                 }

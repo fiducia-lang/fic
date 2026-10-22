@@ -7,11 +7,12 @@
 //! fic reads the imported source itself and records each exported function
 //! as an AST node (rustc's `ast::ForeignMod`/`ForeignItemKind::Fn`, but
 //! derived rather than hand-written). One [`ForeignModule`] per imported
-//! file is loaded into [`ForeignModules`], beside the AST, and moved into
-//! `rast` by the first import of it; `rast` indexes its functions like any
-//! other declaration, and the type
-//! system projects a [`ForeignFn`] to a function type (`ty::foreign`, one
-//! lowering per language).
+//! file is loaded into [`ForeignModules`], beside the AST, numbered by its
+//! `ModuleId`, with each program's imported files (`links`). `rast` resolves
+//! an `alias.f` to the export and keeps each called function once, by
+//! `FfnId`; the type system projects it to a function type (`ty::foreign`,
+//! one lowering per language). The backends read the files and the links
+//! from the store.
 //!
 //! Signatures are kept in a **surface** form ([`ForeignType`]): the type as
 //! the foreign language spells it, reduced to what any C-ABI boundary can
@@ -49,5 +50,5 @@ pub use extract::{extract, Lift};
 pub use load::{load, parse, Reader};
 pub use module::{
     Annotation, ForeignContract, ForeignFn, ForeignKind, ForeignLang, ForeignModule,
-    ForeignModules, ForeignParam, ForeignType,
+    ForeignModules, ForeignParam, ForeignType, Link,
 };

@@ -417,8 +417,10 @@ mod tests {
     use super::*;
     use crate::ast::Fiducia;
     use crate::base::{ChanId, Idx, PdId};
+    use crate::frontend::front_end;
     use crate::rast::build;
     use crate::rast::env::ast_of;
+    use crate::tast::build as build_tast;
     use crate::tast::env::built;
     use crate::tast::Tast;
 
@@ -442,7 +444,7 @@ mod tests {
     /// The typed environment of `fiducia`.
     fn rast_of(fiducia: &Fiducia) -> TyEnv {
         let (rast, _) = build(fiducia, &ForeignModules::new()).unwrap();
-        crate::tast::build(rast).unwrap().0.tenv
+        build_tast(rast, &ForeignModules::new()).unwrap().0.tenv
     }
 
     #[test]
@@ -536,7 +538,7 @@ mod tests {
                 "ProtectionDomain pd1(100, 32, 1000, 100000);\nLow MemoryRegion mr1(0x1000);",
                 &[("pd1", &program)],
             );
-            let front = crate::frontend::front_end(&fiducia, &ForeignModules::new()).unwrap();
+            let front = front_end(&fiducia, &ForeignModules::new()).unwrap();
             to_sdf(&config, &front.tenv).unwrap()
         };
         // Microkit keeps `SysSetVarKind` private: read the kind's Debug form.

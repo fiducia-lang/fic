@@ -70,13 +70,13 @@ pub(super) fn c_expr<'a>(
     }
 }
 
-/// `alias.f(args)` as C: the bare function name.
+/// `alias.f(args)` as C: the function's own name.
 pub(super) fn c_call<'a>(
     names: CView<'a>,
     body_vars: &'a IdVec<BodyVarId, BodyVar>,
     call: &'a tast::Call,
 ) -> String {
-    let (_, name) = names.callee(&call.callee);
+    let name = &names.tenv.ffis[call.callee].name;
     let args: Vec<String> = call
         .args
         .iter()

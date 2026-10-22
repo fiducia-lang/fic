@@ -1,8 +1,8 @@
 //! One `.fi` program, typed. Its data, its locals, in the
-//! [`TyEnv`](super::TyEnv). Its code, its [`Body`] in
-//! [`Bodies`]: its imports with their signatures (Φ), each
+//! [`TyEnv`](super::TyEnv). Its code, its [`Body`] in [`Bodies`]: each
 //! event's and process's signature beside its variables and term, typed,
-//! and its entry points.
+//! and its entry points. And the foreign functions the programs call, each
+//! typed once (`type_ffis`).
 //!
 //! A parameter or carrier takes its signature's type, a receive binder
 //! its channel's payload type, every other variable its declared type.
@@ -10,53 +10,29 @@
 
 use std::mem::take;
 use std::ops::Range;
-use std::path::PathBuf;
 
 use serde::Serialize;
 
 use crate::base::{
-    BodyVarId, BodyVarKind, ChanId, Entry, EventDecl, EventId, IdVec, Idx, ImportId, ModuleId,
-    PdId, ProcId, ProcessDecl, TypeRef,
+    BodyVarId, BodyVarKind, ChanId, Entry, EventDecl, EventId, FfnId, IdVec, Idx, PdId, ProcId,
+    ProcessDecl, TypeRef,
 };
 use crate::error::Diagnostic;
-use crate::foreign::ForeignLang;
+use crate::foreign::ForeignModules;
 use crate::rast::{self, Env};
 
 use super::body::{BodyVar, Proc, Stmt};
-use super::env::{Channel, LocalVar, LocalVars};
-use super::ty::{fn_sig, lower, FnSig, Values};
-
-/// `import "file" as alias;`, with the signatures of the file's functions.
-#[derive(Debug, Clone, Serialize)]
-pub struct Import {
-    /// The alias calls are written through.
-    pub alias: String,
-    /// The language, from the extension.
-    pub lang: ForeignLang,
-    /// Whether a C import is a header (separate driver) rather than a file
-    /// inlined into the unit.
-    pub header: bool,
-    /// The path as written, relative to the project.
-    pub path: PathBuf,
-    /// The file it loaded.
-    pub module: ModuleId,
-    /// Φ: one entry per function of the file, in its order: its
-    /// signature, or why fic cannot express it.
-    pub phi: Vec<Result<FnSig, String>>,
-    /// Byte span in the `.fi`.
-    pub span: Range<usize>,
-}
+use super::env::{Channel, ForeignFn, LocalVar, LocalVars};
+use super::ty::{fn_sig, lower, Values};
 
 /// The typed bodies: one [`Body`] per program, by the program's
 /// id.
 pub type Bodies = IdVec<PdId, Body>;
 
-/// A program's code, typed: its imports with Φ, its events and processes,
-/// each its signature beside its body, and its entry points.
+/// A program's code, typed: its events and processes, each its signature
+/// beside its body, and its entry points.
 #[derive(Debug, Clone, Serialize)]
 pub struct Body {
-    /// Imports, in source order, each with Φ.
-    pub imports: IdVec<ImportId, Import>,
     /// Each event, in source order.
     pub events: IdVec<EventId, EventBody>,
     /// Each process, in source order.
@@ -171,30 +147,43 @@ pub(super) fn variables(
     })
 }
 
-/// The imports of `body` with Φ: each read file's signatures, lowered
-/// against the `.fis`'s structs.
-pub(super) fn imports(env: &Env, body: &rast::Body) -> IdVec<ImportId, Import> {
+/// Each called foreign function, its signature lowered against the
+/// `.fis`'s structs in its file's language; `None` when one has no fic
+/// type, each reported at its declaration.
+pub(super) fn type_ffis(
+    env: &Env,
+    foreign: &ForeignModules,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<IdVec<FfnId, ForeignFn>> {
     let struct_id = |name: &str| {
         env.structs
             .iter_enumerated()
             .find_map(|(id, s)| (s.name == name).then_some(id))
     };
-    body.imports
-        .iter()
-        .map(|i| Import {
-            alias: i.alias.clone(),
-            lang: i.lang,
-            header: i.header,
-            path: i.path.clone(),
-            module: i.module,
-            phi: env.modules[i.module]
-                .exports
-                .iter()
-                .map(|f| fn_sig(f, i.lang, &struct_id))
-                .collect(),
-            span: i.span.clone(),
-        })
-        .collect()
+    let mut out = IdVec::new();
+    let mut ok = true;
+    for f in env.ffis.iter() {
+        let module = &foreign.modules[f.module];
+        match fn_sig(f, module.lang(), &struct_id) {
+            Ok(sig) => {
+                out.push(ForeignFn {
+                    name: f.name.clone(),
+                    module: f.module,
+                    sig,
+                    span: f.span.clone(),
+                });
+            }
+            Err(why) => {
+                errors.push(Diagnostic::at(
+                    format!("'{}' has a type fic cannot express: {why}", f.name),
+                    f.span.clone(),
+                    module.file.display().to_string(),
+                ));
+                ok = false;
+            }
+        }
+    }
+    ok.then_some(out)
 }
 
 /// A body's signature: its parameters' or carriers' types, the body's
@@ -268,7 +257,9 @@ fn role(kind: BodyVarKind) -> &'static str {
 mod tests {
     use super::*;
     use crate::ast::PrimitiveType;
-    use crate::base::{ChanId, Endpoint, Idx, LocalVarId, Mapping, MappingId, PdId, StructId};
+    use crate::base::{
+        ChanId, Endpoint, FfnId, Idx, LocalVarId, Mapping, MappingId, PdId, StructId,
+    };
     use crate::tast::env::{built, built_with};
     use crate::tast::{ProgramView, Tast, Ty};
 
@@ -412,14 +403,14 @@ mod tests {
     }
 
     #[test]
-    fn phi_holds_each_imported_functions_signature() {
+    fn each_called_function_is_typed_once() {
         let tast = program();
-        let phi = &tast.bodies[PdId::new(0)].imports[ImportId::new(0)].phi;
-        assert_eq!(phi.len(), 2);
-        let f = phi[0].as_ref().expect("lowers");
-        assert_eq!(f.params, vec![Ty::Prim(PrimitiveType::UInt64)]);
-        assert_eq!(f.ret, Some(Ty::Prim(PrimitiveType::UInt64)));
-        assert!(phi[1].as_ref().expect("lowers").params.is_empty());
+        // `io.f` is never called.
+        assert_eq!(tast.tenv.ffis.len(), 1);
+        let g = &tast.tenv.ffis[FfnId::new(0)];
+        assert_eq!(g.name, "g");
+        assert!(g.sig.params.is_empty());
+        assert_eq!(g.sig.ret, Some(Ty::Prim(PrimitiveType::UInt64)));
     }
 
     #[test]

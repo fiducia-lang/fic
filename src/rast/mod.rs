@@ -24,6 +24,5 @@ pub mod system;
 mod vaddr;
 
 pub use body::{Bodies, Body, BodyVar, Comm, Event, EventBody, Proc, ProcBody, Stmt};
-pub use env::{build, Channel, Const, Env, Field, LocalVar, LocalVars, Rast, Struct};
+pub use env::{build, Channel, Const, Env, Field, ForeignFn, LocalVar, LocalVars, Rast, Struct};
 pub use expr::{Expr, ExprKind};
-pub use program::Import;

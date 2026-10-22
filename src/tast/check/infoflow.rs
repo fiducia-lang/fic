@@ -37,7 +37,7 @@ use crate::tast::TyEnv;
 ///     // One program per protection domain, by position.
 ///     let fiducia = Fiducia { system, programs: vec![program] };
 ///     let (rast, _) = fic::rast::build(&fiducia, &ForeignModules::new()).unwrap();
-///     let (tast, _) = fic::tast::build(rast).unwrap();
+///     let (tast, _) = fic::tast::build(rast, &ForeignModules::new()).unwrap();
 ///     infoflow(&tast.tenv)
 /// };
 /// assert!(flows("High").is_ok());

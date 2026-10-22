@@ -42,6 +42,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::C;
+use crate::base::FfnId;
 use crate::foreign::contract::{FnContract, Term, UnaryOp};
 use crate::foreign::{ForeignFn, ForeignLang, ForeignModule, Lift};
 
@@ -123,7 +124,12 @@ impl Lift for C {
     }
 
     // One Frama-C run per file; a failure loses only the contracts.
-    fn lift(&self, module: &ForeignModule, consts: &[&str]) -> Result<HashMap<String, FnContract>> {
+    fn lift(
+        &self,
+        module: &ForeignModule,
+        functions: &[(FfnId, &str)],
+        consts: &[&str],
+    ) -> Result<HashMap<FfnId, FnContract>> {
         if module.contracts.is_empty() {
             return Ok(HashMap::new());
         }
@@ -139,9 +145,10 @@ impl Lift for C {
             }
         };
         let mut out = HashMap::new();
-        for f in &module.exports {
-            if let Some(spec) = specs.get(&f.name) {
-                out.insert(f.name.clone(), from_foreign(f, spec, consts)?);
+        for &(id, name) in functions {
+            let f = module.export(name).expect("a called function is exported");
+            if let Some(spec) = specs.get(name) {
+                out.insert(id, from_foreign(f, spec, consts)?);
             }
         }
         Ok(out)

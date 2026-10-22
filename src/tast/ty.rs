@@ -5,16 +5,16 @@
 //! `Addr(None)`, and an address known to point into a region, `m.vaddr`,
 //! is `Addr(Some(m))`, a subtype of `Addr(None)`. An array length is
 //! folded and keeps the const it was written as, which the C backend
-//! spells. A foreign signature lowers through `ty::foreign::lowering`, its
-//! struct names resolved against the `.fis`'s; one fic cannot represent is
-//! an `Err` in Φ saying why.
+//! spells. A called foreign function's signature lowers through
+//! `ty::foreign::lowering`, its struct names resolved against the `.fis`'s;
+//! one fic cannot represent is an error saying why.
 
 use serde::Serialize;
 
 use crate::ast::PrimitiveType;
 use crate::base::{self, ConstId, IdVec, MrId, StructId, TypeRef};
-use crate::foreign::{ForeignFn, ForeignLang, ForeignType};
-use crate::rast::Env;
+use crate::foreign::{ForeignLang, ForeignType};
+use crate::rast::{self, Env};
 use crate::ty::foreign::lowering;
 use crate::ty::value::ConstValue;
 use crate::ty::width::{width, Width};
@@ -48,7 +48,7 @@ pub struct ArrayLen {
 
 /// A foreign function's signature, `τ̄ → τ`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct FnSig {
+pub struct FfnSig {
     /// Parameter types, in order.
     pub params: Vec<Ty>,
     /// Result type; `None` for a procedure.
@@ -231,7 +231,7 @@ pub(super) fn size_of(
     }
 }
 
-/// Φ's entry for `f`: its signature, or why fic cannot express it (a
+/// `f`'s signature in fic's types, or why fic cannot express it (a
 /// parameter or a non-`void` return with no fic type). `structs` resolves
 /// a struct name against the `.fis`'s.
 ///
@@ -239,10 +239,10 @@ pub(super) fn size_of(
 ///
 /// Which parameter, or the return, has no fic type.
 pub(super) fn fn_sig(
-    f: &ForeignFn,
+    f: &rast::ForeignFn,
     lang: ForeignLang,
     structs: &dyn Fn(&str) -> Option<StructId>,
-) -> Result<FnSig, String> {
+) -> Result<FfnSig, String> {
     let mut params = Vec::with_capacity(f.params.len());
     for (i, p) in f.params.iter().enumerate() {
         let ty = foreign(&p.ty, lang, structs).ok_or_else(|| {
@@ -265,7 +265,7 @@ pub(super) fn fn_sig(
                 .ok_or_else(|| format!("it returns '{}', which has no fic type", spell(t)))?,
         ),
     };
-    Ok(FnSig {
+    Ok(FfnSig {
         params,
         ret,
         variadic: f.variadic,
@@ -301,7 +301,7 @@ fn foreign(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::base::Idx;
+    use crate::base::{Idx, ModuleId};
     use crate::foreign::ForeignParam;
 
     const FIS: &str = "struct Slot { tag: byte; }
@@ -424,8 +424,9 @@ mod tests {
             "Slot" => Some(StructId::new(0)),
             _ => None,
         };
-        let f = |ret: ForeignType, params: Vec<ForeignType>| ForeignFn {
+        let f = |ret: ForeignType, params: Vec<ForeignType>| rast::ForeignFn {
             name: "f".to_owned(),
+            module: ModuleId::new(0),
             params: params
                 .into_iter()
                 .map(|ty| ForeignParam { name: None, ty })

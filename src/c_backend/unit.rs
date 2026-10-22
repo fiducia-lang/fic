@@ -31,14 +31,14 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{bail, Context, Result};
 
 use crate::base::{BodyVarKind, EventId};
 use crate::ccfg::graph::Edge;
 use crate::ccfg::system::{Orchestration, System};
 use crate::foreign::c::header::{c_decl, c_ty};
 use crate::foreign::calls::call_sites;
-use crate::foreign::ForeignLang;
+use crate::foreign::{ForeignKind, ForeignLang, ForeignModules};
 use crate::tast::{ProgramView, Stmt, Tast, Ty};
 
 use super::machine::{
@@ -79,9 +79,9 @@ impl CFile {
 ///
 /// # Errors
 ///
-/// A PD that does not bind both entry points, an `init` process that
-/// receives, or a Pancake export C cannot call.
-pub fn generate(tast: &Tast, ccfg: &System) -> Result<Vec<CFile>> {
+/// A PD that does not bind both entry points, or an `init` process that
+/// receives.
+pub fn generate(tast: &Tast, ccfg: &System, foreign: &ForeignModules) -> Result<Vec<CFile>> {
     let tenv = &tast.tenv;
     let mut files = Vec::new();
     let has_data = !tenv.structs.is_empty() || !tenv.consts.is_empty();
@@ -89,7 +89,7 @@ pub fn generate(tast: &Tast, ccfg: &System) -> Result<Vec<CFile>> {
 
     for (id, pd) in tenv.pds.iter_enumerated() {
         let names = ProgramView::new(tast, id);
-        let content = pd_unit(names, &ccfg.programs[id], data_header.as_deref())?;
+        let content = pd_unit(names, foreign, &ccfg.programs[id], data_header.as_deref())?;
         files.push(CFile {
             name: format!("{}.c", pd.name),
             content,
@@ -105,17 +105,18 @@ pub const DATA_HEADER: &str = "gen/types.h";
 /// One program's unit, over its graphs.
 fn pd_unit(
     view: ProgramView<'_>,
+    foreign: &ForeignModules,
     orchestration: &Orchestration,
     data_header: Option<&str>,
 ) -> Result<String> {
-    let spelling = Spelling::new(view);
+    let spelling = Spelling::new(view, foreign);
     let names = CView {
         view,
         spelling: &spelling,
     };
     let body = view.body();
     let pd = &view.tenv.pds[view.pd];
-    let imports = &body.imports;
+    let files = foreign.linked(view.pd);
     if orchestration.init.edges.iter().any(Edge::blocks) {
         bail!(
             "{}: the `microkit.init` process must not contain channel receives \
@@ -141,26 +142,26 @@ fn pd_unit(
     out.push_str(&prototypes(names));
 
     let mut includes = String::new();
-    for import in imports.iter() {
-        let path = import.path.display();
-        let _ = match import.lang {
+    for file in files {
+        let path = file.path.display();
+        let _ = match file.kind {
             // Separate driver: its `.c` is compiled and linked alongside.
-            ForeignLang::C if import.header => writeln!(includes, "#include \"{path}\""),
+            ForeignKind::CHeader => writeln!(includes, "#include \"{path}\""),
             // Inlined driver. Angle form, so an import named like the PD
             // resolves to the project directory, not `build/gen/`.
-            ForeignLang::C => writeln!(includes, "#include <{path}>"),
+            ForeignKind::CSource => writeln!(includes, "#include <{path}>"),
             // No `#include`: CakeML compiles it to its own object, declared
             // in `pancake_section`.
-            ForeignLang::Pancake => continue,
+            ForeignKind::Pancake => continue,
         };
     }
     if !includes.is_empty() {
         let _ = write!(out, "/* ── Imported driver ── */\n{includes}\n");
     }
 
-    let pancake = imports.iter().any(|i| i.lang == ForeignLang::Pancake);
+    let pancake = files.iter().any(|f| f.kind == ForeignKind::Pancake);
     if pancake {
-        out.push_str(&pancake_section(names.view)?);
+        out.push_str(&pancake_section(names.view, foreign));
     }
 
     if !body.events.is_empty() {
@@ -393,63 +394,25 @@ fn params(names: CView<'_>, id: EventId) -> String {
 const PANCAKE_HEAP_BYTES: usize = 10 * 1024;
 const PANCAKE_STACK_BYTES: usize = 10 * 1024;
 
-/// The most parameters `CakeML` lets an exported function take from C.
-const PANCAKE_MAX_EXPORT_ARGS: usize = 4;
-
-/// Microkit entry points the generated C defines: an export of the same name
-/// would be a second global definition in the PD's ELF.
-const MICROKIT_ENTRY_POINTS: [&str; 3] = ["init", "notified", "protected"];
-
 /// The C side of a PD's Pancake imports: prototypes for the exports the
 /// program calls (a `.pnk` has no header to include), and the runtime
 /// contract `cml_main` expects — its memory, and `cml_exit`/`cml_err`.
-fn pancake_section(names: ProgramView<'_>) -> Result<String> {
+fn pancake_section(names: ProgramView<'_>, foreign: &ForeignModules) -> String {
     let body = names.body();
     let pd = names.tenv.pds[names.pd].name.as_str();
-    // Over every export, called or not: cake compiles the whole file.
-    for import in body.imports.iter() {
-        if import.lang != ForeignLang::Pancake {
-            continue;
-        }
-        let alias = &import.alias;
-        let ffi = &names.tenv.modules[import.module].exports;
-        for (f, sig) in ffi.iter().zip(&import.phi) {
-            // Every Pancake argument is a word: each export's signature lowers.
-            let arity = sig.as_ref().map_or(0, |sig| sig.params.len());
-            if arity > PANCAKE_MAX_EXPORT_ARGS {
-                bail!(
-                    "{pd}: Pancake export `{}` (imported as `{alias}`) takes {arity} arguments; \
-                     C can call an exported Pancake function with at most \
-                     {PANCAKE_MAX_EXPORT_ARGS} (a CakeML limit)",
-                    f.name
-                );
-            }
-            if MICROKIT_ENTRY_POINTS.contains(&f.name.as_str()) {
-                bail!(
-                    "{pd}: Pancake export `{}` (imported as `{alias}`) clashes with the \
-                     Microkit entry point the generated C defines under that name — \
-                     rename the export",
-                    f.name
-                );
-            }
-        }
-    }
-
     let mut out =
         String::from("/* ── Pancake imports: compiled by CakeML, linked alongside ── */\n");
     let mut declared = HashSet::new();
     for site in call_sites(body) {
-        let callee = *site.callee;
-        if body.imports[callee.import].lang != ForeignLang::Pancake {
+        let f = &names.tenv.ffis[site.callee];
+        if foreign.modules[f.module].lang() != ForeignLang::Pancake {
             continue;
         }
-        let (alias, name) = names.callee(&callee);
+        let name = f.name.as_str();
         if !declared.insert(name) {
             continue;
         }
-        let sig = body.imports[callee.import].phi[callee.function.index as usize]
-            .as_ref()
-            .map_err(|_| anyhow!("{pd}: no C signature for Pancake function `{alias}.{name}`"))?;
+        let sig = &f.sig;
         let ret = sig
             .ret
             .as_ref()
@@ -495,13 +458,15 @@ fn pancake_section(names: ProgramView<'_>) -> Result<String> {
          __builtin_trap();\n\
          }}\n\n"
     );
-    Ok(out)
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    use anyhow::anyhow;
 
     use crate::ast::Fiducia;
     use crate::ccfg::build as build_ccfg;
@@ -521,9 +486,9 @@ mod tests {
     fn generated(fiducia: &Fiducia, mut foreign: ForeignModules) -> Result<Vec<CFile>> {
         foreign.bind(fiducia);
         let (rast, _) = build_rast(fiducia, &foreign).expect("resolved AST");
-        let (tast, _) = build_tast(rast).map_err(|e| anyhow!("{e}"))?;
+        let (tast, _) = build_tast(rast, &foreign).map_err(|e| anyhow!("{e}"))?;
         let ccfg = build_ccfg(&tast)?;
-        generate(&tast, &ccfg)
+        generate(&tast, &ccfg, &foreign)
     }
 
     /// The C files of a project that imports nothing.
@@ -1250,42 +1215,5 @@ mod tests {
         // A PD without Pancake imports carries none of it.
         let stub = unit(&files, "a.c");
         assert!(!stub.contains("cml_"), "{stub}");
-    }
-
-    #[test]
-    fn pancake_export_with_too_many_arguments_is_rejected() {
-        let mut fiducia = project(FORWARDER_FIS, &[("dd", PANCAKE_PD)]);
-        let err = emit_with_pancake(
-            &mut fiducia,
-            "export fun 1 say() { return 0; }\n\
-             export fun 1 inc(1 r) { return r + 1; }\n\
-             export fun 1 more(1 r) { return r < 5; }\n\
-             export fun 1 five(1 a, 1 b, 1 c, 1 d, 1 e) { return a; }\n",
-        )
-        .unwrap_err()
-        .to_string();
-        // Rejected though uncalled: cake compiles the whole file.
-        assert!(err.contains("`five`"), "{err}");
-        assert!(err.contains("takes 5 arguments"), "{err}");
-        assert!(err.contains("at most 4"), "{err}");
-    }
-
-    #[test]
-    fn pancake_export_named_like_a_microkit_entry_point_is_rejected() {
-        let mut fiducia = project(FORWARDER_FIS, &[("dd", PANCAKE_PD)]);
-        let err = emit_with_pancake(
-            &mut fiducia,
-            "export fun 1 say() { return 0; }\n\
-             export fun 1 inc(1 r) { return r + 1; }\n\
-             export fun 1 more(1 r) { return r < 5; }\n\
-             export fun 1 notified(1 ch) { return ch; }\n",
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(err.contains("`notified`"), "{err}");
-        assert!(
-            err.contains("clashes with the Microkit entry point"),
-            "{err}"
-        );
     }
 }

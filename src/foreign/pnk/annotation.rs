@@ -20,6 +20,7 @@ use pancake2viper::annotation::parse_annot;
 use pancake2viper::ir::{AnnotationType, BinOpType, Expr, Quantifier, UnOpType};
 
 use super::Pancake;
+use crate::base::FfnId;
 use crate::foreign::contract::{FnContract, Term, UnaryOp};
 use crate::foreign::{ForeignContract, ForeignFn, ForeignLang, ForeignModule, Lift};
 
@@ -28,12 +29,17 @@ impl Lift for Pancake {
         "Pancake"
     }
 
-    fn lift(&self, module: &ForeignModule, consts: &[&str]) -> Result<HashMap<String, FnContract>> {
+    fn lift(
+        &self,
+        module: &ForeignModule,
+        functions: &[(FfnId, &str)],
+        consts: &[&str],
+    ) -> Result<HashMap<FfnId, FnContract>> {
         let mut out = HashMap::new();
-        for f in &module.exports {
-            if let Some(found) = module.contracts.get(&f.name) {
-                let contract = from_foreign(f, found, consts)?;
-                out.entry(f.name.clone()).or_insert(contract);
+        for &(id, name) in functions {
+            let f = module.export(name).expect("a called function is exported");
+            if let Some(found) = module.contracts.get(name) {
+                out.insert(id, from_foreign(f, found, consts)?);
             }
         }
         Ok(out)

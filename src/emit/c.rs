@@ -8,17 +8,24 @@ use anyhow::{Context, Result};
 
 use crate::c_backend::generate;
 use crate::ccfg::System;
+use crate::foreign::ForeignModules;
 use crate::tast::Tast;
 
 /// Write the generated C sources to `<dir>/build/gen/`, or `out_dir`, and
 /// return the directory written to. Every PD with a program must bind
 /// `microkit.init` and `microkit.notified`; [`generate`] reports a missing
 /// one.
-pub fn write(dir: &Path, tast: &Tast, ccfg: &System, out_dir: Option<&PathBuf>) -> Result<PathBuf> {
+pub fn write(
+    dir: &Path,
+    tast: &Tast,
+    ccfg: &System,
+    foreign: &ForeignModules,
+    out_dir: Option<&PathBuf>,
+) -> Result<PathBuf> {
     let gen_dir = out_dir.cloned().unwrap_or_else(|| dir.join("build/gen"));
     fs::create_dir_all(&gen_dir)
         .with_context(|| format!("failed to create {}", gen_dir.display()))?;
-    let files = generate(tast, ccfg)?;
+    let files = generate(tast, ccfg, foreign)?;
     for f in &files {
         f.write(&gen_dir)?;
     }

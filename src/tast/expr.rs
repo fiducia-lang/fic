@@ -13,7 +13,7 @@ use std::ops::Range;
 use serde::Serialize;
 
 use crate::ast::{BinaryOp, Lit, UnaryOp};
-use crate::base::{Callee, MappingId, VarRef};
+use crate::base::{FfnId, MappingId, VarRef};
 use crate::error::Diagnostic;
 use crate::rast;
 
@@ -91,7 +91,7 @@ pub enum ExprKind {
 #[derive(Debug, Clone, Serialize)]
 pub struct Call {
     /// What is called.
-    pub callee: Callee,
+    pub callee: FfnId,
     /// Arguments, in order.
     pub args: Vec<Expr>,
     /// The result type; `None` for a call in statement position of a
@@ -185,7 +185,7 @@ pub(super) fn expr(
         K::Binary { op, lhs, rhs } => binary(*op, lhs, rhs, expect, &e.span, cx, errors)?,
         K::Field { base, name } => field(base, name, &e.span, cx, errors)?,
         K::Call { callee, args } => {
-            let call = call(callee, args, true, &e.span, cx, errors)?;
+            let call = call(*callee, args, true, &e.span, cx, errors)?;
             let ty = call
                 .ret
                 .clone()
@@ -346,12 +346,11 @@ fn field(
     ))
 }
 
-/// Type a call against Φ: the arity, each argument by its parameter's
-/// type, and a value when `value` (a procedure has none). A signature fic
-/// cannot express is an error; no call is typed by what its context
-/// expects.
+/// Type a call against its function's signature: the arity, each argument
+/// by its parameter's type, and a value when `value` (a procedure has
+/// none); no call is typed by what its context expects.
 pub(super) fn call(
-    callee: &Callee,
+    callee: FfnId,
     args: &[rast::Expr],
     value: bool,
     span: &Range<usize>,
@@ -359,17 +358,7 @@ pub(super) fn call(
     errors: &mut Vec<Diagnostic>,
 ) -> Option<Call> {
     let name = cx.callee_name(callee);
-    let sig = match cx.signature(callee) {
-        Ok(sig) => sig,
-        Err(why) => {
-            cx.fail(
-                errors,
-                &format!("'{name}' has a type fic cannot express: {why}"),
-                span,
-            );
-            return None;
-        }
-    };
+    let sig = cx.signature(callee);
     let arity = if sig.variadic {
         args.len() >= sig.params.len()
     } else {
@@ -409,7 +398,7 @@ pub(super) fn call(
         return None;
     }
     Some(Call {
-        callee: *callee,
+        callee,
         args: typed,
         ret: sig.ret.clone(),
         span: span.clone(),
@@ -667,13 +656,14 @@ mod tests {
         };
         let e = messages("evt e: i = io.inc(i);");
         assert!(
-            e.iter().any(|m| m == "event 'e': argument 1 of 'io.inc': expected 'uint64', found 'int64'"),
+            e.iter()
+                .any(|m| m == "event 'e': argument 1 of 'inc': expected 'uint64', found 'int64'"),
             "{e:?}"
         );
         let e = messages("g: uint; evt e: g = io.inc(g, g);");
         assert!(
             e.iter()
-                .any(|m| m.contains("'io.inc' takes 1 argument(s), found 2")),
+                .any(|m| m.contains("'inc' takes 1 argument(s), found 2")),
             "{e:?}"
         );
         assert_eq!(tast.tenv.locals[PdId::new(0)][LocalVarId::new(7)].name, "g");
@@ -696,14 +686,15 @@ mod tests {
         };
         assert_eq!(call.ret, None);
         let e = ok("v: int32; evt e: v = x.poke(v);").expect_err("no value");
-        assert!(e.to_string().contains("'x.poke' returns no value"), "{e}");
+        assert!(e.to_string().contains("'poke' returns no value"), "{e}");
     }
 
-    /// A signature fic cannot express stops the build at the call; nothing
-    /// is typed by guess.
+    /// A called function's signature fic cannot express stops the build,
+    /// reported at its declaration; nothing is typed by guess. An uncalled
+    /// one is no error.
     #[test]
-    fn an_inexpressible_signature_is_an_error_at_the_call() {
-        let header = "float scale(int v, float by);\nfloat ratio(void);\n";
+    fn an_inexpressible_signature_is_an_error_when_called() {
+        let header = "float scale(int v, float by);\nfloat ratio(void);\nint ok(int v);\n";
         let ok = |body: &str| {
             built_with(
                 FIS,
@@ -715,15 +706,18 @@ mod tests {
         let e = ok("v: int32; evt e: x.scale(v, v);").expect_err("inexpressible");
         assert!(
             e.to_string().contains(
-                "'x.scale' has a type fic cannot express: parameter 2 ('by') has type 'float', which has no fic type"
+                "'scale' has a type fic cannot express: parameter 2 ('by') has type 'float', which has no fic type"
             ),
             "{e}"
         );
         let e = ok("v: int32; evt e: v = x.ratio();").expect_err("inexpressible");
         assert!(
-            e.to_string()
-                .contains("'x.ratio' has a type fic cannot express: it returns 'float', which has no fic type"),
+            e.to_string().contains(
+                "'ratio' has a type fic cannot express: it returns 'float', which has no fic type"
+            ),
             "{e}"
         );
+        assert_eq!(e.0[0].filename(), Some("x.h"));
+        ok("v: int32; evt e: v = x.ok(v);").expect("the uncalled float functions are no error");
     }
 }

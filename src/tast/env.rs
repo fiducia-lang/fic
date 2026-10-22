@@ -16,18 +16,18 @@ use serde::Serialize;
 
 use crate::ast::{ChannelKind, MemoryRegionDecl, ProtectionDomainDecl};
 use crate::base::{
-    Buffer, ChanId, ChannelEnd, Composition, ConstId, Endpoint, IdVec, Idx, ImportId, LocalVarId,
+    Buffer, ChanId, ChannelEnd, Composition, ConstId, Endpoint, FfnId, IdVec, Idx, LocalVarId,
     Mapping, MappingId, ModuleId, MrId, PdId, StructId,
 };
 use crate::error::{Diagnostic, Diagnostics};
-use crate::foreign::ForeignModule;
+use crate::foreign::ForeignModules;
 use crate::rast::{self, Env, Rast};
 use crate::ty::value::ConstValue;
 
-use super::program::{Bodies, Body, EventBody, Import, ProcBody, VarTables};
+use super::program::{Bodies, Body, EventBody, ProcBody, VarTables};
 use super::scope::{Scope, Site};
 use super::system::Layouts;
-use super::ty::{Ty, Values};
+use super::ty::{FfnSig, Ty, Values};
 use super::{body, program, system};
 use super::{Proc, Stmt};
 
@@ -67,8 +67,21 @@ pub struct TyEnv {
     /// Every mapping: each channel buffer at its two ends, then each
     /// program's own.
     pub mappings: IdVec<MappingId, Mapping>,
-    /// Every imported file, read.
-    pub modules: IdVec<ModuleId, ForeignModule>,
+    /// Every foreign function some program calls, typed.
+    pub ffis: IdVec<FfnId, ForeignFn>,
+}
+
+/// A foreign function a program calls, its signature in fic's types.
+#[derive(Debug, Clone, Serialize)]
+pub struct ForeignFn {
+    /// The symbol name.
+    pub name: String,
+    /// The file it is in, in the foreign store.
+    pub module: ModuleId,
+    /// Its signature.
+    pub sig: FfnSig,
+    /// Byte span of the declaration in its file.
+    pub span: Range<usize>,
 }
 
 /// A channel between two protection domains.
@@ -164,6 +177,7 @@ pub(super) struct Typed {
     pub structs: IdVec<StructId, Struct>,
     pub chans: IdVec<ChanId, Channel>,
     pub locals: IdVec<PdId, LocalVars>,
+    pub ffis: IdVec<FfnId, ForeignFn>,
 }
 
 /// Type the resolved AST `rast`, taking it over.
@@ -177,10 +191,11 @@ pub(super) struct Typed {
 /// # Errors
 ///
 /// A const that does not fold or fit its declared type, a struct with no
-/// fixed size, a declared type whose array length does not fold; then a
-/// variable whose type does not lower; then an expression or statement
-/// that does not type.
-pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
+/// fixed size, a declared type whose array length does not fold, a called
+/// foreign function whose signature fic cannot express; then a variable
+/// whose type does not lower; then an expression or statement that does
+/// not type.
+pub fn build(rast: Rast, foreign: &ForeignModules) -> Result<(Tast, Diagnostics), Diagnostics> {
     let Rast {
         env,
         bodies: mut rast,
@@ -196,6 +211,7 @@ pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
         .iter_enumerated()
         .map(|(pd, _)| program::type_locals(&env, pd, &values, &mut errors))
         .collect();
+    let ffis = program::type_ffis(&env, foreign, &mut errors);
     let mut warnings = Diagnostics::warnings(&mut errors);
     if !errors.is_empty() {
         return Err(failed(errors));
@@ -205,6 +221,7 @@ pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
         structs: complete(&structs),
         chans: complete(&chans),
         locals: locals.into_iter().map(|l| l.expect("typed")).collect(),
+        ffis: ffis.expect("typed"),
     };
     let values: Values = typed.consts.iter().map(|c| Some(c.value)).collect();
 
@@ -219,13 +236,8 @@ pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
     let mut bodies = IdVec::new();
     for ((id, written), tables) in rast.into_iter_enumerated().zip(tables) {
         let tables = tables.expect("typed");
-        let imports = program::imports(&env, &written);
         body::binders(id, &tables, &written, &env, &mut errors);
-        let code = Code {
-            tables,
-            written,
-            imports,
-        };
+        let code = Code { tables, written };
         if let Some(p) = typed_body(&env, &typed, id, code, &values, &mut errors) {
             bodies.push(p);
         }
@@ -244,20 +256,19 @@ pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
         irq_ids: env.irq_ids,
         locals: typed.locals,
         mappings: env.mappings,
-        modules: env.modules,
+        ffis: typed.ffis,
     };
     Ok((Tast { tenv, bodies }, warnings))
 }
 
-/// One program's code while it is typed: its variables, typed; its code
-/// as resolved; its imports, with Φ.
+/// One program's code while it is typed: its variables, typed, and its
+/// code as resolved.
 struct Code {
     tables: VarTables,
     written: rast::Body,
-    imports: IdVec<ImportId, Import>,
 }
 
-/// Type one program's body, moving its variables, signatures, imports and
+/// Type one program's body, moving its variables, signatures and
 /// entries in; `None` when one does not type.
 fn typed_body(
     env: &Env,
@@ -267,11 +278,7 @@ fn typed_body(
     values: &Values,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<Body> {
-    let Code {
-        tables,
-        written,
-        imports,
-    } = code;
+    let Code { tables, written } = code;
     let scope = |context: String, body_vars| Scope {
         env,
         values,
@@ -280,7 +287,6 @@ fn typed_body(
             tables: &tables,
             pd: id,
             written: &written,
-            imports: &imports,
             body_vars,
         },
         context: context.clone(),
@@ -339,7 +345,6 @@ fn typed_body(
         })
         .collect::<Option<_>>()?;
     Some(Body {
-        imports,
         events,
         processes,
         entries,
@@ -365,7 +370,9 @@ pub(crate) fn built(
     fis: &str,
     programs: &[(&str, &str)],
 ) -> Result<(Tast, Diagnostics), Diagnostics> {
-    build(crate::rast::env::built(fis, programs)?.0)
+    use crate::rast::env::built;
+
+    build(built(fis, programs)?.0, &ForeignModules::new())
 }
 
 /// Test support: as [`built`], with `source` read as the imported file
@@ -377,7 +384,11 @@ pub(crate) fn built_with(
     path: &str,
     source: &str,
 ) -> Result<(Tast, Diagnostics), Diagnostics> {
-    build(crate::rast::env::built_with(fis, programs, &[(path, source)])?.0)
+    use crate::rast::env::{ast_of, store};
+
+    let fiducia = ast_of(fis, programs);
+    let foreign = store(&fiducia, &[(path, source)]);
+    build(rast::build(&fiducia, &foreign)?.0, &foreign)
 }
 
 #[cfg(test)]

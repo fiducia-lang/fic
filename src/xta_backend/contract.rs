@@ -2,7 +2,7 @@
 //! functions it calls, as XTA. The one place a foreign call becomes XTA.
 
 use crate::ast::{BinaryOp, Lit, UnaryOp};
-use crate::base::{BodyVarId, Callee, EventId, IdVec, ProcId};
+use crate::base::{BodyVarId, EventId, FfnId, IdVec, ProcId};
 use crate::foreign::contract::{
     BinOp as TermBinOp, ContractTable, FnContract, Term, UnaryOp as TermUnOp,
 };
@@ -18,8 +18,8 @@ use super::xta::{
 /// clause), then the deterministic `ensures` as the `return`; `void` when
 /// there is none and the function is called only for its `assert`s. A
 /// `Term::Param` prints as its own name, which is the function's formal
-/// parameter — no call-site substitution.
-pub(super) fn pancake_function(alias: &str, contract: &FnContract) -> FnDecl {
+/// parameter — no call-site substitution. It is named [`ffi_name`].
+pub(super) fn pancake_function(contract: &FnContract) -> FnDecl {
     let params = contract
         .params
         .iter()
@@ -39,11 +39,17 @@ pub(super) fn pancake_function(alias: &str, contract: &FnContract) -> FnDecl {
     };
     FnDecl {
         ret: TypeExpr::plain(ret),
-        name: format!("{alias}_{}", contract.name),
+        name: ffi_name(&contract.name),
         params,
         body_vars: Vec::new(),
         body,
     }
+}
+
+/// The model's name for the foreign function `name`: `ffi_<name>`, apart
+/// from the event functions, which take their events' names.
+pub(super) fn ffi_name(name: &str) -> String {
+    format!("ffi_{name}")
 }
 
 /// A contract term as an XTA expression — the one place a contract becomes
@@ -143,17 +149,17 @@ impl Contracts<'_> {
                 self.expr(names, body_vars, rhs, Cx::Int),
             )),
             tast::Stmt::Call(call) => {
-                let (alias, name) = names.callee(&call.callee);
-                match self.contracts.contract(call.callee.function) {
+                let name = &names.tenv.ffis[call.callee].name;
+                match self.contracts.contract(call.callee) {
                     Some(_) => Stmt::Expr(Expr::Call {
-                        name: format!("{alias}_{name}"),
+                        name: ffi_name(name),
                         args: call
                             .args
                             .iter()
                             .map(|a| self.expr(names, body_vars, a, Cx::Int))
                             .collect(),
                     }),
-                    None => Stmt::Comment(format!("{alias}.{name}();")),
+                    None => Stmt::Comment(format!("{name}();")),
                 }
             }
         }
@@ -189,7 +195,7 @@ impl Contracts<'_> {
             }
             tast::ExprKind::Call(call) => self.call(
                 names,
-                &call.callee,
+                call.callee,
                 || call.args.iter().map(|a| sub(a, Cx::Int)).collect(),
                 cx,
             ),
@@ -222,21 +228,19 @@ impl Contracts<'_> {
     fn call(
         &self,
         names: ProgramView<'_>,
-        callee: &Callee,
+        callee: FfnId,
         args: impl FnOnce() -> Vec<Expr>,
         cx: Cx,
     ) -> Expr {
-        let (alias, name) = names.callee(callee);
-        let Some(contract) = self.contracts.contract(callee.function) else {
-            return Expr::Verbatim(format!("/* {alias}.{name}() */ 0"));
+        let name = &names.tenv.ffis[callee].name;
+        let Some(contract) = self.contracts.contract(callee) else {
+            return Expr::Verbatim(format!("/* {name}() */ 0"));
         };
         if contract.retval.is_none() {
-            return Expr::Verbatim(format!(
-                "/* {alias}.{name}(): no deterministic contract */ 0"
-            ));
+            return Expr::Verbatim(format!("/* {name}(): no deterministic contract */ 0"));
         }
         let call = Expr::Call {
-            name: format!("{alias}_{name}"),
+            name: ffi_name(name),
             args: args(),
         };
         match cx {
@@ -359,7 +363,7 @@ export fun 1 keep_playing(1 r) {
         foreign.bind(&fiducia);
         let front = front_end(&fiducia, &foreign).expect("front end");
         let contracts = if with_contracts {
-            extract(&front).unwrap()
+            extract(&front, &foreign).unwrap()
         } else {
             ContractTable::default()
         };
@@ -391,13 +395,13 @@ proc Notified() {
         let decls = decl_text(&ping.declarations);
         // The declared function: requires as assert(s), ensures as the return.
         assert!(
-            decls.contains("int io_tally(int r) {\n    assert(((0) <= (r)) && ((r) < (ROUNDS)));\n    return (r) + (1);\n}"),
+            decls.contains("int ffi_tally(int r) {\n    assert(((0) <= (r)) && ((r) < (ROUNDS)));\n    return (r) + (1);\n}"),
             "{decls}"
         );
         // The event calls it, real arguments, no textual substitution.
-        assert!(decls.contains("rounds = io_tally(rounds);"), "{decls}");
+        assert!(decls.contains("rounds = ffi_tally(rounds);"), "{decls}");
         assert!(
-            decls.contains("void say_ping() {\n    io_say_ping();\n}"),
+            decls.contains("void say_ping() {\n    ffi_say_ping();\n}"),
             "{decls}"
         );
         let guards: Vec<&str> = ping
@@ -410,19 +414,19 @@ proc Notified() {
         // (`default Skip`) is its complement, in the Lean shape
         // `!((b₁ && true) || false)`.
         assert!(
-            guards.contains(&"(io_keep_playing(rounds)) != (0)"),
+            guards.contains(&"(ffi_keep_playing(rounds)) != (0)"),
             "{guards:?}"
         );
         assert!(
             guards
                 .iter()
-                .any(|g| g.starts_with("!(") && g.contains("(io_keep_playing(rounds)) != (0)")),
+                .any(|g| g.starts_with("!(") && g.contains("(ffi_keep_playing(rounds)) != (0)")),
             "{guards:?}"
         );
 
         // Without contracts the same calls are opaque, as for C imports.
         let ping = ping_template(FI, false);
-        assert!(decl_text(&ping.declarations).contains("rounds = /* io.tally() */ 0;"));
+        assert!(decl_text(&ping.declarations).contains("rounds = /* tally() */ 0;"));
     }
 
     /// A contracted call whose value is discarded still runs, for its
@@ -443,9 +447,9 @@ proc Notified() { ball?x -> bump -> Skip; }
         let decls = decl_text(&ping.declarations);
         // The literal `1` is passed, not a substituted term.
         assert!(
-            decls.contains("void bump() {\n    io_tally(1);\n}"),
+            decls.contains("void bump() {\n    ffi_tally(1);\n}"),
             "{decls}"
         );
-        assert!(!decls.contains("// io.tally"), "{decls}");
+        assert!(!decls.contains("// tally"), "{decls}");
     }
 }

@@ -24,6 +24,7 @@ use std::collections::HashSet;
 use std::ops::Deref;
 
 use crate::base::{BodyVarId, BodyVarKind, ChanId, IdVec, Mapping, ProcId, VarRef};
+use crate::foreign::ForeignModules;
 use crate::tast::{BodyVar, ProgramView};
 
 /// C11's keywords and what the unit's headers and Microkit's entry points
@@ -101,7 +102,7 @@ const RESERVED_PREFIXES: &[&str] = &["fic_", "FIC_", "microkit_", "seL4_", "evt_
 /// The names one PD's unit has taken, and the program's locals.
 pub(super) struct Spelling {
     /// Names no fic name may be spelled as: [`C_RESERVED`], the constants,
-    /// the imported functions.
+    /// every function the imported files export.
     reserved: HashSet<String>,
     /// The platform symbols, as spelled.
     platform: HashSet<String>,
@@ -110,13 +111,14 @@ pub(super) struct Spelling {
 }
 
 impl Spelling {
-    /// The spellings for `names`'s unit.
-    pub(super) fn new(names: ProgramView<'_>) -> Self {
+    /// The spellings for `names`'s unit, which `#include`s the C files
+    /// `foreign` links to its program whole.
+    pub(super) fn new(names: ProgramView<'_>, foreign: &ForeignModules) -> Self {
         let mut reserved: HashSet<String> = C_RESERVED.iter().map(|&s| s.to_owned()).collect();
         reserved.extend(names.tenv.consts.iter().map(|c| c.name.clone()));
-        for import in names.body().imports.iter() {
-            let ffi = &names.tenv.modules[import.module].exports;
-            reserved.extend(ffi.iter().map(|f| f.name.clone()));
+        for file in foreign.linked(names.pd) {
+            let exports = &foreign.modules[file.module].exports;
+            reserved.extend(exports.iter().map(|f| f.name.clone()));
         }
         let mut spelling = Self {
             reserved,
@@ -268,7 +270,7 @@ mod tests {
     }
 
     fn spelling(tast: &Tast) -> Spelling {
-        Spelling::new(ProgramView::new(tast, PdId::new(0)))
+        Spelling::new(ProgramView::new(tast, PdId::new(0)), &ForeignModules::new())
     }
 
     #[test]

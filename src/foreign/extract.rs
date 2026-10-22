@@ -1,36 +1,42 @@
-//! Contract extraction: every imported function's contract, lifted into
-//! [`FnContract`] by its language's [`Lift`] and collected by function into
-//! one [`ContractTable`], each file lifted once. The verifiers (`frama-c
+//! Contract extraction: every called foreign function's contract, lifted
+//! into [`FnContract`] by its language's [`Lift`] and collected by function
+//! into one [`ContractTable`], each file lifted once. The verifiers (`frama-c
 //! -wp`, `pancake2viper`) prove the contracts against the code.
 //!
 //! Then the call sites are checked against what the model needs: a call
 //! whose value is used has a deterministic return value (a unique `ensures
 //! retval == E`), and a call in a guard is pure. Pancake contracts only.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use anyhow::{anyhow, bail, Result};
 
-use crate::base::{Callee, ForeignFnRef};
+use crate::base::{FfnId, ModuleId};
 use crate::tast::{Body, Tast, TyEnv};
 
 use super::calls::{call_sites, Usage};
 use super::contract::{ContractTable, FnContract};
-use super::{c, pnk, ForeignLang, ForeignModule};
+use super::{c, pnk, ForeignLang, ForeignModule, ForeignModules};
 
 /// One foreign language's contract lifting.
 pub trait Lift {
     /// What a lifting error calls the contract's notation.
     fn notation(&self) -> &'static str;
 
-    /// Every contract of `module` in the neutral IR, by function name.
-    /// `consts` are the `.fis` constants a clause may name.
+    /// The contracts of `functions`, called functions of `module` by name,
+    /// in the neutral IR, by function. `consts` are the `.fis` constants a
+    /// clause may name.
     ///
     /// # Errors
     ///
     /// A clause outside fic's subset, or an identifier that is neither a
     /// parameter nor a constant.
-    fn lift(&self, module: &ForeignModule, consts: &[&str]) -> Result<HashMap<String, FnContract>>;
+    fn lift(
+        &self,
+        module: &ForeignModule,
+        functions: &[(FfnId, &str)],
+        consts: &[&str],
+    ) -> Result<HashMap<FfnId, FnContract>>;
 }
 
 /// The lifting for `lang`.
@@ -41,42 +47,50 @@ fn lifting(lang: ForeignLang) -> &'static dyn Lift {
     }
 }
 
-/// Every contract a project's imports declare, and the call-site checks.
+/// The contract of every foreign function a program calls, each file
+/// lifted once, and the call-site checks.
 ///
 /// # Errors
 ///
 /// A contract outside fic's subset, or a call site that fails a check.
-pub fn extract(tast: &Tast) -> Result<ContractTable> {
+pub fn extract(tast: &Tast, foreign: &ForeignModules) -> Result<ContractTable> {
     let Tast { tenv, bodies } = tast;
     let consts: Vec<&str> = tenv.consts.iter().map(|c| c.name.as_str()).collect();
     let mut out = ContractTable::default();
-    let mut lifted = HashSet::new();
+    let mut modules: Vec<ModuleId> = Vec::new();
+    for f in tenv.ffis.iter() {
+        if !modules.contains(&f.module) {
+            modules.push(f.module);
+        }
+    }
+    for id in modules {
+        let module = &foreign.modules[id];
+        let functions: Vec<(FfnId, &str)> = tenv
+            .ffis
+            .iter_enumerated()
+            .filter(|(_, f)| f.module == id)
+            .map(|(f, ffn)| (f, ffn.name.as_str()))
+            .collect();
+        // Reported in the first program importing the file.
+        let file = foreign
+            .links
+            .iter_enumerated()
+            .find(|(_, files)| files.iter().any(|f| f.module == id))
+            .map_or_else(String::new, |(pd, _)| tenv.pds[pd].fi.display().to_string());
+        let lift = lifting(module.lang());
+        let contracts = lift.lift(module, &functions, &consts).map_err(|e| {
+            anyhow!(
+                "{file}: {} contract error in \"{}\": {e}",
+                lift.notation(),
+                module.path.display()
+            )
+        })?;
+        for (f, contract) in contracts {
+            out.insert(f, contract);
+        }
+    }
     for (pd, body) in bodies.iter_enumerated() {
         let file = tenv.pds[pd].fi.display().to_string();
-        for import in body.imports.iter() {
-            if !lifted.insert(import.module) {
-                continue;
-            }
-            let module = &tenv.modules[import.module];
-            let lift = lifting(module.lang());
-            let contracts = lift.lift(module, &consts).map_err(|e| {
-                anyhow!(
-                    "{}: {} contract error in \"{}\": {e}",
-                    file,
-                    lift.notation(),
-                    module.path.display()
-                )
-            })?;
-            for (index, f) in (0u32..).zip(&module.exports) {
-                if let Some(contract) = contracts.get(&f.name) {
-                    let f = ForeignFnRef {
-                        module: import.module,
-                        index,
-                    };
-                    out.insert(f, contract.clone());
-                }
-            }
-        }
         check_calls(tenv, body, &file, &out)?;
     }
     Ok(out)
@@ -86,21 +100,20 @@ pub fn extract(tast: &Tast) -> Result<ContractTable> {
 /// call guards; Pancake contracts only.
 fn check_calls(tenv: &TyEnv, body: &Body, file: &str, contracts: &ContractTable) -> Result<()> {
     for site in call_sites(body) {
-        let Callee { import, function } = *site.callee;
+        let function = site.callee;
         let Some(contract) = contracts.contract(function) else {
             continue;
         };
         if contract.lang != ForeignLang::Pancake {
             continue;
         }
-        let alias = &body.imports[import].alias;
-        let name = &tenv.modules[function.module].exports[function.index as usize].name;
+        let name = &tenv.ffis[function].name;
         match site.usage {
             Usage::Statement => {}
             Usage::Value | Usage::Guard => {
                 if contract.retval.is_none() {
                     bail!(
-                        "{file}: the value of `{alias}.{name}(…)` is used, but `{name}` has no \
+                        "{file}: the value of `{name}(…)` is used, but `{name}` has no \
                          deterministic `ensures retval == …` clause; fic cannot extract its \
                          return value for the UPPAAL model (non-deterministic contracts are future work)"
                     );
@@ -110,7 +123,7 @@ fn check_calls(tenv: &TyEnv, body: &Body, file: &str, contracts: &ContractTable)
         if site.usage == Usage::Guard {
             if let Some(why) = &contract.impurity {
                 bail!(
-                    "{file}: `{alias}.{name}` is used in a guard but {why}; guard functions must be \
+                    "{file}: `{name}` is used in a guard but {why}; guard functions must be \
                      side-effect free (the generated C may evaluate a guard more than once)"
                 );
             }
@@ -124,7 +137,6 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::*;
-    use crate::base::{Idx, ModuleId};
     use crate::foreign::contract::Term;
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::parser::parse_foreign;
@@ -177,8 +189,8 @@ fun 1 hidden(1 r) { return r; }
         );
         foreign.bind(&fiducia);
         let (rast, _) = build(&fiducia, &foreign).expect("builds");
-        let (tast, _) = build_tast(rast).expect("types");
-        Ok((extract(&tast)?, tast.tenv))
+        let (tast, _) = build_tast(rast, &foreign).expect("types");
+        Ok((extract(&tast, &foreign)?, tast.tenv))
     }
 
     fn load(fi: &str) -> Result<(ContractTable, TyEnv)> {
@@ -186,16 +198,13 @@ fun 1 hidden(1 r) { return r; }
     }
 
     /// `pingpong.pnk`'s function `name`.
-    fn named(tenv: &TyEnv, name: &str) -> ForeignFnRef {
-        let module = ModuleId::new(0);
-        let index = tenv.modules[module]
-            .exports
-            .iter()
-            .position(|f| f.name == name);
-        ForeignFnRef {
-            module,
-            index: u32::try_from(index.expect("exported")).unwrap(),
-        }
+    fn named(tenv: &TyEnv, name: &str) -> FfnId {
+        let (id, _) = tenv
+            .ffis
+            .iter_enumerated()
+            .find(|(_, f)| f.name == name)
+            .expect("called");
+        id
     }
 
     #[test]
@@ -223,9 +232,7 @@ proc Notified() {
 "#,
         )
         .unwrap();
-        assert_eq!(table.function_count(), 5, "exports only");
-        let module = &tenv.modules[ModuleId::new(0)];
-        assert!(!module.exports.iter().any(|f| f.name == "hidden"));
+        assert_eq!(table.function_count(), 3, "the called functions only");
 
         let tally = table.contract(named(&tenv, "tally")).unwrap();
         assert_eq!(

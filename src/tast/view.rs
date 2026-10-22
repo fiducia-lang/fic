@@ -2,8 +2,8 @@
 //! environment and the typed bodies through, beside the Ccfg's graphs.
 
 use crate::base::{
-    BodyVarId, Callee, ChanId, ChannelEnd, Endpoint, IdVec, Mapping, MappingId, PdId, ProcId,
-    StructId, VarRef,
+    BodyVarId, ChanId, ChannelEnd, Endpoint, IdVec, Mapping, MappingId, PdId, ProcId, StructId,
+    VarRef,
 };
 
 use super::{Body, BodyVar, Channel, Field, LocalVars, Struct, Tast, Ty, TyEnv};
@@ -77,15 +77,6 @@ impl<'a> ProgramView<'a> {
     #[must_use]
     pub fn irq_id(&self) -> Option<u32> {
         self.tenv.irq_ids[self.pd]
-    }
-
-    /// A call's import alias and function name.
-    #[must_use]
-    pub fn callee(&self, callee: &Callee) -> (&'a str, &'a str) {
-        let alias = &self.body.imports[callee.import].alias;
-        let function =
-            &self.tenv.modules[callee.function.module].exports[callee.function.index as usize];
-        (alias, &function.name)
     }
 
     /// Every mapping in this program's protection domain, with its id, in

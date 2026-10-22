@@ -1,9 +1,9 @@
-//! What a name in a body resolves to, by id: a variable and what declared
-//! it, and the foreign function a call reaches.
+//! What a name in a body resolves to, by id: a variable, and what declared
+//! it.
 
 use serde::Serialize;
 
-use super::id::{BodyVarId, ChanId, ConstId, ImportId, LocalVarId, ModuleId};
+use super::id::{BodyVarId, ChanId, ConstId, LocalVarId};
 
 /// What a variable name denotes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -32,25 +32,4 @@ pub enum BodyVarKind {
     Carrier,
     /// An event `x: T;`, in scope from there to the end of the event.
     EventDecl,
-}
-
-/// What a call reaches: a function fic has read. Every call resolves to
-/// one, or the build fails.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct Callee {
-    /// The import the call is written through: its alias names the
-    /// function in contracts and in the model.
-    pub import: ImportId,
-    /// The function.
-    pub function: ForeignFnRef,
-}
-
-/// A foreign function: its file, and its position in that file's
-/// [`ForeignModule::ffi`](crate::foreign::ForeignModule::ffi).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
-pub struct ForeignFnRef {
-    /// The imported file.
-    pub module: ModuleId,
-    /// Index into the file's functions.
-    pub index: u32,
 }

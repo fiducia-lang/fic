@@ -12,8 +12,8 @@ pub mod types;
 
 pub use env::{Buffer, ChannelEnd, Composition, Endpoint, Entry, EventDecl, Mapping, ProcessDecl};
 pub use id::{
-    BodyVarId, ChanId, ConstId, EventId, IdVec, Idx, ImportId, LocalVarId, MappingId, ModuleId,
-    MrId, PdId, ProcId, StructId,
+    BodyVarId, ChanId, ConstId, EventId, FfnId, IdVec, Idx, LocalVarId, MappingId, ModuleId, MrId,
+    PdId, ProcId, StructId,
 };
-pub use refs::{BodyVarKind, Callee, ForeignFnRef, VarRef};
+pub use refs::{BodyVarKind, VarRef};
 pub use types::{ArrayLen, TypeRef};

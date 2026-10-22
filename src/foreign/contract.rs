@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 use anyhow::{bail, Result};
 
-use crate::base::ForeignFnRef;
+use crate::base::FfnId;
 use crate::foreign::ForeignLang;
 
 /// Unary operators of the contract subset.
@@ -262,21 +262,21 @@ fn deterministic_rhs(clause: &Term) -> Option<&Term> {
     }
 }
 
-/// The contract of each foreign function a project imports that has one.
-/// Empty when no imported file is annotated.
+/// The contract of each foreign function a program calls that has one.
+/// Empty when no called function is annotated.
 #[derive(Debug, Default)]
 pub struct ContractTable {
-    fns: HashMap<ForeignFnRef, FnContract>,
+    fns: HashMap<FfnId, FnContract>,
 }
 
 impl ContractTable {
     /// Record `f`'s contract.
-    pub fn insert(&mut self, f: ForeignFnRef, contract: FnContract) {
+    pub fn insert(&mut self, f: FfnId, contract: FnContract) {
         self.fns.insert(f, contract);
     }
 
     /// The contract of `f`, if it has one.
-    pub fn contract(&self, f: ForeignFnRef) -> Option<&FnContract> {
+    pub fn contract(&self, f: FfnId) -> Option<&FnContract> {
         self.fns.get(&f)
     }
 
@@ -380,7 +380,7 @@ mod tests {
 
     #[test]
     fn a_contract_is_found_by_its_function() {
-        use crate::base::{Idx, ModuleId};
+        use crate::base::Idx;
 
         let contract = |lang, name: &str| FnContract {
             lang,
@@ -391,15 +391,12 @@ mod tests {
             retval: None,
             impurity: None,
         };
-        let f = |module, index| ForeignFnRef {
-            module: ModuleId::new(module),
-            index,
-        };
+        let f = FfnId::new;
         let mut table = ContractTable::default();
-        table.insert(f(0, 1), contract(ForeignLang::Pancake, "b"));
-        table.insert(f(1, 0), contract(ForeignLang::C, "a"));
-        assert_eq!(table.contract(f(0, 1)).map(|c| c.name.as_str()), Some("b"));
-        assert!(table.contract(f(0, 0)).is_none());
+        table.insert(f(1), contract(ForeignLang::Pancake, "b"));
+        table.insert(f(2), contract(ForeignLang::C, "a"));
+        assert_eq!(table.contract(f(1)).map(|c| c.name.as_str()), Some("b"));
+        assert!(table.contract(f(0)).is_none());
         assert_eq!(table.function_count(), 2);
         assert_eq!(
             table.function_counts(),

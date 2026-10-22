@@ -37,7 +37,7 @@ use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
 use crate::ccfg::system::{Orchestration, System};
 use crate::foreign::contract::ContractTable;
 use crate::rast::{ForeignFnRef, LocalKind};
-use crate::tast::{Channel, Comm, Event, ProgramView, Tast, Ty, TyEnv};
+use crate::tast::{Bodies, Channel, Comm, Event, ProgramView, Ty, TyEnv};
 use crate::ty::value::ConstValue;
 
 use super::contract::{pancake_function, Contracts};
@@ -51,7 +51,7 @@ use super::xta::{
 /// `contracts` are declared as functions; an empty table leaves every
 /// foreign call opaque. No I/O.
 #[must_use]
-pub fn transpile(tenv: &TyEnv, tast: &Tast, ccfg: &System, contracts: &ContractTable) -> Nta {
+pub fn transpile(tenv: &TyEnv, bodies: &Bodies, ccfg: &System, contracts: &ContractTable) -> Nta {
     let mut nta = Nta::default();
     let mut ch_template = transpile_channel_template();
     let ch_instance = "ChannelAutogen".to_owned();
@@ -69,7 +69,7 @@ pub fn transpile(tenv: &TyEnv, tast: &Tast, ccfg: &System, contracts: &ContractT
 
     // Pass 2: PDs → templates.
     for (id, pd) in tenv.pds.iter_enumerated() {
-        let names = ProgramView::new(tenv, tast, id);
+        let names = ProgramView::new(tenv, bodies, id);
         let template = transpile_pd(pd, names, &ccfg.programs[id], contracts);
         // Sanitize: avoid UPPAAL 5 reserved words as instance names.
         let instance = uppaal_safe_name(&pd.name);
@@ -593,9 +593,9 @@ mod tests {
 
     /// The `pd` template's automaton for one program.
     fn automaton(fi: &str) -> Automaton {
-        let (tenv, tast, _) = built(FIS, &[("pd", fi)]).expect("builds");
-        let names = ProgramView::new(&tenv, &tast, PdId::new(0));
-        let ccfg = build_ccfg(&tenv, &tast).expect("builds the ccfg");
+        let (tenv, bodies, _) = built(FIS, &[("pd", fi)]).expect("builds");
+        let names = ProgramView::new(&tenv, &bodies, PdId::new(0));
+        let ccfg = build_ccfg(&tenv, &bodies).expect("builds the ccfg");
         let orchestration = &ccfg.programs[PdId::new(0)];
         let no_contracts = ContractTable::default();
         let contracts = Contracts {
@@ -803,8 +803,8 @@ mod tests {
         let fi = "Mapping m(mr, \"rw\");\n\
                   x: Address;\n\
                   evt a: x = m.vaddr;";
-        let (tenv, tast, _) = built(fis, &[("pd", fi)]).expect("builds");
-        let names = ProgramView::new(&tenv, &tast, PdId::new(0));
+        let (tenv, bodies, _) = built(fis, &[("pd", fi)]).expect("builds");
+        let names = ProgramView::new(&tenv, &bodies, PdId::new(0));
         let no_contracts = ContractTable::default();
         let contracts = Contracts {
             contracts: &no_contracts,
@@ -821,8 +821,8 @@ mod tests {
         let fi = "Mapping m(mr, \"rw\");\n\
                   x: Address;\n\
                   evt a: x = m.paddr;";
-        let (tenv, tast, _) = built(fis, &[("pd", fi)]).expect("builds");
-        let names = ProgramView::new(&tenv, &tast, PdId::new(0));
+        let (tenv, bodies, _) = built(fis, &[("pd", fi)]).expect("builds");
+        let names = ProgramView::new(&tenv, &bodies, PdId::new(0));
         let no_contracts = ContractTable::default();
         let contracts = Contracts {
             contracts: &no_contracts,

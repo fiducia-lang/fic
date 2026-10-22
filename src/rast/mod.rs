@@ -24,7 +24,7 @@ pub mod system;
 pub mod tree;
 
 pub use body::{
-    Comm, Event, EventBody, Local, LocalKind, Proc, ProcBody, ProgramBodies, Rast, Stmt,
+    Bodies, Comm, Event, EventBody, Local, LocalKind, Proc, ProcBody, ProgramBodies, Stmt,
 };
 pub use expr::{Callee, Expr, ExprKind, ForeignFnRef, VarRef};
 pub use id::{

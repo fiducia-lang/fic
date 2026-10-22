@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 
 use crate::c_backend::generate;
 use crate::ccfg::System;
-use crate::tast::{Tast, TyEnv};
+use crate::tast::{Bodies, TyEnv};
 
 /// Write the generated C sources to `<dir>/build/gen/`, or `out_dir`, and
 /// return the directory written to. Every PD with a program must bind
@@ -17,14 +17,14 @@ use crate::tast::{Tast, TyEnv};
 pub fn write(
     dir: &Path,
     tenv: &TyEnv,
-    tast: &Tast,
+    bodies: &Bodies,
     ccfg: &System,
     out_dir: Option<&PathBuf>,
 ) -> Result<PathBuf> {
     let gen_dir = out_dir.cloned().unwrap_or_else(|| dir.join("build/gen"));
     fs::create_dir_all(&gen_dir)
         .with_context(|| format!("failed to create {}", gen_dir.display()))?;
-    let files = generate(tenv, tast, ccfg)?;
+    let files = generate(tenv, bodies, ccfg)?;
     for f in &files {
         f.write(&gen_dir)?;
     }

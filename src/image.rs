@@ -23,7 +23,7 @@ use crate::c_backend::generate;
 use crate::ccfg::System;
 use crate::foreign::{ForeignLang, INCLUDE_DIR};
 use crate::tast::Program;
-use crate::tast::{Tast, TyEnv};
+use crate::tast::{Bodies, TyEnv};
 
 /// A Microkit image to build: the board, the build profile, and the kernel
 /// configuration they give.
@@ -71,7 +71,7 @@ impl Image {
         &self,
         project: &Path,
         tenv: &TyEnv,
-        tast: &Tast,
+        bodies: &Bodies,
         ccfg: &System,
         system: &mut SystemDescription,
     ) -> Result<()> {
@@ -79,7 +79,7 @@ impl Image {
         let gen_dir = build.join("gen");
         fs::create_dir_all(&gen_dir)
             .with_context(|| format!("failed to create {}", gen_dir.display()))?;
-        let files = generate(tenv, tast, ccfg)?;
+        let files = generate(tenv, bodies, ccfg)?;
         for f in &files {
             f.write(&gen_dir)?;
         }

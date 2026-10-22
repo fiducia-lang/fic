@@ -4,7 +4,7 @@
 use anyhow::Result;
 
 use crate::microkit::EntryPoints;
-use crate::tast::{Tast, TyEnv};
+use crate::tast::{Bodies, TyEnv};
 
 use super::flatten::to_ccfg;
 use super::system::{Orchestration, System};
@@ -15,8 +15,8 @@ use super::system::{Orchestration, System};
 ///
 /// A program that does not bind both Microkit entry points (the front
 /// end rejects it first).
-pub fn build(tenv: &TyEnv, tast: &Tast) -> Result<System> {
-    let programs = tast
+pub fn build(tenv: &TyEnv, bodies: &Bodies) -> Result<System> {
+    let programs = bodies
         .programs
         .iter_enumerated()
         .map(|(pd, program)| {

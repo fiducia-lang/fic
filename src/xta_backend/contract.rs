@@ -358,12 +358,12 @@ export fun 1 keep_playing(1 r) {
         let foreign = pancake_module();
         let front = front_end(&fiducia, foreign).expect("front end");
         let contracts = if with_contracts {
-            extract(&front.tenv, &front.tast).unwrap()
+            extract(&front.tenv, &front.bodies).unwrap()
         } else {
             ContractTable::default()
         };
-        let ccfg = build_ccfg(&front.tenv, &front.tast).expect("builds the ccfg");
-        let nta = transpile(&front.tenv, &front.tast, &ccfg, &contracts);
+        let ccfg = build_ccfg(&front.tenv, &front.bodies).expect("builds the ccfg");
+        let nta = transpile(&front.tenv, &front.bodies, &ccfg, &contracts);
         nta.templates
             .into_iter()
             .find(|t| t.name == "Ping")

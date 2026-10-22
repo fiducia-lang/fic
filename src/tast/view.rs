@@ -6,7 +6,7 @@ use crate::rast::{
     StructRef, VarRef,
 };
 
-use super::{Channel, Field, Local, Program, ProgramBodies, Struct, Tast, Ty, TyEnv};
+use super::{Bodies, Channel, Field, Local, Program, ProgramBodies, Struct, Ty, TyEnv};
 
 /// One program: its declarations in the typed environment, and its bodies.
 #[derive(Debug, Clone, Copy)]
@@ -21,11 +21,11 @@ pub struct ProgramView<'a> {
 impl<'a> ProgramView<'a> {
     /// Program `id`: its declarations in `tenv`, its bodies in `tast`.
     #[must_use]
-    pub fn new(tenv: &'a TyEnv, tast: &'a Tast, pd: PdId) -> Self {
+    pub fn new(tenv: &'a TyEnv, bodies: &'a Bodies, pd: PdId) -> Self {
         Self {
             tenv,
             pd,
-            program: &tast.programs[pd],
+            program: &bodies.programs[pd],
         }
     }
 

@@ -24,7 +24,7 @@ use std::path::Path;
 use crate::ast::{ChannelKind, IrqKind};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::rast::{ChanId, Idx, ProcId};
-use crate::tast::{Comm, Event, Proc, Program, ProgramBodies, Tast, TyEnv};
+use crate::tast::{Bodies, Comm, Event, Proc, Program, ProgramBodies, TyEnv};
 
 /// A dependency cycle: its PDs from the least, and the channel of each edge.
 type Cycle = (Vec<usize>, Vec<ChanId>);
@@ -132,9 +132,9 @@ fn cycles_from(
 /// # Errors
 ///
 /// One diagnostic per such reference, at the reference.
-pub fn check_tail_rec(tenv: &TyEnv, tast: &Tast) -> Result<(), Diagnostics> {
+pub fn check_tail_rec(tenv: &TyEnv, bodies: &Bodies) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for (pd, program) in tast.programs.iter_enumerated() {
+    for (pd, program) in bodies.programs.iter_enumerated() {
         let decls = &tenv.programs[pd];
         for (id, entry) in program.processes.iter_enumerated() {
             if decls.entries.iter().any(|e| e.process == id) {
@@ -216,9 +216,9 @@ fn tail_rec(
 /// # Errors
 ///
 /// One diagnostic per such branch, at its receive.
-pub fn check_default_recv_free(tenv: &TyEnv, tast: &Tast) -> Result<(), Diagnostics> {
+pub fn check_default_recv_free(tenv: &TyEnv, bodies: &Bodies) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for (pd, program) in tast.programs.iter_enumerated() {
+    for (pd, program) in bodies.programs.iter_enumerated() {
         let decls = &tenv.programs[pd];
         let file = tenv.pds[pd].fi.display().to_string();
         for (body, decl) in program.processes.iter().zip(decls.processes.iter()) {
@@ -309,9 +309,9 @@ fn branch_leaves(branch: &Proc) -> Vec<&Proc> {
 /// # Errors
 ///
 /// One diagnostic per such entry point, at its declaration.
-pub fn check_recv_headed(tenv: &TyEnv, tast: &Tast) -> Result<(), Diagnostics> {
+pub fn check_recv_headed(tenv: &TyEnv, bodies: &Bodies) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for (pd, program) in tast.programs.iter_enumerated() {
+    for (pd, program) in bodies.programs.iter_enumerated() {
         let decls = &tenv.programs[pd];
         let bound = |entry: &str| {
             decls
@@ -395,9 +395,9 @@ mod tests {
 
     /// Both process-body checks over one program `p`.
     fn rast(fis: &str, fi: &str) -> Result<(), Diagnostics> {
-        let (tenv, tast, _) = built(fis, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
-        check_tail_rec(&tenv, &tast)?;
-        check_default_recv_free(&tenv, &tast)
+        let (tenv, bodies, _) = built(fis, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
+        check_tail_rec(&tenv, &bodies)?;
+        check_default_recv_free(&tenv, &bodies)
     }
 
     const PD: &str =
@@ -486,9 +486,9 @@ mod tests {
     fn heads(fi: &str) -> Result<(), Diagnostics> {
         // `q` only sends, so no handler of its own could be receive-headed:
         // it binds nothing, and the check has only `p` to look at.
-        let (tenv, tast, _) =
+        let (tenv, bodies, _) =
             built(PD, &[("p", &format!("{fi}\n{DECLS}")), ("q", "")]).expect("builds");
-        check_recv_headed(&tenv, &tast)
+        check_recv_headed(&tenv, &bodies)
     }
 
     #[test]

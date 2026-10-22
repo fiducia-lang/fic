@@ -39,7 +39,7 @@ use crate::foreign::c::header::struct_decl;
 use crate::foreign::calls::call_sites;
 use crate::foreign::ForeignLang;
 use crate::rast::{EventId, LocalKind};
-use crate::tast::{ProgramView, Stmt, Tast, Ty, TyEnv};
+use crate::tast::{Bodies, ProgramView, Stmt, Ty, TyEnv};
 
 use super::machine::{
     binders, c_call, c_expr, graphs, indent, init_entry, member, notified_entry, run_fn,
@@ -81,13 +81,13 @@ impl CFile {
 ///
 /// A PD that does not bind both entry points, an `init` process that
 /// receives, or a Pancake export C cannot call.
-pub fn generate(tenv: &TyEnv, tast: &Tast, ccfg: &System) -> Result<Vec<CFile>> {
+pub fn generate(tenv: &TyEnv, bodies: &Bodies, ccfg: &System) -> Result<Vec<CFile>> {
     let mut files = Vec::new();
     let has_data = !tenv.structs.is_empty() || !tenv.consts.is_empty();
     let data_header = has_data.then(|| DATA_HEADER.to_string());
 
     for (id, pd) in tenv.pds.iter_enumerated() {
-        let names = ProgramView::new(tenv, tast, id);
+        let names = ProgramView::new(tenv, bodies, id);
         let content = pd_unit(names, &ccfg.programs[id], data_header.as_deref())?;
         files.push(CFile {
             name: format!("{}.c", pd.name),
@@ -525,9 +525,9 @@ mod tests {
     /// The front end over `foreign`, then the C files.
     fn generated(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Vec<CFile>> {
         let (env, rast, _) = build_rast(fiducia, foreign).expect("resolved AST");
-        let (tenv, tast, _) = build_tast(env, rast).map_err(|e| anyhow!("{e}"))?;
-        let ccfg = build_ccfg(&tenv, &tast)?;
-        generate(&tenv, &tast, &ccfg)
+        let (tenv, bodies, _) = build_tast(env, rast).map_err(|e| anyhow!("{e}"))?;
+        let ccfg = build_ccfg(&tenv, &bodies)?;
+        generate(&tenv, &bodies, &ccfg)
     }
 
     /// The C files of a project that imports nothing.

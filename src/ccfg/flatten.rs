@@ -301,7 +301,7 @@ mod tests {
     use crate::frontend::{front_end, parse};
     use crate::rast::tree::built;
     use crate::rast::{Idx, PdId, Rast, VarRef};
-    use crate::tast::{self, Bodies, Comm, Event, ProgramView, TyEnv};
+    use crate::tast::{self, Comm, Event, ProgramView, Tast};
 
     const FIS: &str = "ProtectionDomain pd(100);\n\
                        ProtectionDomain peer(101);\n\
@@ -318,27 +318,26 @@ mod tests {
     type Shape = (usize, String, String, usize);
 
     /// The typed project of `pd`'s program `src`.
-    fn typed(src: &str) -> (TyEnv, Bodies) {
+    fn typed(src: &str) -> Tast {
         let (env, bodies, _) = built(FIS, &[("pd", src)]).expect("builds");
-        let (tast, _) = tast::build(Rast { env, bodies }).expect("types");
-        (tast.tenv, tast.bodies)
+        tast::build(Rast { env, bodies }).expect("types").0
     }
 
     /// `notified`'s graph of `fi`, its first process bound as `notified`
     /// beside an empty `Init`, and its edges' shapes.
     fn graph(fi: &str) -> (Ccfg, Vec<Shape>) {
-        let (tenv, bodies) = typed(&format!(
+        let tast = typed(&format!(
             "@bind(microkit.notified)\n{fi}\n{DECLS}@bind(microkit.init)\nproc Init() {{ Skip; }}\n"
         ));
-        let g = build(&tenv, &bodies).expect("builds the ccfg").programs[PdId::new(0)]
+        let g = build(&tast).expect("builds the ccfg").programs[PdId::new(0)]
             .clone()
             .notified;
-        let shapes = shapes(&tenv, &bodies, &g);
+        let shapes = shapes(&tast, &g);
         (g, shapes)
     }
 
-    fn shapes(tenv: &TyEnv, bodies: &Bodies, g: &Ccfg) -> Vec<Shape> {
-        let view = ProgramView::new(tenv, bodies, PdId::new(0));
+    fn shapes(tast: &Tast, g: &Ccfg) -> Vec<Shape> {
+        let view = ProgramView::new(tast, PdId::new(0));
         g.edges
             .iter()
             .map(|e| {
@@ -489,14 +488,14 @@ mod tests {
         );
         // Each `pkt` is its own process's var: the binder, the parameter.
         assert_eq!(shapes, [e(0, "", "o2d?pkt", 2), e(2, "", "d2i!pkt", 1)]);
-        let (tenv, bodies) = typed(
+        let tast = typed(
             "@bind(microkit.notified)\nproc Notified() { o2d?pkt -> Drain(pkt); Notified(); }\n\
              proc Drain(pkt: uint8) { d2i!pkt -> Skip; }\n\
              @bind(microkit.init)\nproc Init() { Skip; }\n",
         );
-        let ccfg = build(&tenv, &bodies).unwrap();
+        let ccfg = build(&tast).unwrap();
         let g = &ccfg.programs[PdId::new(0)].notified;
-        let program = &tenv.programs[PdId::new(0)];
+        let program = &tast.tenv.programs[PdId::new(0)];
         let written_in: Vec<&str> = g
             .edges
             .iter()
@@ -579,26 +578,21 @@ mod tests {
 
     #[test]
     fn one_graph_per_entry_point() {
-        let (tenv, bodies) = typed(&format!(
+        let tast = typed(&format!(
             "@bind(microkit.notified)\nproc Notified() {{ ball?x -> Notified(); }}\n\
              @bind(microkit.init)\nproc Start() {{ ball!0 -> Skip; }}\n{DECLS}"
         ));
-        let ccfg = build(&tenv, &bodies).unwrap();
+        let ccfg = build(&tast).unwrap();
         let orch = &ccfg.programs[PdId::new(0)];
-        assert_eq!(shapes(&tenv, &bodies, &orch.init), [e(0, "", "ball!0", 1)]);
-        assert_eq!(
-            shapes(&tenv, &bodies, &orch.notified),
-            [e(0, "", "ball?x", 1)]
-        );
+        assert_eq!(shapes(&tast, &orch.init), [e(0, "", "ball!0", 1)]);
+        assert_eq!(shapes(&tast, &orch.notified), [e(0, "", "ball?x", 1)]);
         assert_eq!(orch.init.names[&Location(0)], "Start");
     }
 
     #[test]
     fn a_program_without_both_entry_points_is_rejected() {
-        let (tenv, bodies) = typed("x: int;\nevt a: x = 1;");
-        let err = build(&tenv, &bodies)
-            .expect_err("no entry point bound")
-            .to_string();
+        let tast = typed("x: int;\nevt a: x = 1;");
+        let err = build(&tast).expect_err("no entry point bound").to_string();
         assert!(
             err.contains("missing mandatory kernel entry point(s)"),
             "{err}"
@@ -614,9 +608,7 @@ mod tests {
         )
         .expect("builds");
         let (tast, _) = tast::build(Rast { env, bodies }).expect("types");
-        let err = build(&tast.tenv, &tast.bodies)
-            .expect_err("binds nothing")
-            .to_string();
+        let err = build(&tast).expect_err("binds nothing").to_string();
         assert!(
             err.contains("`mapping_only` is missing mandatory kernel entry point(s)"),
             "{err}"
@@ -645,7 +637,7 @@ mod tests {
                 .join(demo);
             let (fiducia, foreign) = parse(&dir).expect("demo parses");
             let front = front_end(&fiducia, foreign).expect("demo checks");
-            let ccfg = build(&front.tenv, &front.bodies).expect("demo builds");
+            let ccfg = build(&front).expect("demo builds");
             assert!(!ccfg.programs.is_empty(), "{demo}");
             for (id, pd) in ccfg.programs.iter_enumerated() {
                 assert_closed(&pd.init);

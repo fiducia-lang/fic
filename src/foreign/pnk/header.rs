@@ -48,9 +48,9 @@ mod tests {
 
     #[test]
     fn types_pnk_declares_the_microkit_ffis() {
-        let (tenv, _, _) =
+        let (tast, _) =
             built("const ROUNDS: int = 5;\nProtectionDomain p(1);", &[]).expect("types");
-        let header = render(&Pancake, &tenv);
+        let header = render(&Pancake, &tast.tenv);
         assert!(header.contains("#define ROUNDS 5"), "{header}");
         for name in ["putc", "put8", "put32", "puts"] {
             assert!(

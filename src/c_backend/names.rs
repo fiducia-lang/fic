@@ -261,7 +261,7 @@ mod tests {
     use super::*;
     use crate::rast::{Idx, PdId};
     use crate::tast::tree::built;
-    use crate::tast::{Bodies, TyEnv};
+    use crate::tast::Tast;
 
     const FIS: &str = "const LIMIT: int = 1;
         MemoryRegion mr(0x1000);
@@ -270,18 +270,17 @@ mod tests {
         Chan ball = a <-> b;";
 
     /// Program `a` with the entry points around `rest`.
-    fn typed(rest: &str) -> (TyEnv, Bodies) {
+    fn typed(rest: &str) -> Tast {
         let src = format!(
             "@bind(microkit.init) proc Init() {{ Skip; }}
              @bind(microkit.notified) proc Notified() {{ Skip; }}
              {rest}"
         );
-        let (tenv, bodies, _) = built(FIS, &[("a", &src)]).expect("builds");
-        (tenv, bodies)
+        built(FIS, &[("a", &src)]).expect("builds").0
     }
 
-    fn spelling((tenv, bodies): &(TyEnv, Bodies)) -> Spelling {
-        Spelling::new(ProgramView::new(tenv, bodies, PdId::new(0)))
+    fn spelling(tast: &Tast) -> Spelling {
+        Spelling::new(ProgramView::new(tast, PdId::new(0)))
     }
 
     #[test]

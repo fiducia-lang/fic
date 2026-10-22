@@ -259,10 +259,10 @@ mod tests {
     use crate::tast::tree::built;
 
     fn dot(fis: &str) -> String {
-        let (tenv, _, _) = built(fis, &[]).expect("builds");
+        let (tast, _) = built(fis, &[]).expect("builds");
         let path = std::env::temp_dir().join(format!("fic_dot_test_{}.dot", fis.len()));
         let path_str = path.to_str().unwrap();
-        write_dot(&tenv, path_str).unwrap();
+        write_dot(&tast.tenv, path_str).unwrap();
         let out = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
         out

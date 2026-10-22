@@ -219,17 +219,16 @@ pub fn front_end(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Tast> {
         eprintln!("{warnings}");
     }
     eprintln!("  \u{2713} Built the typed AST");
-    let Tast { tenv, bodies } = &tast;
 
-    check_tail_rec(tenv, bodies)?;
-    check_default_recv_free(tenv, bodies)?;
-    check_recv_headed(tenv, bodies)?;
+    check_tail_rec(&tast)?;
+    check_default_recv_free(&tast)?;
+    check_recv_headed(&tast)?;
     eprintln!("  \u{2713} Checked process bodies (tail references, default heads, receive-headed handlers)");
 
     // Every PD is a Microkit PD: its program binds both kernel entry
     // points, whatever else it does.
-    for (pd, program) in tenv.programs.iter_enumerated() {
-        EntryPoints::resolve(&tenv.pds[pd].name, &program.entries)?;
+    for (pd, program) in tast.tenv.programs.iter_enumerated() {
+        EntryPoints::resolve(&tast.tenv.pds[pd].name, &program.entries)?;
     }
     eprintln!("  \u{2713} Bound the kernel entry points of every protection domain");
 
@@ -239,7 +238,7 @@ pub fn front_end(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Tast> {
 /// Every imported function's contract, lifted from its notation, with the
 /// call sites checked against them.
 pub fn contracts(tast: &Tast) -> Result<ContractTable> {
-    let contracts = extract_contracts(&tast.tenv, &tast.bodies)?;
+    let contracts = extract_contracts(tast)?;
     for (lang, n) in contracts.function_counts() {
         eprintln!("  \u{2713} Read {n} {lang} contract(s)");
     }

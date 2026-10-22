@@ -155,10 +155,9 @@ proc Notified() {
     fn finds_calls_with_their_usage() {
         let fis = "ProtectionDomain ping(100); ProtectionDomain pong(101);\n\
                    Chan ball = ping <-> pong;";
-        let (tenv, tast, _) =
-            built_with(fis, &[("ping", PROGRAM)], "pingpong.pnk", PNK).expect("builds");
-        let decls = &tenv.programs[PdId::new(0)];
-        let summary: Vec<(u32, Usage)> = call_sites(&tast[PdId::new(0)])
+        let (tast, _) = built_with(fis, &[("ping", PROGRAM)], "pingpong.pnk", PNK).expect("builds");
+        let decls = &tast.tenv.programs[PdId::new(0)];
+        let summary: Vec<(u32, Usage)> = call_sites(&tast.bodies[PdId::new(0)])
             .iter()
             .map(|s| {
                 assert_eq!(decls.imports[s.callee.import].alias, "io");

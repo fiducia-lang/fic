@@ -201,10 +201,7 @@ fn test_emit_tast_json() {
     // A program is at its PD's id, in both halves.
     let pds = tenv["pds"].as_array().expect("pds").len();
     assert_eq!(tenv["programs"].as_array().expect("programs").len(), pds);
-    assert_eq!(
-        json["bodies"].as_array().expect("bodies").len(),
-        pds
-    );
+    assert_eq!(json["bodies"].as_array().expect("bodies").len(), pds);
 }
 
 /// Integration test: --emit=ast on a project directory produces valid JSON

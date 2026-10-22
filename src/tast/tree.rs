@@ -230,9 +230,9 @@ fn complete<I: Idx, T: Clone>(arena: &IdVec<I, Option<T>>) -> IdVec<I, T> {
 pub(crate) fn built(
     fis: &str,
     programs: &[(&str, &str)],
-) -> Result<(TyEnv, Bodies, Diagnostics), Diagnostics> {
+) -> Result<(Tast, Diagnostics), Diagnostics> {
     let (env, bodies, _) = crate::rast::tree::built(fis, programs)?;
-    build(Rast { env, bodies }).map(|(tast, warnings)| (tast.tenv, tast.bodies, warnings))
+    build(Rast { env, bodies })
 }
 
 /// Test support: as [`built`], with `source` read as the imported file
@@ -243,9 +243,9 @@ pub(crate) fn built_with(
     programs: &[(&str, &str)],
     path: &str,
     source: &str,
-) -> Result<(TyEnv, Bodies, Diagnostics), Diagnostics> {
+) -> Result<(Tast, Diagnostics), Diagnostics> {
     let (env, bodies, _) = crate::rast::tree::built_with(fis, programs, &[(path, source)])?;
-    build(Rast { env, bodies }).map(|(tast, warnings)| (tast.tenv, tast.bodies, warnings))
+    build(Rast { env, bodies })
 }
 
 #[cfg(test)]
@@ -257,25 +257,25 @@ mod tests {
 
     #[test]
     fn the_typed_environment_takes_the_declarations_over() {
-        let (tenv, bodies, warnings) = built(
+        let (tast, warnings) = built(
             "struct S { a: byte; }\nconst N: int = 1;\nMemoryRegion mr(0x1000);
              ProtectionDomain a(1);\nProtectionDomain b(2);\nChan c = a --> b;\nSystem = a ||| b;",
             &[("a", "proc Init() { Skip; }"), ("b", "")],
         )
         .expect("builds");
         assert!(warnings.is_empty());
-        assert_eq!(tenv.file, "test.fis");
-        assert_eq!(tenv.mrs.len(), 1);
-        assert_eq!(tenv.pds.len(), 2);
-        assert_eq!(tenv.chans.len(), 1);
-        assert_eq!(tenv.structs.len(), 1);
-        assert_eq!(tenv.consts.len(), 1);
-        assert_eq!(tenv.composition.as_ref().map(|c| c.pds.len()), Some(2));
-        assert_eq!(tenv.programs.len(), 2);
-        assert_eq!(bodies.len(), 2);
-        assert_eq!(tenv.pds[PdId::new(1)].fi, Path::new("b.fi"));
+        assert_eq!(tast.tenv.file, "test.fis");
+        assert_eq!(tast.tenv.mrs.len(), 1);
+        assert_eq!(tast.tenv.pds.len(), 2);
+        assert_eq!(tast.tenv.chans.len(), 1);
+        assert_eq!(tast.tenv.structs.len(), 1);
+        assert_eq!(tast.tenv.consts.len(), 1);
+        assert_eq!(tast.tenv.composition.as_ref().map(|c| c.pds.len()), Some(2));
+        assert_eq!(tast.tenv.programs.len(), 2);
+        assert_eq!(tast.bodies.len(), 2);
+        assert_eq!(tast.tenv.pds[PdId::new(1)].fi, Path::new("b.fi"));
         // Serialises, as `--emit=tast` needs.
-        let json = serde_json::to_value(&tenv).expect("serialises");
+        let json = serde_json::to_value(&tast.tenv).expect("serialises");
         assert_eq!(
             json["consts"][0]["value"],
             serde_json::json!({ "Int64": 1 })

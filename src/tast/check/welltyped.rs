@@ -24,7 +24,7 @@ use std::path::Path;
 use crate::ast::{ChannelKind, IrqKind};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::rast::{ChanId, Idx, ProcId};
-use crate::tast::{Bodies, Comm, Event, Proc, Program, ProgramBodies, TyEnv};
+use crate::tast::{Comm, Event, Proc, Program, ProgramBodies, Tast, TyEnv};
 
 /// A dependency cycle: its PDs from the least, and the channel of each edge.
 type Cycle = (Vec<usize>, Vec<ChanId>);
@@ -132,7 +132,8 @@ fn cycles_from(
 /// # Errors
 ///
 /// One diagnostic per such reference, at the reference.
-pub fn check_tail_rec(tenv: &TyEnv, bodies: &Bodies) -> Result<(), Diagnostics> {
+pub fn check_tail_rec(tast: &Tast) -> Result<(), Diagnostics> {
+    let Tast { tenv, bodies } = tast;
     let mut errors = Vec::new();
     for (pd, program) in bodies.iter_enumerated() {
         let decls = &tenv.programs[pd];
@@ -216,7 +217,8 @@ fn tail_rec(
 /// # Errors
 ///
 /// One diagnostic per such branch, at its receive.
-pub fn check_default_recv_free(tenv: &TyEnv, bodies: &Bodies) -> Result<(), Diagnostics> {
+pub fn check_default_recv_free(tast: &Tast) -> Result<(), Diagnostics> {
+    let Tast { tenv, bodies } = tast;
     let mut errors = Vec::new();
     for (pd, program) in bodies.iter_enumerated() {
         let decls = &tenv.programs[pd];
@@ -309,7 +311,8 @@ fn branch_leaves(branch: &Proc) -> Vec<&Proc> {
 /// # Errors
 ///
 /// One diagnostic per such entry point, at its declaration.
-pub fn check_recv_headed(tenv: &TyEnv, bodies: &Bodies) -> Result<(), Diagnostics> {
+pub fn check_recv_headed(tast: &Tast) -> Result<(), Diagnostics> {
+    let Tast { tenv, bodies } = tast;
     let mut errors = Vec::new();
     for (pd, program) in bodies.iter_enumerated() {
         let decls = &tenv.programs[pd];
@@ -385,8 +388,8 @@ mod tests {
     use crate::tast::tree::built;
 
     fn wf2(src: &str) -> Result<(), Diagnostics> {
-        let (tenv, _, _) = built(src, &[]).expect("builds");
-        check_wf2(&tenv)
+        let (tast, _) = built(src, &[]).expect("builds");
+        check_wf2(&tast.tenv)
     }
 
     /// The events and guard variables the body fixtures use.
@@ -395,9 +398,9 @@ mod tests {
 
     /// Both process-body checks over one program `p`.
     fn rast(fis: &str, fi: &str) -> Result<(), Diagnostics> {
-        let (tenv, bodies, _) = built(fis, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
-        check_tail_rec(&tenv, &bodies)?;
-        check_default_recv_free(&tenv, &bodies)
+        let (tast, _) = built(fis, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
+        check_tail_rec(&tast)?;
+        check_default_recv_free(&tast)
     }
 
     const PD: &str =
@@ -486,9 +489,8 @@ mod tests {
     fn heads(fi: &str) -> Result<(), Diagnostics> {
         // `q` only sends, so no handler of its own could be receive-headed:
         // it binds nothing, and the check has only `p` to look at.
-        let (tenv, bodies, _) =
-            built(PD, &[("p", &format!("{fi}\n{DECLS}")), ("q", "")]).expect("builds");
-        check_recv_headed(&tenv, &bodies)
+        let (tast, _) = built(PD, &[("p", &format!("{fi}\n{DECLS}")), ("q", "")]).expect("builds");
+        check_recv_headed(&tast)
     }
 
     #[test]

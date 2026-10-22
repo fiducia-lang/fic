@@ -82,7 +82,7 @@ fn test_pingpongpan_front_end_needs_no_toolchain() {
 fn test_pingpongpan_contracts() {
     let (fiducia, foreign) = project();
     let front = front_end(&fiducia, foreign).expect("front end");
-    let contracts = extract(&front.tenv, &front.bodies).expect("contracts build");
+    let contracts = extract(&front).expect("contracts build");
 
     // Both PDs import `pingpong.pnk`: one file, four contracts.
     assert_eq!(front.tenv.modules.len(), 1);

@@ -7,7 +7,7 @@ use fic::parser::{parse_program, parse_system};
 use fic::rast::build as build_rast;
 use fic::tast::build as build_tast;
 use fic::tast::check::infoflow::infoflow;
-use fic::tast::{Bodies, Tast, TyEnv};
+use fic::tast::Tast;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::env;
 use std::fs;
@@ -222,9 +222,9 @@ fn bench_checkpoint_tast(c: &mut Criterion) {
 fn front_end_and_ccfg(foreign: ForeignModules) -> CcfgSystem {
     let fiducia = parse_project(DEMO);
     let (rast, _) = build_rast(&fiducia, foreign).unwrap();
-    let (Tast { tenv, bodies }, _) = build_tast(rast).unwrap();
-    infoflow(&tenv).unwrap();
-    build_ccfg(&tenv, &bodies).unwrap()
+    let (tast, _) = build_tast(rast).unwrap();
+    infoflow(&tast.tenv).unwrap();
+    build_ccfg(&tast).unwrap()
 }
 
 /// Checkpoint `ccfg`: the front end + building the Ccfg.
@@ -259,11 +259,10 @@ fn frama_c_available() -> bool {
 
 /// The resolved and typed project, built once for the checkpoints that
 /// time a step after it.
-fn typed(demo: &str, foreign: ForeignModules) -> (TyEnv, Bodies) {
+fn typed(demo: &str, foreign: ForeignModules) -> Tast {
     let fiducia = parse_project(demo);
     let (rast, _) = build_rast(&fiducia, foreign).unwrap();
-    let (Tast { tenv, bodies }, _) = build_tast(rast).unwrap();
-    (tenv, bodies)
+    build_tast(rast).unwrap().0
 }
 
 /// Checkpoint `contract`: every import's contracts lifted
@@ -277,12 +276,12 @@ fn bench_checkpoint_contract(c: &mut Criterion) {
         println!("checkpoint contract  skipped: frama-c not found");
         return;
     }
-    let (tenv, bodies) = typed("pingpong", load_foreign("pingpong"));
-    let (_, peak) = measure_memory(|| extract(&tenv, &bodies).unwrap());
+    let tast = typed("pingpong", load_foreign("pingpong"));
+    let (_, peak) = measure_memory(|| extract(&tast).unwrap());
     print_peak("contract", peak);
 
     c.bench_function("checkpoint: contract (pingpong)", |b| {
-        b.iter(|| black_box(extract(&tenv, &bodies).unwrap()));
+        b.iter(|| black_box(extract(&tast).unwrap()));
     });
 }
 

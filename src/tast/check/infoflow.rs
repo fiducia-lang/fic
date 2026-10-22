@@ -66,7 +66,7 @@ pub fn infoflow(tenv: &TyEnv) -> Result<(), Diagnostics> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tast::tree::built;
+    use crate::tast::env::built;
 
     /// The flows of one program `pd1` over the regions in `fis`.
     fn run(fis: &str, fi: &str) -> Result<(), Diagnostics> {

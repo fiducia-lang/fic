@@ -1,6 +1,6 @@
 //! One `.fi` program, typed. Its data, its locals, in the
 //! [`TyEnv`](super::TyEnv). Its code, its [`Body`] in
-//! [`Bodies`](super::Bodies): its imports with their signatures (Φ), each
+//! [`Bodies`]: its imports with their signatures (Φ), each
 //! event's and process's signature beside its variables and term, typed,
 //! and its entry points.
 //!
@@ -15,16 +15,16 @@ use std::path::PathBuf;
 use serde::Serialize;
 
 use crate::base::{
-    BodyVarId, BodyVarKind, ChanId, Entry, EventDecl, EventId, IdVec, Idx, ImportId, LocalVarId,
-    ModuleId, PdId, ProcId, ProcessDecl, TypeRef,
+    BodyVarId, BodyVarKind, ChanId, Entry, EventDecl, EventId, IdVec, Idx, ImportId, ModuleId,
+    PdId, ProcId, ProcessDecl, TypeRef,
 };
 use crate::error::Diagnostic;
 use crate::foreign::ForeignLang;
 use crate::rast::{self, Env};
 
 use super::body::{BodyVar, Proc, Stmt};
-use super::system::Channel;
-use super::ty::{fn_sig, lower, FnSig, Ty, Values};
+use super::env::{Channel, LocalVar, LocalVars};
+use super::ty::{fn_sig, lower, FnSig, Values};
 
 /// `import "file" as alias;`, with the signatures of the file's functions.
 #[derive(Debug, Clone, Serialize)]
@@ -47,16 +47,9 @@ pub struct Import {
     pub span: Range<usize>,
 }
 
-/// A local variable: the program's, its PD's state.
-#[derive(Debug, Clone, Serialize)]
-pub struct LocalVar {
-    /// Its name.
-    pub name: String,
-    /// Its type.
-    pub ty: Ty,
-    /// Byte span in the `.fi`.
-    pub span: Range<usize>,
-}
+/// The typed bodies: one [`Body`] per program, by the program's
+/// id.
+pub type Bodies = IdVec<PdId, Body>;
 
 /// A program's code, typed: its imports with Φ, its events and processes,
 /// each its signature beside its body, and its entry points.
@@ -108,7 +101,7 @@ pub(super) fn locals(
     pd: PdId,
     values: &Values,
     errors: &mut Vec<Diagnostic>,
-) -> Option<IdVec<LocalVarId, LocalVar>> {
+) -> Option<LocalVars> {
     let file = env.pds[pd].fi.display().to_string();
     let mut out = IdVec::new();
     let mut ok = true;
@@ -275,9 +268,9 @@ fn role(kind: BodyVarKind) -> &'static str {
 mod tests {
     use super::*;
     use crate::ast::PrimitiveType;
-    use crate::base::{ChanId, Endpoint, Idx, Mapping, MappingId, PdId, StructId};
-    use crate::tast::tree::{built, built_with};
-    use crate::tast::{ProgramView, Tast};
+    use crate::base::{ChanId, Endpoint, Idx, LocalVarId, Mapping, MappingId, PdId, StructId};
+    use crate::tast::env::{built, built_with};
+    use crate::tast::{ProgramView, Tast, Ty};
 
     const FIS: &str = "struct Slot { seq: uint16; }
         const N: int = 4;

@@ -2,11 +2,11 @@
 //! environment and the typed bodies through, beside the Ccfg's graphs.
 
 use crate::base::{
-    BodyVarId, Callee, ChanId, ChannelEnd, Endpoint, IdVec, LocalVarId, Mapping, MappingId, PdId,
-    ProcId, StructId, VarRef,
+    BodyVarId, Callee, ChanId, ChannelEnd, Endpoint, IdVec, Mapping, MappingId, PdId, ProcId,
+    StructId, VarRef,
 };
 
-use super::{Body, BodyVar, Channel, Field, LocalVar, Struct, Tast, Ty, TyEnv};
+use super::{Body, BodyVar, Channel, Field, LocalVars, Struct, Tast, Ty, TyEnv};
 
 /// One program: its declarations in the typed environment, and its bodies.
 #[derive(Debug, Clone, Copy)]
@@ -37,7 +37,7 @@ impl<'a> ProgramView<'a> {
 
     /// The program's locals, typed.
     #[must_use]
-    pub fn locals(&self) -> &'a IdVec<LocalVarId, LocalVar> {
+    pub fn locals(&self) -> &'a LocalVars {
         &self.tenv.locals[self.pd]
     }
 

@@ -418,8 +418,8 @@ mod tests {
     use crate::ast::Fiducia;
     use crate::base::{ChanId, Idx, PdId};
     use crate::rast::build;
-    use crate::rast::tree::ast_of;
-    use crate::tast::tree::built;
+    use crate::rast::env::ast_of;
+    use crate::tast::env::built;
     use crate::tast::Tast;
 
     fn config() -> Config {

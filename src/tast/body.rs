@@ -391,7 +391,7 @@ pub(super) fn binders(
 
 #[cfg(test)]
 mod tests {
-    use crate::tast::tree::built;
+    use crate::tast::env::built;
 
     const FIS: &str = "struct Slot { len: uint16; }
         MemoryRegion ring(0x1000);

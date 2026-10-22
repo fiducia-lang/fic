@@ -110,7 +110,7 @@ fn sites_in_proc<'a>(p: &'a Proc, out: &mut Vec<Site<'a>>) {
 mod tests {
     use super::*;
     use crate::base::{Idx, PdId};
-    use crate::tast::tree::built_with;
+    use crate::tast::env::built_with;
 
     /// `pingpong.pnk`: the exports in the order `EXPECTED` indexes them.
     const PNK: &str = "\

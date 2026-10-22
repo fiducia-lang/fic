@@ -16,20 +16,19 @@
 
 pub mod body;
 pub mod check;
+pub mod env;
 pub mod expr;
 mod fold;
 mod ops;
 pub mod program;
 mod scope;
 pub mod system;
-pub mod tree;
 pub mod ty;
 pub mod view;
 
 pub use body::{BodyVar, Comm, Event, Proc, Stmt};
+pub use env::{build, Channel, Const, Field, LocalVar, LocalVars, Struct, Tast, TyEnv};
 pub use expr::{Call, Expr, ExprKind};
-pub use program::{Body, EventBody, Import, LocalVar, ProcBody};
-pub use system::{Channel, Const, Field, Struct};
-pub use tree::{build, Bodies, Tast, TyEnv};
+pub use program::{Bodies, Body, EventBody, Import, ProcBody};
 pub use ty::{ArrayLen, FnSig, Ty};
 pub use view::ProgramView;

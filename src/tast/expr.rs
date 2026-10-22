@@ -421,7 +421,7 @@ mod tests {
     use super::*;
     use crate::ast::PrimitiveType;
     use crate::base::{EventId, Idx, LocalVarId, MrId, PdId};
-    use crate::tast::tree::{built, built_with};
+    use crate::tast::env::{built, built_with};
     use crate::tast::Stmt;
 
     const FIS: &str = "struct Slot { len: uint16; seq: uint32; }

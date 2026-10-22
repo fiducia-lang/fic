@@ -129,7 +129,7 @@ mod tests {
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::parser::parse_foreign;
     use crate::rast::build;
-    use crate::rast::tree::ast_of;
+    use crate::rast::env::ast_of;
     use crate::tast::build as build_tast;
 
     const SOURCE: &str = "\

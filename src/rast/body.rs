@@ -537,7 +537,7 @@ mod tests {
     use super::*;
     use crate::base::{Idx, LocalVarId, MappingId, PdId};
     use crate::error::Diagnostics;
-    use crate::rast::tree::{built, built_with};
+    use crate::rast::env::{built, built_with};
     use crate::rast::{ExprKind, Rast};
 
     const FIS: &str = "const K: int = 1;

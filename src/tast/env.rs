@@ -1,30 +1,35 @@
-//! The typed project and [`build`], which types it: [`TyEnv`], the typed
-//! environment (every declaration with its type), and [`Bodies`], the typed
-//! bodies.
+//! The typed AST, [`Tast`], and its environment, [`TyEnv`]: the
+//! declarations typing changes ([`Channel`], [`Struct`] and its
+//! [`Field`]s, [`Const`], [`LocalVar`]), and [`build`], which types the
+//! project. The typed bodies are [`Bodies`]
+//! (`program.rs`).
 //!
 //! `build` takes the environment over: it types the declarations against
-//! it, then each program's variables, then the bodies, and assembles the
+//! it (`system.rs` the `.fis`'s, `program.rs` each program's), then each program's variables, then the bodies, and assembles the
 //! `TyEnv` from the environment and the declarations' types, moving what
 //! typing leaves as it is. A declaration's id is its `rast` id; any error
 //! fails the build, so on success every declaration and body was typed.
 
+use std::ops::Range;
+
 use serde::Serialize;
 
-use crate::ast::{MemoryRegionDecl, ProtectionDomainDecl};
+use crate::ast::{ChannelKind, MemoryRegionDecl, ProtectionDomainDecl};
 use crate::base::{
-    ChanId, Composition, ConstId, IdVec, Idx, ImportId, LocalVarId, Mapping, MappingId, ModuleId,
-    MrId, PdId, StructId,
+    Buffer, ChanId, ChannelEnd, Composition, ConstId, Endpoint, IdVec, Idx, ImportId, LocalVarId,
+    Mapping, MappingId, ModuleId, MrId, PdId, StructId,
 };
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::ForeignModule;
 use crate::rast::{self, Env, Rast};
+use crate::ty::value::ConstValue;
 
-use super::program::{Body, EventBody, Import, ProcBody, VarTables};
+use super::program::{Bodies, Body, EventBody, Import, ProcBody, VarTables};
 use super::scope::{Scope, Site};
 use super::system::Layouts;
-use super::ty::Values;
+use super::ty::{Ty, Values};
 use super::{body, program, system};
-use super::{Channel, Const, LocalVar, Proc, Stmt, Struct};
+use super::{Proc, Stmt};
 
 /// The typed AST: the typed environment and the typed bodies.
 #[derive(Debug, Clone, Serialize)]
@@ -58,7 +63,7 @@ pub struct TyEnv {
     pub irq_ids: IdVec<PdId, Option<u32>>,
     /// Each program's local variables, typed, by its protection domain:
     /// its PD's state.
-    pub locals: IdVec<PdId, IdVec<LocalVarId, LocalVar>>,
+    pub locals: IdVec<PdId, LocalVars>,
     /// Every mapping: each channel buffer at its two ends, then each
     /// program's own.
     pub mappings: IdVec<MappingId, Mapping>,
@@ -66,16 +71,99 @@ pub struct TyEnv {
     pub modules: IdVec<ModuleId, ForeignModule>,
 }
 
-/// The typed bodies: one [`Body`] per program, by the program's
-/// id.
-pub type Bodies = IdVec<PdId, Body>;
+/// A channel between two protection domains.
+#[derive(Debug, Clone, Serialize)]
+pub struct Channel {
+    /// Its name.
+    pub name: String,
+    /// Synchrony and direction.
+    pub kind: ChannelKind,
+    /// The sending end.
+    pub sender: ChannelEnd,
+    /// The receiving end.
+    pub receiver: ChannelEnd,
+    /// `Σ(c)`: what is sent and received; a `byte` (`uint8`) when no
+    /// payload is declared.
+    pub payload: Ty,
+    /// The shared buffer: its region and its two mappings.
+    pub buffer: Option<Buffer>,
+    /// Byte span in the `.fis`.
+    pub span: Range<usize>,
+}
+
+impl Channel {
+    /// The end protection domain `pd` holds, if it holds one.
+    #[must_use]
+    pub fn end(&self, pd: PdId) -> Option<(Endpoint, ChannelEnd)> {
+        if self.sender.pd == pd {
+            Some((Endpoint::Sender, self.sender))
+        } else if self.receiver.pd == pd {
+            Some((Endpoint::Receiver, self.receiver))
+        } else {
+            None
+        }
+    }
+}
+
+/// A struct, laid out.
+#[derive(Debug, Clone, Serialize)]
+pub struct Struct {
+    /// Its name.
+    pub name: String,
+    /// Fields, in source order.
+    pub fields: Vec<Field>,
+    /// Packed size in bytes.
+    pub size: u64,
+    /// Byte span in its file.
+    pub span: Range<usize>,
+}
+
+/// A struct field.
+#[derive(Debug, Clone, Serialize)]
+pub struct Field {
+    /// Its name.
+    pub name: String,
+    /// Its type.
+    pub ty: Ty,
+    /// Byte offset in the struct.
+    pub offset: u64,
+    /// Byte span in its file.
+    pub span: Range<usize>,
+}
+
+/// A system const, folded.
+#[derive(Debug, Clone, Serialize)]
+pub struct Const {
+    /// Its name.
+    pub name: String,
+    /// Its declared type.
+    pub ty: Ty,
+    /// Its value.
+    pub value: ConstValue,
+    /// Byte span in the `.fis`.
+    pub span: Range<usize>,
+}
+
+/// A local variable: the program's, its PD's state.
+#[derive(Debug, Clone, Serialize)]
+pub struct LocalVar {
+    /// Its name.
+    pub name: String,
+    /// Its type.
+    pub ty: Ty,
+    /// Byte span in the `.fi`.
+    pub span: Range<usize>,
+}
+
+/// A program's local variables, in source order.
+pub type LocalVars = IdVec<LocalVarId, LocalVar>;
 
 /// The declarations' types, while the bodies are typed against them.
 pub(super) struct Typed {
     pub consts: IdVec<ConstId, Const>,
     pub structs: IdVec<StructId, Struct>,
     pub chans: IdVec<ChanId, Channel>,
-    pub locals: IdVec<PdId, IdVec<LocalVarId, LocalVar>>,
+    pub locals: IdVec<PdId, LocalVars>,
 }
 
 /// Type the resolved AST `rast`, taking it over.
@@ -103,7 +191,7 @@ pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
     let values: Values = consts.iter().map(|c| c.as_ref().map(|c| c.value)).collect();
     let structs = layouts.finish(&values, &mut errors);
     let chans = system::channels(&env, &values, &mut errors);
-    let locals: Vec<Option<IdVec<LocalVarId, LocalVar>>> = env
+    let locals: Vec<Option<LocalVars>> = env
         .locals
         .iter_enumerated()
         .map(|(pd, _)| program::locals(&env, pd, &values, &mut errors))
@@ -277,7 +365,7 @@ pub(crate) fn built(
     fis: &str,
     programs: &[(&str, &str)],
 ) -> Result<(Tast, Diagnostics), Diagnostics> {
-    build(crate::rast::tree::built(fis, programs)?.0)
+    build(crate::rast::env::built(fis, programs)?.0)
 }
 
 /// Test support: as [`built`], with `source` read as the imported file
@@ -289,7 +377,7 @@ pub(crate) fn built_with(
     path: &str,
     source: &str,
 ) -> Result<(Tast, Diagnostics), Diagnostics> {
-    build(crate::rast::tree::built_with(fis, programs, &[(path, source)])?.0)
+    build(crate::rast::env::built_with(fis, programs, &[(path, source)])?.0)
 }
 
 #[cfg(test)]

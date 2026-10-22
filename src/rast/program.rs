@@ -1,6 +1,6 @@
-//! One `.fi` program, resolved: its imports, mappings (into
-//! [`Env::mappings`](super::Env::mappings)),
-//! locals, events, processes and entry points, each in its own arena.
+//! Resolving one `.fi` program: its imports, mappings (into
+//! [`Env::mappings`](super::Env::mappings)), locals, events, processes and
+//! entry points, each in its own arena.
 //!
 //! A program's items are reachable only from that program, so their ids
 //! index the program's arenas and need no PD beside them; a mapping, which
@@ -23,9 +23,9 @@ use crate::error::Diagnostic;
 use crate::foreign::{ForeignKind, ForeignLang, ForeignModule, ForeignModules};
 
 use super::body;
+use super::env::{index, reject_duplicates, type_ref, Names};
 use super::scope::Outer;
-use super::tree::{index, reject_duplicates, type_ref, Names};
-use super::{Body, Env, ProcBody};
+use super::{Body, Env, LocalVar, ProcBody};
 
 /// `import "file" as alias;`.
 #[derive(Debug, Clone, Serialize)]
@@ -41,17 +41,6 @@ pub struct Import {
     pub path: PathBuf,
     /// The file it loaded.
     pub module: ModuleId,
-    /// Byte span in the `.fi`.
-    pub span: Range<usize>,
-}
-
-/// A local variable: the program's, its PD's state.
-#[derive(Debug, Clone, Serialize)]
-pub struct LocalVar {
-    /// Its name.
-    pub name: String,
-    /// Its declared type.
-    pub ty: TypeRef,
     /// Byte span in the `.fi`.
     pub span: Range<usize>,
 }
@@ -294,7 +283,7 @@ mod tests {
     use super::*;
     use crate::base::{BodyVarId, BodyVarKind, EventId, LocalVarId, MrId, PdId, StructId};
     use crate::error::Diagnostics;
-    use crate::rast::tree::{built, built_with};
+    use crate::rast::env::{built, built_with};
     use crate::rast::{ExprKind, Rast, Stmt};
 
     const FIS: &str = "struct Slot { seq: uint16; }

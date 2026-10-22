@@ -508,7 +508,7 @@ mod tests {
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::parser::parse_foreign;
     use crate::rast::build as build_rast;
-    use crate::rast::tree::ast_of;
+    use crate::rast::env::ast_of;
     use crate::tast::build as build_tast;
 
     /// A Fiducia project from inline sources, every protection domain

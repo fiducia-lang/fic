@@ -1,13 +1,16 @@
-//! The root of the resolved AST and [`build`], which builds the tree from
-//! a checked AST.
+//! The resolved AST, [`Rast`], and its environment, [`Env`]: the
+//! declarations resolution builds and typing changes again ([`Channel`],
+//! [`Struct`] and its [`Field`]s, [`Const`], [`LocalVar`]), and [`build`],
+//! which builds them from a checked AST. What typing leaves as resolved is
+//! `base`'s.
 //!
 //! [`Env`] holds the system's arenas, each program's locals by its
 //! protection domain, and the imported files. It owns its data: names,
 //! spans and file names are copied, so it outlives the AST it was built
 //! from, and the loaded files are moved in.
 //!
-//! `build` resolves every name, rejecting duplicates and checking the
-//! system's rules (`check.rs`), and lays out the vaddrs (`layout.rs`). A
+//! `build` resolves every name (`system.rs` the `.fis`, `program.rs` each
+//! `.fi`), rejecting duplicates and checking the system's rules (`check.rs`), and lays out the vaddrs (`layout.rs`). A
 //! declaration's id is its position in the AST: any error fails the build,
 //! so on success every declaration was built. A program's id is its
 //! protection domain's: `build` walks the PDs and takes each one's `.fi`
@@ -19,16 +22,16 @@ use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{ArraySize, Fiducia, MemoryRegionDecl, ProtectionDomainDecl, Type};
+use crate::ast::{ArraySize, ChannelKind, Fiducia, MemoryRegionDecl, ProtectionDomainDecl, Type};
 use crate::base::{
-    ArrayLen, ChanId, Composition, ConstId, IdVec, Idx, LocalVarId, Mapping, MappingId, ModuleId,
-    MrId, PdId, StructId, TypeRef,
+    ArrayLen, Buffer, ChanId, ChannelEnd, Composition, ConstId, IdVec, Idx, LocalVarId, Mapping,
+    MappingId, ModuleId, MrId, PdId, StructId, TypeRef,
 };
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::{ForeignModule, ForeignModules};
 
 use super::{check, ids, layout, program, system};
-use super::{Bodies, Channel, Const, LocalVar, Struct};
+use super::{Bodies, Expr};
 
 /// The resolved AST: the environment and the bodies.
 #[derive(Debug, Clone, Serialize)]
@@ -63,7 +66,7 @@ pub struct Env {
     pub irq_ids: IdVec<PdId, Option<u32>>,
     /// Each program's local variables, by its protection domain: its
     /// PD's state.
-    pub locals: IdVec<PdId, IdVec<LocalVarId, LocalVar>>,
+    pub locals: IdVec<PdId, LocalVars>,
     /// Every mapping, each in its protection domain, in declaration order:
     /// each channel buffer at its two ends, in channel order, then the
     /// programs' own, in PD order.
@@ -71,6 +74,72 @@ pub struct Env {
     /// Every imported file, read, in the order the programs import them.
     pub modules: IdVec<ModuleId, ForeignModule>,
 }
+
+/// A channel between two protection domains.
+#[derive(Debug, Clone, Serialize)]
+pub struct Channel {
+    /// Its name.
+    pub name: String,
+    /// Synchrony and direction.
+    pub kind: ChannelKind,
+    /// The sending end.
+    pub sender: ChannelEnd,
+    /// The receiving end.
+    pub receiver: ChannelEnd,
+    /// The shared buffer, if the channel has one.
+    pub buffer: Option<Buffer>,
+    /// Byte span in the `.fis`.
+    pub span: Range<usize>,
+}
+
+/// A struct.
+#[derive(Debug, Clone, Serialize)]
+pub struct Struct {
+    /// Its name.
+    pub name: String,
+    /// Fields, in source order.
+    pub fields: Vec<Field>,
+    /// Byte span in its file.
+    pub span: Range<usize>,
+}
+
+/// A struct field.
+#[derive(Debug, Clone, Serialize)]
+pub struct Field {
+    /// Its name.
+    pub name: String,
+    /// Its type.
+    pub ty: TypeRef,
+    /// Byte span in its file.
+    pub span: Range<usize>,
+}
+
+/// A system const.
+#[derive(Debug, Clone, Serialize)]
+pub struct Const {
+    /// Its name.
+    pub name: String,
+    /// Its declared type.
+    pub ty: TypeRef,
+    /// Its value as written, references resolved.
+    pub value: Expr,
+    /// Byte span in the `.fis`.
+    pub span: Range<usize>,
+}
+
+/// A local variable: the program's, its PD's state.
+#[derive(Debug, Clone, Serialize)]
+pub struct LocalVar {
+    /// Its name.
+    pub name: String,
+    /// Its declared type.
+    pub ty: TypeRef,
+    /// Byte span in the `.fi`.
+    pub span: Range<usize>,
+}
+
+/// A program's local variables, in source order.
+pub type LocalVars = IdVec<LocalVarId, LocalVar>;
 
 /// Build the resolved AST of a project the front end has checked, taking
 /// in the files its imports loaded.

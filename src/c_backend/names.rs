@@ -115,7 +115,7 @@ impl Spelling {
         let mut reserved: HashSet<String> = C_RESERVED.iter().map(|&s| s.to_owned()).collect();
         reserved.extend(names.tenv.consts.iter().map(|c| c.name.clone()));
         for import in names.body().imports.iter() {
-            let ffi = &names.tenv.modules[import.module].ffi;
+            let ffi = &names.tenv.modules[import.module].exports;
             reserved.extend(ffi.iter().map(|f| f.name.clone()));
         }
         let mut spelling = Self {

@@ -139,7 +139,7 @@ impl Lift for C {
             }
         };
         let mut out = HashMap::new();
-        for f in &module.ffi {
+        for f in &module.exports {
             if let Some(spec) = specs.get(&f.name) {
                 out.insert(f.name.clone(), from_foreign(f, spec, consts)?);
             }

@@ -141,8 +141,8 @@ pub struct LocalVar {
 /// A program's local variables, in source order.
 pub type LocalVars = IdVec<LocalVarId, LocalVar>;
 
-/// Build the resolved AST of a project the front end has checked, taking
-/// in the files its imports loaded.
+/// Build the resolved AST of a project the front end has checked, over
+/// the files its imports loaded.
 ///
 /// Returns the declarations, the bodies, and the warnings (a body variable
 /// shadowing a local, a mapping or a const).
@@ -163,12 +163,13 @@ pub type LocalVars = IdVec<LocalVarId, LocalVar>;
 /// - an entry point with parameters.
 pub fn build<'s>(
     fiducia: &'s Fiducia,
-    mut foreign: ForeignModules,
+    foreign: &ForeignModules,
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let names = Names::new(fiducia, &mut errors);
     let ids = mkids::allocate(fiducia, &names, &mut errors);
     let mut env = system::resolve_system(&fiducia.system, &names, &ids, &mut errors);
+    env.modules = foreign.modules.clone();
     let mut bodies = Bodies::default();
     let pds = &fiducia.system.protection_domains;
     // A project with no program at all is the `.fis` alone, what the data
@@ -192,13 +193,12 @@ pub fn build<'s>(
             // name's first declaration has the program.
             continue;
         }
-        let body =
-            program::resolve_program(pd, program, &mut env, &names, &mut foreign, &mut errors);
+        let body = program::resolve_program(pd, program, &mut env, &names, foreign, &mut errors);
         bodies.push(body);
     }
     vaddr::allocate(&mut env, &mut errors);
     for module in env.modules.iter() {
-        let functions = module.ffi.iter().map(|f| (f.name.as_str(), &f.span));
+        let functions = module.exports.iter().map(|f| (f.name.as_str(), &f.span));
         // By its on-disk path: the snippet is read from there, wherever
         // the compiler runs.
         let file = module.file.display().to_string();
@@ -358,7 +358,9 @@ pub(crate) fn built_with(
             .unwrap_or_else(|e| panic!("failed to read {path} (a .h needs libclang): {e}"));
         foreign.insert(module);
     }
-    build(&ast_of(fis, programs), foreign)
+    let fiducia = ast_of(fis, programs);
+    foreign.bind(&fiducia);
+    build(&fiducia, &foreign)
 }
 
 /// Test support: the project of inline sources, its files named
@@ -576,7 +578,7 @@ mod tests {
             &[("a", ""), ("b", "")],
         );
         fiducia.programs.pop();
-        let err = build(&fiducia, ForeignModules::new()).expect_err("one program short");
+        let err = build(&fiducia, &ForeignModules::new()).expect_err("one program short");
         assert!(
             err.to_string()
                 .contains("1 programs for 2 protection domains"),

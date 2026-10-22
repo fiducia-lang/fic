@@ -43,7 +43,7 @@ fn project() -> (Fiducia, ForeignModules) {
     for program in &fiducia.programs {
         for import in &program.imports {
             let written = import.path.clone();
-            if !foreign.contains(&written) {
+            if foreign.module(&written).is_none() {
                 let file = dir.join(&written);
                 let src = fs::read_to_string(&file).expect("read the import");
                 foreign.insert(
@@ -53,6 +53,7 @@ fn project() -> (Fiducia, ForeignModules) {
             }
         }
     }
+    foreign.bind(&fiducia);
     (fiducia, foreign)
 }
 
@@ -81,7 +82,7 @@ fn test_pingpongpan_front_end_needs_no_toolchain() {
 #[test]
 fn test_pingpongpan_contracts() {
     let (fiducia, foreign) = project();
-    let front = front_end(&fiducia, foreign).expect("front end");
+    let front = front_end(&fiducia, &foreign).expect("front end");
     let contracts = extract(&front).expect("contracts build");
 
     // Both PDs import `pingpong.pnk`: one file, four contracts.
@@ -132,7 +133,10 @@ fn test_pingpongpan_contracts() {
 /// `pingpong.pnk`'s function `name`.
 fn named(tenv: &TyEnv, name: &str) -> ForeignFnRef {
     let module = ModuleId::new(0);
-    let index = tenv.modules[module].ffi.iter().position(|f| f.name == name);
+    let index = tenv.modules[module]
+        .exports
+        .iter()
+        .position(|f| f.name == name);
     ForeignFnRef {
         module,
         index: u32::try_from(index.expect("exported")).unwrap(),

@@ -30,7 +30,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use crate::foreign::{
-    Annotation, ForeignContract, ForeignFn, ForeignLang, ForeignModule, ForeignParam, ForeignType,
+    Annotation, ForeignContract, ForeignFn, ForeignKind, ForeignModule, ForeignParam, ForeignType,
     Reader,
 };
 
@@ -97,8 +97,8 @@ fn read(src: &str, path: PathBuf) -> ForeignModule {
         file: path.clone(),
         path,
         includes: Vec::new(),
-        lang: ForeignLang::Pancake,
-        ffi,
+        kind: ForeignKind::Pancake,
+        exports: ffi,
         contracts,
     }
 }
@@ -563,6 +563,7 @@ fn is_ident(b: u8) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::foreign::ForeignLang;
 
     const DEMO: &str = r#"/* Ping-pong device code in Pancake, with Viper contracts. */
 #include "gen/types.pnk"
@@ -600,31 +601,31 @@ export fun 1 keep_playing(1 r) {
     }
 
     fn names(m: &ForeignModule) -> Vec<&str> {
-        m.ffi.iter().map(|f| f.name.as_str()).collect()
+        m.exports.iter().map(|f| f.name.as_str()).collect()
     }
 
     /// The `i`th export's annotations, as the reader kept them.
     fn annotations(m: &ForeignModule, i: usize) -> &[Annotation] {
-        &m.contracts[&m.ffi[i].name].contracts
+        &m.contracts[&m.exports[i].name].contracts
     }
 
     fn impurity(m: &ForeignModule, i: usize) -> Option<&str> {
-        m.contracts[&m.ffi[i].name].impurity.as_deref()
+        m.contracts[&m.exports[i].name].impurity.as_deref()
     }
 
     #[test]
     fn the_demo_exports_four_word_functions() {
         let m = module(DEMO);
-        assert_eq!(m.lang, ForeignLang::Pancake);
+        assert_eq!(m.lang(), ForeignLang::Pancake);
         assert_eq!(names(&m), ["say_ping", "say_pong", "tally", "keep_playing"]);
-        let tally = &m.ffi[2];
+        let tally = &m.exports[2];
         assert_eq!(tally.params.len(), 1);
         assert_eq!(tally.params[0].name.as_deref(), Some("r"));
         assert_eq!(tally.params[0].ty, ForeignType::Word);
         assert_eq!(tally.ret, ForeignType::Word);
         assert!(!tally.variadic);
         assert_eq!(&DEMO[tally.span.clone()], "export fun 1 tally(1 r)");
-        assert!(m.ffi[0].params.is_empty());
+        assert!(m.exports[0].params.is_empty());
     }
 
     #[test]
@@ -670,7 +671,11 @@ export fun 1 keep_playing(1 r) {
              export fun 1 quick(1 a) { return a; }\n",
         );
         assert_eq!(names(&m), ["no_shape", "quick"]);
-        assert_eq!(m.ffi[1].params.len(), 2, "first declaration of a name wins");
+        assert_eq!(
+            m.exports[1].params.len(),
+            2,
+            "first declaration of a name wins"
+        );
     }
 
     #[test]

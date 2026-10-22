@@ -77,7 +77,7 @@ impl Scope for BodyScope<'_, '_, '_> {
             return Err(format!("import alias '{alias}' is not declared"));
         };
         match self.outer.modules[import.module]
-            .ffi
+            .exports
             .iter()
             .position(|f| f.name == name)
         {

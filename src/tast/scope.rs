@@ -242,8 +242,8 @@ impl<'a> Scope<'a> {
         match self.site {
             Site::Body { .. } => {
                 let alias = &self.imports()[callee.import].alias;
-                let function =
-                    &self.env.modules[callee.function.module].ffi[callee.function.index as usize];
+                let function = &self.env.modules[callee.function.module].exports
+                    [callee.function.index as usize];
                 format!("{alias}.{}", function.name)
             }
             // A constant cannot call: `rast` resolves no callee for one.

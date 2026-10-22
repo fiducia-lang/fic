@@ -58,7 +58,7 @@ pub fn extract(tast: &Tast) -> Result<ContractTable> {
                 continue;
             }
             let module = &tenv.modules[import.module];
-            let lift = lifting(module.lang);
+            let lift = lifting(module.lang());
             let contracts = lift.lift(module, &consts).map_err(|e| {
                 anyhow!(
                     "{}: {} contract error in \"{}\": {e}",
@@ -67,7 +67,7 @@ pub fn extract(tast: &Tast) -> Result<ContractTable> {
                     module.path.display()
                 )
             })?;
-            for (index, f) in (0u32..).zip(&module.ffi) {
+            for (index, f) in (0u32..).zip(&module.exports) {
                 if let Some(contract) = contracts.get(&f.name) {
                     let f = ForeignFnRef {
                         module: import.module,
@@ -94,7 +94,7 @@ fn check_calls(tenv: &TyEnv, body: &Body, file: &str, contracts: &ContractTable)
             continue;
         }
         let alias = &body.imports[import].alias;
-        let name = &tenv.modules[function.module].ffi[function.index as usize].name;
+        let name = &tenv.modules[function.module].exports[function.index as usize].name;
         match site.usage {
             Usage::Statement => {}
             Usage::Value | Usage::Guard => {
@@ -175,7 +175,8 @@ fun 1 hidden(1 r) { return r; }
             )
             .unwrap(),
         );
-        let (rast, _) = build(&fiducia, foreign).expect("builds");
+        foreign.bind(&fiducia);
+        let (rast, _) = build(&fiducia, &foreign).expect("builds");
         let (tast, _) = build_tast(rast).expect("types");
         Ok((extract(&tast)?, tast.tenv))
     }
@@ -187,7 +188,10 @@ fun 1 hidden(1 r) { return r; }
     /// `pingpong.pnk`'s function `name`.
     fn named(tenv: &TyEnv, name: &str) -> ForeignFnRef {
         let module = ModuleId::new(0);
-        let index = tenv.modules[module].ffi.iter().position(|f| f.name == name);
+        let index = tenv.modules[module]
+            .exports
+            .iter()
+            .position(|f| f.name == name);
         ForeignFnRef {
             module,
             index: u32::try_from(index.expect("exported")).unwrap(),
@@ -221,7 +225,7 @@ proc Notified() {
         .unwrap();
         assert_eq!(table.function_count(), 5, "exports only");
         let module = &tenv.modules[ModuleId::new(0)];
-        assert!(!module.ffi.iter().any(|f| f.name == "hidden"));
+        assert!(!module.exports.iter().any(|f| f.name == "hidden"));
 
         let tally = table.contract(named(&tenv, "tally")).unwrap();
         assert_eq!(

@@ -634,7 +634,7 @@ mod tests {
                 .join("demo")
                 .join(demo);
             let (fiducia, foreign) = parse(&dir).expect("demo parses");
-            let front = front_end(&fiducia, foreign).expect("demo checks");
+            let front = front_end(&fiducia, &foreign).expect("demo checks");
             let ccfg = build(&front).expect("demo builds");
             assert!(!ccfg.programs.is_empty(), "{demo}");
             for (id, pd) in ccfg.programs.iter_enumerated() {

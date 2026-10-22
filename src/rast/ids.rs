@@ -16,9 +16,9 @@
 use std::collections::HashMap;
 
 use crate::ast::Fiducia;
+use crate::base::{IdVec, Idx, PdId};
 use crate::error::Diagnostic;
 
-use super::id::{IdVec, Idx, PdId};
 use super::tree::Names;
 
 /// The highest id Microkit gives a PD's channel or IRQ.
@@ -93,8 +93,8 @@ pub(super) fn allocate(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Di
 mod tests {
     use std::fmt::Write as _;
 
+    use crate::base::{ChanId, Idx, PdId};
     use crate::rast::tree::built;
-    use crate::rast::{ChanId, Idx, PdId};
 
     /// Each channel's `(sender, receiver)` ids.
     fn ends(fis: &str) -> Vec<(u32, u32)> {

@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 
 use crate::ast::IrqKind;
-use crate::rast::ProcId;
+use crate::base::ProcId;
 use crate::tast::{Comm, Event, Expr};
 
 /// A control location: a number, with no store valuation.

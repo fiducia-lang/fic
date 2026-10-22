@@ -11,8 +11,8 @@ use std::collections::HashMap;
 
 use anyhow::{bail, Result};
 
+use crate::base::ForeignFnRef;
 use crate::foreign::ForeignLang;
-use crate::rast::ForeignFnRef;
 
 /// Unary operators of the contract subset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -380,7 +380,7 @@ mod tests {
 
     #[test]
     fn a_contract_is_found_by_its_function() {
-        use crate::rast::{Idx, ModuleId};
+        use crate::base::{Idx, ModuleId};
 
         let contract = |lang, name: &str| FnContract {
             lang,

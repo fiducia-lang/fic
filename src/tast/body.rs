@@ -7,8 +7,9 @@ use std::ops::Range;
 use serde::Serialize;
 
 use crate::ast::{ChannelKind, IrqKind};
+use crate::base::{BodyVarId, BodyVarKind, ChanId, Endpoint, EventId, PdId, ProcId, VarRef};
 use crate::error::Diagnostic;
-use crate::rast::{self, BodyVarId, BodyVarKind, ChanId, Endpoint, EventId, PdId, ProcId, VarRef};
+use crate::rast;
 
 use super::expr::{call, expr, Call, Expr};
 use super::fold::{all_constants, constants};

@@ -2,7 +2,7 @@
 //! call's value is used — the information both the C backend (prototypes)
 //! and the contract checks need.
 
-use crate::rast::Callee;
+use crate::base::Callee;
 use crate::tast::{Body, Call, Comm, Event, Expr, ExprKind, Proc, Stmt};
 
 /// How a call's return value is consumed.
@@ -109,7 +109,7 @@ fn sites_in_proc<'a>(p: &'a Proc, out: &mut Vec<Site<'a>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rast::{Idx, PdId};
+    use crate::base::{Idx, PdId};
     use crate::tast::tree::built_with;
 
     /// `pingpong.pnk`: the exports in the order `EXPECTED` indexes them.

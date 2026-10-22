@@ -29,9 +29,9 @@
 use std::fmt::Write as _;
 
 use crate::ast::{IrqKind, Lit};
+use crate::base::{BodyVarId, IdVec, ProcId};
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
 use crate::ccfg::system::Orchestration;
-use crate::rast::{BodyVarId, IdVec, ProcId};
 use crate::tast::{self, BodyVar, Comm, Event, Ty};
 
 use super::names::CView;

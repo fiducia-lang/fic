@@ -6,10 +6,11 @@
 use std::ops::Range;
 use std::path::Path;
 
-use crate::error::Diagnostic;
-use crate::rast::{
-    self, BodyVarId, Callee, ConstId, Env, IdVec, ImportId, LocalVarId, PdId, StructId, VarRef,
+use crate::base::{
+    BodyVarId, Callee, ConstId, IdVec, ImportId, LocalVarId, PdId, StructId, VarRef,
 };
+use crate::error::Diagnostic;
+use crate::rast::{self, Env};
 use crate::ty::value::ConstValue;
 
 use super::body::BodyVar;

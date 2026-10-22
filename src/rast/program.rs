@@ -16,15 +16,16 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::ast::{self, Type};
+use crate::base::{
+    Entry, IdVec, Idx, ImportId, Mapping, MappingId, ModuleId, PdId, ProcId, TypeRef,
+};
 use crate::error::Diagnostic;
 use crate::foreign::{ForeignKind, ForeignLang, ForeignModule, ForeignModules};
 
 use super::body;
-use super::id::{IdVec, Idx, ImportId, MappingId, ModuleId, PdId, ProcId};
 use super::scope::Outer;
-use super::system::Mapping;
 use super::tree::{index, reject_duplicates, type_ref, Names};
-use super::{Body, Env, ProcBody, TypeRef};
+use super::{Body, Env, ProcBody};
 
 /// `import "file" as alias;`.
 #[derive(Debug, Clone, Serialize)]
@@ -53,42 +54,6 @@ pub struct LocalVar {
     pub ty: TypeRef,
     /// Byte span in the `.fi`.
     pub span: Range<usize>,
-}
-
-/// An event's signature, `evt name(carriers)`; its body is an
-/// [`EventBody`](super::EventBody).
-#[derive(Debug, Clone, Serialize)]
-pub struct EventDecl {
-    /// Its name.
-    pub name: String,
-    /// The carriers' types, in order; the carriers are the body's first
-    /// vars.
-    pub carriers: Vec<TypeRef>,
-    /// Byte span in the `.fi`.
-    pub span: Range<usize>,
-}
-
-/// A process's signature, `proc Name(params)`; its body is a [`ProcBody`].
-#[derive(Debug, Clone, Serialize)]
-pub struct ProcessDecl {
-    /// Its name.
-    pub name: String,
-    /// The parameters' types, in order; the parameters are the body's
-    /// first vars.
-    pub params: Vec<TypeRef>,
-    /// Byte span in the `.fi`.
-    pub span: Range<usize>,
-}
-
-/// `@bind(platform.entry)` on a process.
-#[derive(Debug, Clone, Serialize)]
-pub struct Entry {
-    /// Platform namespace, e.g. `microkit`.
-    pub platform: String,
-    /// Entry point within it, e.g. `notified`.
-    pub entry: String,
-    /// The bound process.
-    pub process: ProcId,
 }
 
 /// Build `pd`'s body from its `.fi`, pushing its locals into `env.locals`
@@ -327,11 +292,10 @@ fn mapping(m: &ast::MappingDecl, pd: PdId, cx: &mut Cx<'_, '_>) -> Option<Mappin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::base::{BodyVarId, BodyVarKind, EventId, LocalVarId, MrId, PdId, StructId};
     use crate::error::Diagnostics;
     use crate::rast::tree::{built, built_with};
-    use crate::rast::{
-        BodyVarId, BodyVarKind, EventId, ExprKind, LocalVarId, MrId, PdId, Rast, Stmt, StructId,
-    };
+    use crate::rast::{ExprKind, Rast, Stmt};
 
     const FIS: &str = "struct Slot { seq: uint16; }
         MemoryRegion mr(0x1000);

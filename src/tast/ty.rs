@@ -12,8 +12,9 @@
 use serde::Serialize;
 
 use crate::ast::PrimitiveType;
+use crate::base::{self, ConstId, IdVec, MrId, StructId, TypeRef};
 use crate::foreign::{ForeignFn, ForeignLang, ForeignType};
-use crate::rast::{self, ConstId, Env, IdVec, MrId, StructId, TypeRef};
+use crate::rast::Env;
 use crate::ty::foreign::lowering;
 use crate::ty::value::ConstValue;
 use crate::ty::width::{width, Width};
@@ -173,16 +174,16 @@ pub(super) fn lower(t: &TypeRef, consts: &Values, env: &Env) -> Result<Ty, Strin
 /// A const that is not a count (negative, or above `u64::MAX`), a bool,
 /// or not yet folded (declared after the array).
 pub(super) fn array_len(
-    len: &rast::ArrayLen,
+    len: &base::ArrayLen,
     consts: &Values,
     env: &Env,
 ) -> Result<ArrayLen, String> {
     match len {
-        rast::ArrayLen::Lit(n) => Ok(ArrayLen {
+        base::ArrayLen::Lit(n) => Ok(ArrayLen {
             len: *n,
             written: None,
         }),
-        rast::ArrayLen::Const(id) => {
+        base::ArrayLen::Const(id) => {
             let name = &env.consts[*id].name;
             match consts.get(*id).copied().flatten() {
                 Some(ConstValue::Bool(_)) => {
@@ -300,8 +301,8 @@ fn foreign(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::base::Idx;
     use crate::foreign::ForeignParam;
-    use crate::rast::Idx;
 
     const FIS: &str = "struct Slot { tag: byte; }
         const N: uint32 = 4;
@@ -347,7 +348,7 @@ mod tests {
         };
         assert_eq!(
             lower(
-                &array(rast::ArrayLen::Const(ConstId::new(0))),
+                &array(base::ArrayLen::Const(ConstId::new(0))),
                 &values(),
                 &env
             ),
@@ -361,7 +362,7 @@ mod tests {
         );
         for (id, needle) in [(1, "is not a count (-1)"), (2, "is a bool, not an integer")] {
             let err = lower(
-                &array(rast::ArrayLen::Const(ConstId::new(id))),
+                &array(base::ArrayLen::Const(ConstId::new(id))),
                 &values(),
                 &env,
             )
@@ -370,7 +371,7 @@ mod tests {
         }
         // Not folded yet: declared after the array.
         let err = lower(
-            &array(rast::ArrayLen::Const(ConstId::new(0))),
+            &array(base::ArrayLen::Const(ConstId::new(0))),
             &Values::new(),
             &env,
         )

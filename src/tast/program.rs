@@ -14,12 +14,13 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
+use crate::base::{
+    BodyVarId, BodyVarKind, ChanId, Entry, EventDecl, EventId, IdVec, Idx, ImportId, LocalVarId,
+    ModuleId, PdId, ProcId, ProcessDecl, TypeRef,
+};
 use crate::error::Diagnostic;
 use crate::foreign::ForeignLang;
-use crate::rast::{
-    self, BodyVarId, BodyVarKind, ChanId, Env, EventId, IdVec, Idx, ImportId, LocalVarId, ModuleId,
-    PdId, ProcId, TypeRef,
-};
+use crate::rast::{self, Env};
 
 use super::body::{BodyVar, Proc, Stmt};
 use super::system::Channel;
@@ -68,14 +69,14 @@ pub struct Body {
     /// Each process, in source order.
     pub processes: IdVec<ProcId, ProcBody>,
     /// Platform entry points, each bound to its process.
-    pub entries: Vec<rast::Entry>,
+    pub entries: Vec<Entry>,
 }
 
 /// An event: its signature as written, its variables and statements.
 #[derive(Debug, Clone, Serialize)]
 pub struct EventBody {
     /// Its signature.
-    pub sig: rast::EventDecl,
+    pub sig: EventDecl,
     /// Every variable: the carriers, in order, then the declarations in source order.
     pub body_vars: IdVec<BodyVarId, BodyVar>,
     /// The statements.
@@ -86,7 +87,7 @@ pub struct EventBody {
 #[derive(Debug, Clone, Serialize)]
 pub struct ProcBody {
     /// Its signature.
-    pub sig: rast::ProcessDecl,
+    pub sig: ProcessDecl,
     /// Every variable: the parameters, in order, then `x: T;` declarations and
     /// receive binders in source order.
     pub body_vars: IdVec<BodyVarId, BodyVar>,
@@ -274,7 +275,7 @@ fn role(kind: BodyVarKind) -> &'static str {
 mod tests {
     use super::*;
     use crate::ast::PrimitiveType;
-    use crate::rast::{ChanId, Endpoint, Idx, MappingId, PdId, StructId};
+    use crate::base::{ChanId, Endpoint, Idx, Mapping, MappingId, PdId, StructId};
     use crate::tast::tree::{built, built_with};
     use crate::tast::{ProgramView, Tast};
 
@@ -326,7 +327,7 @@ mod tests {
         };
         assert_eq!(
             (len.len, len.written),
-            (4, Some(crate::rast::ConstId::new(0)))
+            (4, Some(crate::base::ConstId::new(0)))
         );
         let helper = &bodies.processes[ProcId::new(2)];
         assert_eq!(
@@ -381,7 +382,7 @@ mod tests {
         let view = ProgramView::new(&tast, PdId::new(1));
         // `ab`'s buffer at b's end (`bc` has none); then `m`, its `.paddr`
         // read.
-        let mappings: Vec<(MappingId, &rast::Mapping)> = view.mappings().collect();
+        let mappings: Vec<(MappingId, &Mapping)> = view.mappings().collect();
         assert_eq!(mappings.len(), 2);
         let ab = tast.tenv.chans[ChanId::new(0)]
             .buffer

@@ -11,11 +11,12 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::{anyhow, bail, Result};
 
+use crate::base::{Callee, ForeignFnRef};
+use crate::tast::{Body, Tast, TyEnv};
+
 use super::calls::{call_sites, Usage};
 use super::contract::{ContractTable, FnContract};
 use super::{c, pnk, ForeignLang, ForeignModule};
-use crate::rast::{Callee, ForeignFnRef};
-use crate::tast::{Body, Tast, TyEnv};
 
 /// One foreign language's contract lifting.
 pub trait Lift {
@@ -123,12 +124,12 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::*;
+    use crate::base::{Idx, ModuleId};
     use crate::foreign::contract::Term;
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::parser::parse_foreign;
     use crate::rast::build;
     use crate::rast::tree::ast_of;
-    use crate::rast::{Idx, ModuleId};
     use crate::tast::build as build_tast;
 
     const SOURCE: &str = "\

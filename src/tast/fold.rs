@@ -8,8 +8,8 @@
 //! compile error.
 
 use crate::ast::{BinaryOp, Lit, UnaryOp};
+use crate::base::VarRef;
 use crate::error::Diagnostic;
-use crate::rast::VarRef;
 use crate::ty::value::ConstValue;
 use crate::ty::width::Width;
 

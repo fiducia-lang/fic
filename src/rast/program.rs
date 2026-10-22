@@ -21,7 +21,7 @@ use crate::foreign::{ForeignKind, ForeignLang, ForeignModule, ForeignModules};
 
 use super::body;
 use super::id::{
-    EventId, IdVec, Idx, ImportId, LocalStructId, LocalVarId, MappingId, ModuleId, PdId, ProcId,
+    IdVec, Idx, ImportId, LocalStructId, LocalVarId, MappingId, ModuleId, PdId, ProcId,
 };
 use super::scope::Outer;
 use super::system::{report, structure, Mapping};
@@ -156,26 +156,6 @@ pub(super) fn build<'s>(
             Err(message) => cx.error(message, &v.span),
         }
     }
-    let sigs = Sigs {
-        events: p
-            .events
-            .iter()
-            .map(|evt| EventDecl {
-                name: evt.name.clone(),
-                carriers: cx.types(&evt.carriers, &evt.span),
-                span: evt.span.clone(),
-            })
-            .collect(),
-        processes: p
-            .processes
-            .iter()
-            .map(|proc| ProcessDecl {
-                name: proc.name.clone(),
-                params: cx.types(&proc.params, &proc.span),
-                span: proc.span.clone(),
-            })
-            .collect(),
-    };
     let entries = p
         .entry_bindings
         .iter()
@@ -185,25 +165,18 @@ pub(super) fn build<'s>(
             process: ProcId::new(b.process),
         })
         .collect();
-    let (body, paddr_reads) = rast(p, imports, sigs, entries, base, &env.modules, &mut cx);
+    let (body, paddr_reads) = rast(p, imports, entries, base, &env.modules, &mut cx);
     for m in paddr_reads {
         env.mappings[m].paddr_read = true;
     }
     (program, body)
 }
 
-/// A program's event and process signatures, before their bodies.
-struct Sigs {
-    events: IdVec<EventId, EventDecl>,
-    processes: IdVec<ProcId, ProcessDecl>,
-}
-
-/// Lower every process and event body of `p`, each beside its signature,
-/// into the program's [`Body`] with its imports and entries.
+/// Lower every process and event of `p`, each its signature beside its
+/// body, into the program's [`Body`] with its imports and entries.
 fn rast(
     p: &ast::Program,
     imports: IdVec<ImportId, Import>,
-    sigs: Sigs,
     entries: Vec<Entry>,
     mappings: usize,
     modules: &IdVec<ModuleId, ForeignModule>,
@@ -232,10 +205,10 @@ fn rast(
     let processes: IdVec<ProcId, ProcBody> = p
         .processes
         .iter()
-        .zip(sigs.processes.into_iter_enumerated())
-        .map(|(ast, (id, sig))| {
-            let entry = entries.iter().any(|e| e.process == id);
-            body::process(ast, sig, entry, &outer, cx.errors)
+        .enumerate()
+        .map(|(i, ast)| {
+            let entry = entries.iter().any(|e| e.process.index() == i);
+            body::process(ast, entry, &outer, cx.errors)
         })
         .collect();
     for (body, ast) in processes.iter().zip(&p.processes) {
@@ -249,8 +222,7 @@ fn rast(
     let events = p
         .events
         .iter()
-        .zip(sigs.events.into_iter_enumerated())
-        .map(|(ast, (_, sig))| body::event(ast, sig, &outer, cx.errors))
+        .map(|ast| body::event(ast, &outer, cx.errors))
         .collect();
     let paddr_reads = outer.paddr_reads.into_inner();
     let body = Body {
@@ -279,19 +251,6 @@ impl Cx<'_, '_> {
 
     fn ty(&self, ty: &Type) -> Result<TypeRef, String> {
         type_ref(ty, self.names, Some(&self.local))
-    }
-
-    /// The types of a signature's declared `(type, name)` pairs, in order;
-    /// one that does not resolve is reported at `span`.
-    fn types(&mut self, decls: &[(Type, String)], span: &Range<usize>) -> Vec<TypeRef> {
-        let mut out = Vec::new();
-        for (ty, _) in decls {
-            match self.ty(ty) {
-                Ok(ty) => out.push(ty),
-                Err(message) => self.error(message, span),
-            }
-        }
-        out
     }
 }
 
@@ -410,7 +369,7 @@ mod tests {
     use crate::error::Diagnostics;
     use crate::rast::tree::{built, built_with};
     use crate::rast::{
-        Bodies, BodyVarId, BodyVarKind, ExprKind, MrId, PdId, Stmt, StructId, StructRef,
+        Bodies, BodyVarId, BodyVarKind, EventId, ExprKind, MrId, PdId, Stmt, StructId, StructRef,
     };
 
     const FIS: &str = "struct Slot { seq: uint16; }

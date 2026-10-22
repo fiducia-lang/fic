@@ -24,8 +24,8 @@ use std::collections::HashSet;
 use std::ops::Deref;
 
 use crate::foreign::c::header;
-use crate::rast::{ChanId, IdVec, LocalId, LocalKind, Mapping, ProcId, VarRef};
-use crate::tast::{Local, ProgramView, Ty};
+use crate::rast::{BodyVarId, BodyVarKind, ChanId, IdVec, Mapping, ProcId, VarRef};
+use crate::tast::{BodyVar, ProgramView, Ty};
 
 /// C11's keywords and what the unit's headers and Microkit's entry points
 /// define.
@@ -210,10 +210,10 @@ impl<'a> Deref for CView<'a> {
 }
 
 impl<'a> CView<'a> {
-    /// A variable of a body whose locals are `locals`, as C.
-    pub(super) fn c_var(&self, locals: &'a IdVec<LocalId, Local>, var: VarRef) -> Cow<'a, str> {
+    /// A variable of a body whose variables are `vars`, as C.
+    pub(super) fn c_var(&self, vars: &'a IdVec<BodyVarId, BodyVar>, var: VarRef) -> Cow<'a, str> {
         match var {
-            VarRef::Local(id) => self.c_local(&locals[id]),
+            VarRef::Body(id) => self.c_local(&vars[id]),
             VarRef::Global(id) => self.spelling.var(&self.view.decls().globals[id].name),
             VarRef::Const(id) => Cow::Borrowed(&self.view.tenv.consts[id].name),
         }
@@ -221,16 +221,16 @@ impl<'a> CView<'a> {
 
     /// A variable of a body written in `process`, as C.
     pub(super) fn c_proc_var(&self, process: ProcId, var: VarRef) -> Cow<'a, str> {
-        self.c_var(&self.view.program().processes[process].locals, var)
+        self.c_var(&self.view.program().processes[process].vars, var)
     }
 
     /// A local, as C.
-    pub(super) fn c_local(&self, local: &'a Local) -> Cow<'a, str> {
+    pub(super) fn c_local(&self, local: &'a BodyVar) -> Cow<'a, str> {
         match local.kind {
-            LocalKind::Param | LocalKind::Decl | LocalKind::Binder { .. } => {
+            BodyVarKind::Param | BodyVarKind::Decl | BodyVarKind::Binder { .. } => {
                 self.spelling.local(&local.name)
             }
-            LocalKind::Carrier | LocalKind::EventDecl => self.spelling.var(&local.name),
+            BodyVarKind::Carrier | BodyVarKind::EventDecl => self.spelling.var(&local.name),
         }
     }
 

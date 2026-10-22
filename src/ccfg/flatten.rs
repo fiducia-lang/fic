@@ -417,7 +417,7 @@ mod tests {
                 Event::Comm(Comm::Recv { chan, binder, .. }) => format!(
                     "{}?{}",
                     self.view.chan(*chan).name,
-                    self.var(VarRef::Local(*binder))
+                    self.var(VarRef::Body(*binder))
                 ),
                 Event::Comm(Comm::Send { chan, expr, .. }) => {
                     format!("{}!{}", self.view.chan(*chan).name, self.expr(expr))

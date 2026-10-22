@@ -7,11 +7,11 @@ use std::ops::Range;
 use std::path::Path;
 
 use crate::error::Diagnostic;
-use crate::rast::{Callee, ConstId, Env, IdVec, LocalId, PdId, StructRef, VarRef};
+use crate::rast::{BodyVarId, Callee, ConstId, Env, IdVec, PdId, StructRef, VarRef};
 use crate::ty::value::ConstValue;
 
-use super::body::Local;
-use super::program::Variables;
+use super::body::BodyVar;
+use super::program::BodyVars;
 use super::system::{Const, Layouts, Struct};
 use super::tree::Typed;
 use super::ty::{FnSig, Ty, TyNames, Values};
@@ -49,12 +49,12 @@ pub(super) enum Site<'a> {
     Body {
         /// The declarations' types.
         typed: &'a Typed,
-        /// The program's variables, typed.
-        vars: &'a Variables,
+        /// Every body's variables, typed.
+        body_vars: &'a BodyVars,
         /// The program the body is in.
         program: PdId,
         /// The body's variables.
-        locals: &'a IdVec<LocalId, Local>,
+        vars: &'a IdVec<BodyVarId, BodyVar>,
     },
 }
 
@@ -93,9 +93,9 @@ impl<'a> Scope<'a> {
     /// # Panics
     ///
     /// At a system site: a constant is in no program.
-    pub(super) fn vars(&self) -> &'a Variables {
+    pub(super) fn body_vars(&self) -> &'a BodyVars {
         match self.site {
-            Site::Body { vars, .. } => vars,
+            Site::Body { body_vars, .. } => body_vars,
             Site::System { .. } => panic!("a constant is in no program"),
         }
     }
@@ -155,7 +155,7 @@ impl<'a> Scope<'a> {
     /// one, or failed), or a variable, which has no value at compile time.
     pub(super) fn var(&self, var: VarRef) -> Result<&'a Ty, String> {
         match (self.site, var) {
-            (Site::Body { locals, .. }, VarRef::Local(id)) => Ok(&locals[id].ty),
+            (Site::Body { vars, .. }, VarRef::Body(id)) => Ok(&vars[id].ty),
             (Site::Body { .. }, VarRef::Global(id)) => Ok(&self.program().globals[id].ty),
             (Site::Body { typed, .. }, VarRef::Const(id)) => Ok(&typed.consts[id].ty),
             (Site::System { consts, .. }, VarRef::Const(id)) => consts
@@ -176,7 +176,7 @@ impl<'a> Scope<'a> {
     /// The name of a variable.
     pub(super) fn var_name(&self, var: VarRef) -> &'a str {
         match (self.site, var) {
-            (Site::Body { locals, .. }, VarRef::Local(id)) => &locals[id].name,
+            (Site::Body { vars, .. }, VarRef::Body(id)) => &vars[id].name,
             (Site::Body { .. }, VarRef::Global(id)) => &self.program().globals[id].name,
             (_, VarRef::Const(id)) => &self.env.consts[id].name,
             (Site::System { .. }, _) => "a variable",

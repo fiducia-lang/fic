@@ -153,7 +153,7 @@ mod tests {
             ret: TypeExpr::plain(Type::Void),
             name: "step".into(),
             params: Vec::new(),
-            locals: Vec::new(),
+            vars: Vec::new(),
             body: vec![Stmt::If {
                 cond: Expr::ident("go"),
                 then: vec![Stmt::Expr(Expr::assign(

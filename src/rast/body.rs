@@ -215,7 +215,6 @@ pub enum Stmt {
 /// Lower `ast`'s body, its parameters its first body vars.
 pub(super) fn process(
     ast: &ast::ProcessDecl,
-    sig: ProcessDecl,
     entry: bool,
     outer: &Outer<'_, '_>,
     errors: &mut Vec<Diagnostic>,
@@ -225,10 +224,14 @@ pub(super) fn process(
     if entry && !ast.params.is_empty() {
         w.error("an entry point takes no parameters", &ast.span);
     }
-    w.signature(&ast.params, BodyVarKind::Param, &ast.span, "parameter");
+    let params = w.signature(&ast.params, BodyVarKind::Param, &ast.span, "parameter");
     let body = w.proc(&ast.body).unwrap_or(Proc::Skip);
     ProcBody {
-        sig,
+        sig: ProcessDecl {
+            name: ast.name.clone(),
+            params,
+            span: ast.span.clone(),
+        },
         body_vars: take(&mut w.body_vars),
         body,
     }
@@ -237,15 +240,18 @@ pub(super) fn process(
 /// Lower `ast`'s statements, its carriers its first body vars.
 pub(super) fn event(
     ast: &ast::EvtDecl,
-    sig: EventDecl,
     outer: &Outer<'_, '_>,
     errors: &mut Vec<Diagnostic>,
 ) -> EventBody {
     let mut w = Walker::new(outer, format!("event '{}': ", ast.name), true, errors);
-    w.signature(&ast.carriers, BodyVarKind::Carrier, &ast.span, "carrier");
+    let carriers = w.signature(&ast.carriers, BodyVarKind::Carrier, &ast.span, "carrier");
     let body = ast.body.iter().filter_map(|s| w.stmt(s)).collect();
     EventBody {
-        sig,
+        sig: EventDecl {
+            name: ast.name.clone(),
+            carriers,
+            span: ast.span.clone(),
+        },
         body_vars: take(&mut w.body_vars),
         body,
     }
@@ -303,8 +309,13 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
         kind: BodyVarKind,
         span: &Range<usize>,
         what: &str,
-    ) {
-        for (_, name) in decls {
+    ) -> Vec<TypeRef> {
+        let mut types = Vec::new();
+        for (ty, name) in decls {
+            match self.scope.type_ref(ty) {
+                Ok(ty) => types.push(ty),
+                Err(message) => self.error(&message, span),
+            }
             let id = self.body_vars.push(BodyVar {
                 name: name.clone(),
                 ty: None,
@@ -313,6 +324,7 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
             });
             self.open(id, what);
         }
+        types
     }
 
     /// Bring `body_vars[id]` into scope; `what` names it in diagnostics.

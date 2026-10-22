@@ -18,7 +18,7 @@ use crate::rast::{
     StructId,
 };
 
-use super::program::{EventBody, ProcBody, ProgramBodies, VarTables};
+use super::program::{Body, EventBody, ProcBody, VarTables};
 use super::scope::{Scope, Site};
 use super::system::Layouts;
 use super::ty::Values;
@@ -30,7 +30,7 @@ use super::{Channel, Const, Proc, Program, Stmt, Struct};
 pub struct Tast {
     /// Every declaration, typed.
     pub tenv: TyEnv,
-    /// Every program's bodies, typed.
+    /// Every program's body, typed.
     pub bodies: Bodies,
 }
 
@@ -65,9 +65,9 @@ pub struct TyEnv {
     pub modules: IdVec<ModuleId, ForeignModule>,
 }
 
-/// The typed bodies: one [`ProgramBodies`] per program, by the program's
+/// The typed bodies: one [`Body`] per program, by the program's
 /// id.
-pub type Bodies = IdVec<PdId, ProgramBodies>;
+pub type Bodies = IdVec<PdId, Body>;
 
 /// The declarations' types, while the bodies are typed against them.
 pub(super) struct Typed {
@@ -157,17 +157,17 @@ pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
     Ok((Tast { tenv, bodies }, warnings))
 }
 
-/// Type one program's bodies over its variables, moving them in; `None`
+/// Type one program's body over its variables, moving them in; `None`
 /// when one does not type.
 fn typed_bodies(
     env: &Env,
     typed: &Typed,
     id: PdId,
     tables: VarTables,
-    written: &rast::ProgramBodies,
+    written: &rast::Body,
     values: &Values,
     errors: &mut Vec<Diagnostic>,
-) -> Option<ProgramBodies> {
+) -> Option<Body> {
     let p = &env.programs[id];
     let scope = |context: String, body_vars| Scope {
         env,
@@ -219,7 +219,7 @@ fn typed_bodies(
             })
         })
         .collect::<Option<_>>()?;
-    Some(ProgramBodies { events, processes })
+    Some(Body { events, processes })
 }
 
 /// The build's errors, with their sources loaded for rendering.

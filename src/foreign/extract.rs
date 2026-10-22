@@ -15,7 +15,7 @@ use super::calls::{call_sites, Usage};
 use super::contract::{ContractTable, FnContract};
 use super::{c, pnk, ForeignLang, ForeignModule};
 use crate::rast::{Callee, ForeignFnRef};
-use crate::tast::{Program, ProgramBodies, Tast, TyEnv};
+use crate::tast::{Body, Program, Tast, TyEnv};
 
 /// One foreign language's contract lifting.
 pub trait Lift {
@@ -87,11 +87,11 @@ pub fn extract(tast: &Tast) -> Result<ContractTable> {
 fn check_calls(
     tenv: &TyEnv,
     decls: &Program,
-    bodies: &ProgramBodies,
+    body: &Body,
     file: &str,
     contracts: &ContractTable,
 ) -> Result<()> {
-    for site in call_sites(bodies) {
+    for site in call_sites(body) {
         let Callee { import, function } = *site.callee;
         let Some(contract) = contracts.contract(function) else {
             continue;

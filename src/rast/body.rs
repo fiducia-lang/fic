@@ -41,14 +41,13 @@ use super::id::{BodyVarId, ChanId, EventId, IdVec, PdId, ProcId};
 use super::scope::{BodyScope, Outer};
 use super::{Expr, TypeRef, VarRef};
 
-/// Every body of a project: one [`ProgramBodies`] per program, by the
+/// Every body of a project: one [`Body`] per program, by the
 /// program's id.
-pub type Bodies = IdVec<PdId, ProgramBodies>;
+pub type Bodies = IdVec<PdId, Body>;
 
-/// One program's bodies, by the ids of the events and processes they
-/// define.
+/// A program's body: its events' and processes' bodies, by their ids.
 #[derive(Debug, Clone, Default, Serialize)]
-pub struct ProgramBodies {
+pub struct Body {
     /// Each event's body.
     pub events: IdVec<EventId, EventBody>,
     /// Each process's body.

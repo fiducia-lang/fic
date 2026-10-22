@@ -6,7 +6,7 @@ use crate::rast::{
     StructRef, VarRef,
 };
 
-use super::{BodyVar, Channel, Field, Program, ProgramBodies, Struct, Tast, Ty, TyEnv};
+use super::{Body, BodyVar, Channel, Field, Program, Struct, Tast, Ty, TyEnv};
 
 /// One program: its declarations in the typed environment, and its bodies.
 #[derive(Debug, Clone, Copy)]
@@ -15,7 +15,7 @@ pub struct ProgramView<'a> {
     pub tenv: &'a TyEnv,
     /// The program's protection domain, its id in the project.
     pub pd: PdId,
-    bodies: &'a ProgramBodies,
+    body: &'a Body,
 }
 
 impl<'a> ProgramView<'a> {
@@ -25,14 +25,14 @@ impl<'a> ProgramView<'a> {
         Self {
             tenv: &tast.tenv,
             pd,
-            bodies: &tast.bodies[pd],
+            body: &tast.bodies[pd],
         }
     }
 
-    /// The program's bodies.
+    /// The program's body.
     #[must_use]
-    pub fn bodies(&self) -> &'a ProgramBodies {
-        self.bodies
+    pub fn body(&self) -> &'a Body {
+        self.body
     }
 
     /// The program's declarations, typed.
@@ -44,7 +44,7 @@ impl<'a> ProgramView<'a> {
     /// The name `var` denotes in the body of `process`.
     #[must_use]
     pub fn var(&self, process: ProcId, var: VarRef) -> &'a str {
-        self.var_in(&self.bodies.processes[process].body_vars, var)
+        self.var_in(&self.body.processes[process].body_vars, var)
     }
 
     /// The name `var` denotes in a body whose variables are `body_vars`.

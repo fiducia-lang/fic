@@ -113,7 +113,7 @@ fn pd_unit(
         view,
         spelling: &spelling,
     };
-    let program = view.bodies();
+    let body = view.body();
     let decls = view.decls();
     let pd = &view.tenv.pds[view.pd];
     let imports = &decls.imports;
@@ -172,9 +172,9 @@ fn pd_unit(
         out.push_str(&pancake_section(names.view)?);
     }
 
-    if !program.events.is_empty() {
+    if !body.events.is_empty() {
         out.push_str("/* ── Computation events ── */\n");
-        for (id, _) in program.events.iter_enumerated() {
+        for (id, _) in body.events.iter_enumerated() {
             out.push_str(&evt_fn(names, id));
             out.push('\n');
         }
@@ -253,7 +253,7 @@ fn machine_state(names: CView<'_>, orchestration: &Orchestration) -> String {
             let _ = writeln!(out, "static {};", c_decl(names.view, &v.ty, &c));
         }
     }
-    for decl in names.bodies().processes.iter() {
+    for decl in names.body().processes.iter() {
         for v in decl
             .body_vars
             .iter()
@@ -346,7 +346,7 @@ fn prototypes(names: CView<'_>) -> String {
 /// Render a computation event as a C function. Carriers become
 /// parameters; the body's assignments and calls translate directly.
 fn evt_fn(names: CView<'_>, id: EventId) -> String {
-    let evt = &names.bodies().events[id];
+    let evt = &names.body().events[id];
     let mut body = String::new();
     for stmt in &evt.body {
         let line = match stmt {
@@ -388,7 +388,7 @@ fn params(names: CView<'_>, id: EventId) -> String {
     if carriers == 0 {
         return "void".to_string();
     }
-    names.bodies().events[id]
+    names.body().events[id]
         .body_vars
         .iter()
         .take(carriers)
@@ -413,7 +413,7 @@ const MICROKIT_ENTRY_POINTS: [&str; 3] = ["init", "notified", "protected"];
 /// program calls (a `.pnk` has no header to include), and the runtime
 /// contract `cml_main` expects — its memory, and `cml_exit`/`cml_err`.
 fn pancake_section(names: ProgramView<'_>) -> Result<String> {
-    let program = names.bodies();
+    let body = names.body();
     let decls = names.decls();
     let pd = names.tenv.pds[names.pd].name.as_str();
     // Over every export, called or not: cake compiles the whole file.
@@ -448,7 +448,7 @@ fn pancake_section(names: ProgramView<'_>) -> Result<String> {
     let mut out =
         String::from("/* ── Pancake imports: compiled by CakeML, linked alongside ── */\n");
     let mut declared = HashSet::new();
-    for site in call_sites(program) {
+    for site in call_sites(body) {
         let callee = *site.callee;
         if decls.imports[callee.import].lang != ForeignLang::Pancake {
             continue;

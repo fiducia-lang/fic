@@ -34,7 +34,7 @@ use super::{Bodies, Channel, Composition, Const, Mapping, Program, Struct};
 pub struct Rast {
     /// Every declaration.
     pub env: Env,
-    /// Every program's bodies.
+    /// Every program's body.
     pub bodies: Bodies,
 }
 

@@ -187,9 +187,9 @@ fn transpile_pd(
 
     // Locals, then process `x: T;` declarations hoisted for the guards to read;
     // the first declaration of a name wins.
-    let program = names.bodies();
+    let body = names.body();
     let mut seen_vars: HashSet<&str> = HashSet::new();
-    let hoisted = program.processes.iter().flat_map(|p| {
+    let hoisted = body.processes.iter().flat_map(|p| {
         p.body_vars
             .iter()
             .filter(|v| v.kind == BodyVarKind::Decl)
@@ -225,7 +225,7 @@ fn transpile_pd(
 
     // Computation events as template-local functions, called from the
     // update labels `transpile_event` writes.
-    for (id, _) in names.bodies().events.iter_enumerated() {
+    for (id, _) in names.body().events.iter_enumerated() {
         declarations.push(ProcLocalDecl::Fn(render.event_function(names, id)));
     }
 

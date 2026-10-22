@@ -50,7 +50,7 @@ pub fn extract(tast: &Tast) -> Result<ContractTable> {
     let consts: Vec<&str> = tenv.consts.iter().map(|c| c.name.as_str()).collect();
     let mut out = ContractTable::default();
     let mut lifted = HashSet::new();
-    for (pd, program) in bodies.iter_enumerated() {
+    for (pd, body) in bodies.iter_enumerated() {
         let decls = &tenv.programs[pd];
         let file = tenv.pds[pd].fi.display().to_string();
         for import in decls.imports.iter() {
@@ -77,7 +77,7 @@ pub fn extract(tast: &Tast) -> Result<ContractTable> {
                 }
             }
         }
-        check_calls(tenv, decls, program, &file, &out)?;
+        check_calls(tenv, decls, body, &file, &out)?;
     }
     Ok(out)
 }

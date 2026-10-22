@@ -69,7 +69,7 @@ fn every_global() -> Vec<GlobalDecl> {
                 by_ref: true,
                 decl: Declarator::scalar("v"),
             }],
-            vars: Vec::new(),
+            body_vars: Vec::new(),
             body: vec![
                 Stmt::Expr(Expr::assign(Expr::ident("v"), AssignOp::Add, Expr::Int(2))),
                 Stmt::Expr(Expr::assign(

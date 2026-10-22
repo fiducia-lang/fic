@@ -254,7 +254,11 @@ fn machine_state(names: CView<'_>, orchestration: &Orchestration) -> String {
         }
     }
     for decl in names.program().processes.iter() {
-        for v in decl.vars.iter().filter(|v| v.kind == BodyVarKind::Decl) {
+        for v in decl
+            .body_vars
+            .iter()
+            .filter(|v| v.kind == BodyVarKind::Decl)
+        {
             let c = names.c_body_var(v);
             if seen.insert(c.to_string()) {
                 let _ = writeln!(out, "static {};", c_decl(names.view, &v.ty, &c));
@@ -347,7 +351,7 @@ fn evt_fn(names: CView<'_>, id: EventId) -> String {
     for stmt in &evt.body {
         let line = match stmt {
             Stmt::Decl(id) => {
-                let local = &evt.vars[*id];
+                let local = &evt.body_vars[*id];
                 // Aggregates (structs, arrays) zero-init with `{0}`; scalars `0`.
                 let init = if matches!(local.ty, Ty::Prim(_) | Ty::Addr(_)) {
                     "0"
@@ -359,10 +363,10 @@ fn evt_fn(names: CView<'_>, id: EventId) -> String {
             }
             Stmt::Assign { target, rhs, .. } => format!(
                 "{} = {};",
-                names.c_var(&evt.vars, *target),
-                c_expr(names, &evt.vars, rhs)
+                names.c_var(&evt.body_vars, *target),
+                c_expr(names, &evt.body_vars, rhs)
             ),
-            Stmt::Call(call) => format!("{};", c_call(names, &evt.vars, call)),
+            Stmt::Call(call) => format!("{};", c_call(names, &evt.body_vars, call)),
         };
         body.push_str(&line);
         body.push('\n');
@@ -385,7 +389,7 @@ fn params(names: CView<'_>, id: EventId) -> String {
         return "void".to_string();
     }
     names.program().events[id]
-        .vars
+        .body_vars
         .iter()
         .take(carriers)
         .map(|carrier| c_decl(names.view, &carrier.ty, &names.c_body_var(carrier)))

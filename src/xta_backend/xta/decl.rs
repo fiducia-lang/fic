@@ -179,7 +179,7 @@ pub struct FnDecl {
     pub params: Vec<Param>,
     /// Block-local declarations, which UTAP requires before the first
     /// statement.
-    pub vars: Vec<BlockLocalDecl>,
+    pub body_vars: Vec<BlockLocalDecl>,
     /// The body.
     pub body: Vec<Stmt>,
 }
@@ -189,7 +189,7 @@ impl fmt::Display for FnDecl {
         write!(f, "{} {}(", self.ret, self.name)?;
         joined(f, &self.params, ", ")?;
         f.write_str(") {\n")?;
-        write_body(f, &self.vars, &self.body, 1)?;
+        write_body(f, &self.body_vars, &self.body, 1)?;
         f.write_str("}")
     }
 }
@@ -524,7 +524,7 @@ mod tests {
             ret: int(),
             name: "io_tally".into(),
             params: vec![Param::value(int(), "r")],
-            vars: Vec::new(),
+            body_vars: Vec::new(),
             body: vec![
                 Stmt::Assert(Expr::binary(BinOp::Le, Expr::Int(0), Expr::ident("r"))),
                 Stmt::Return(Some(Expr::binary(
@@ -546,7 +546,7 @@ mod tests {
             ret: TypeExpr::plain(Type::Void),
             name: "tally".into(),
             params: Vec::new(),
-            vars: Vec::new(),
+            body_vars: Vec::new(),
             body: vec![Stmt::Expr(Expr::assign(
                 Expr::ident("rounds"),
                 AssignOp::Assign,
@@ -569,7 +569,7 @@ mod tests {
                 by_ref: true,
                 decl: Declarator::scalar("a"),
             }],
-            vars: vec![BlockLocalDecl::Var(VarDecl::single(
+            body_vars: vec![BlockLocalDecl::Var(VarDecl::single(
                 int(),
                 "t",
                 Some(Expr::Int(0)),

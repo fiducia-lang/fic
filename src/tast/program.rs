@@ -89,7 +89,7 @@ pub struct ProgramBodies {
 #[derive(Debug, Clone, Serialize)]
 pub struct EventBody {
     /// Every variable: the carriers, in order, then the declarations in source order.
-    pub vars: IdVec<BodyVarId, BodyVar>,
+    pub body_vars: IdVec<BodyVarId, BodyVar>,
     /// The statements.
     pub body: Vec<Stmt>,
 }
@@ -99,14 +99,14 @@ pub struct EventBody {
 pub struct ProcBody {
     /// Every variable: the parameters, in order, then `x: T;` declarations and
     /// receive binders in source order.
-    pub vars: IdVec<BodyVarId, BodyVar>,
+    pub body_vars: IdVec<BodyVarId, BodyVar>,
     /// The process term.
     pub body: Proc,
 }
 
 /// One program's variables, typed before any term: each event's and each
 /// process's.
-pub(super) struct BodyVars {
+pub(super) struct VarTables {
     pub events: IdVec<EventId, IdVec<BodyVarId, BodyVar>>,
     pub processes: IdVec<ProcId, IdVec<BodyVarId, BodyVar>>,
 }
@@ -153,7 +153,7 @@ pub(super) fn variables(
     values: &Values,
     chans: &IdVec<ChanId, Channel>,
     errors: &mut Vec<Diagnostic>,
-) -> Option<BodyVars> {
+) -> Option<VarTables> {
     let names = TyNames {
         env,
         program: Some(p),
@@ -171,7 +171,11 @@ pub(super) fn variables(
                 types: &e.carriers,
                 span: &e.span,
             };
-            typed(format!("event '{}'", e.name), sig, take(&mut body.vars))
+            typed(
+                format!("event '{}'", e.name),
+                sig,
+                take(&mut body.body_vars),
+            )
         })
         .collect();
     let processes: Vec<Option<IdVec<BodyVarId, BodyVar>>> = p
@@ -183,10 +187,14 @@ pub(super) fn variables(
                 types: &q.params,
                 span: &q.span,
             };
-            typed(format!("process '{}'", q.name), sig, take(&mut body.vars))
+            typed(
+                format!("process '{}'", q.name),
+                sig,
+                take(&mut body.body_vars),
+            )
         })
         .collect();
-    Some(BodyVars {
+    Some(VarTables {
         events: events.into_iter().collect::<Option<_>>()?,
         processes: processes.into_iter().collect::<Option<_>>()?,
     })
@@ -406,16 +414,19 @@ mod tests {
         );
         let helper = &bodies.processes[ProcId::new(2)];
         assert_eq!(
-            helper.vars[BodyVarId::new(0)].ty,
+            helper.body_vars[BodyVarId::new(0)].ty,
             Ty::Prim(PrimitiveType::UInt8)
         );
-        assert_eq!(helper.vars[BodyVarId::new(1)].ty, Ty::Addr(None));
+        assert_eq!(helper.body_vars[BodyVarId::new(1)].ty, Ty::Addr(None));
         let e = &bodies.events[EventId::new(0)];
         assert_eq!(
-            e.vars[BodyVarId::new(0)].ty,
+            e.body_vars[BodyVarId::new(0)].ty,
             Ty::Struct(StructRef::System(StructId::new(0)))
         );
-        assert_eq!(e.vars[BodyVarId::new(1)].ty, Ty::Prim(PrimitiveType::Int64));
+        assert_eq!(
+            e.body_vars[BodyVarId::new(1)].ty,
+            Ty::Prim(PrimitiveType::Int64)
+        );
         assert_eq!(p.entries.len(), 2);
     }
 
@@ -432,11 +443,11 @@ mod tests {
         .expect("builds");
         let notified = &tast.bodies[PdId::new(1)].processes[ProcId::new(1)];
         assert_eq!(
-            notified.vars[BodyVarId::new(0)].ty,
+            notified.body_vars[BodyVarId::new(0)].ty,
             Ty::Struct(StructRef::System(StructId::new(0)))
         );
         assert_eq!(
-            notified.vars[BodyVarId::new(1)].ty,
+            notified.body_vars[BodyVarId::new(1)].ty,
             Ty::Prim(PrimitiveType::UInt8)
         );
     }

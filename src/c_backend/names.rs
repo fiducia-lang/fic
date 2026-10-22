@@ -210,10 +210,14 @@ impl<'a> Deref for CView<'a> {
 }
 
 impl<'a> CView<'a> {
-    /// A variable of a body whose variables are `vars`, as C.
-    pub(super) fn c_var(&self, vars: &'a IdVec<BodyVarId, BodyVar>, var: VarRef) -> Cow<'a, str> {
+    /// A variable of a body whose variables are `body_vars`, as C.
+    pub(super) fn c_var(
+        &self,
+        body_vars: &'a IdVec<BodyVarId, BodyVar>,
+        var: VarRef,
+    ) -> Cow<'a, str> {
         match var {
-            VarRef::Body(id) => self.c_body_var(&vars[id]),
+            VarRef::Body(id) => self.c_body_var(&body_vars[id]),
             VarRef::Local(id) => self.spelling.var(&self.view.decls().locals[id].name),
             VarRef::Const(id) => Cow::Borrowed(&self.view.tenv.consts[id].name),
         }
@@ -221,7 +225,7 @@ impl<'a> CView<'a> {
 
     /// A variable of a body written in `process`, as C.
     pub(super) fn c_proc_var(&self, process: ProcId, var: VarRef) -> Cow<'a, str> {
-        self.c_var(&self.view.program().processes[process].vars, var)
+        self.c_var(&self.view.program().processes[process].body_vars, var)
     }
 
     /// A body variable, as C.

@@ -12,7 +12,7 @@ use crate::rast::{self, BodyVarId, BodyVarKind, ChanId, Endpoint, EventId, PdId,
 
 use super::expr::{call, expr, Call, Expr};
 use super::fold::{all_constants, constants};
-use super::program::BodyVars;
+use super::program::VarTables;
 use super::scope::Scope;
 use super::ty::{Ty, TyNames};
 
@@ -104,7 +104,7 @@ pub enum Comm {
     Recv {
         /// The channel.
         chan: ChanId,
-        /// The binder, an entry of the process's `vars`.
+        /// The binder, an entry of the process's `body_vars`.
         binder: BodyVarId,
         /// Byte span of the use.
         span: Range<usize>,
@@ -211,9 +211,7 @@ pub(super) fn process(
             span,
         } => {
             let target = &cx.program().processes[*id];
-            let params = cx.body_vars().processes[*id]
-                .iter()
-                .take(target.params.len());
+            let params = cx.tables().processes[*id].iter().take(target.params.len());
             let ok = arguments("argument", &target.name, args, params, span, cx, errors);
             ok.then(|| Proc::Ref {
                 process: *id,
@@ -274,9 +272,7 @@ fn event(evt: &rast::Event, cx: &Scope<'_>, errors: &mut Vec<Diagnostic>) -> Opt
             span,
         } => {
             let decl = &cx.program().events[*event];
-            let declared = cx.body_vars().events[*event]
-                .iter()
-                .take(decl.carriers.len());
+            let declared = cx.tables().events[*event].iter().take(decl.carriers.len());
             let ok = arguments("carrier", &decl.name, carriers, declared, span, cx, errors);
             ok.then(|| Event::Comp {
                 event: *event,
@@ -356,20 +352,15 @@ fn endpoint<'a>(
 
 /// The receive binders of one name, across a program's processes, share
 /// one type.
-pub(super) fn binders(
-    id: PdId,
-    body_vars: &BodyVars,
-    env: &rast::Env,
-    errors: &mut Vec<Diagnostic>,
-) {
+pub(super) fn binders(id: PdId, tables: &VarTables, env: &rast::Env, errors: &mut Vec<Diagnostic>) {
     let p = &env.programs[id];
     let names = TyNames {
         env,
         program: Some(p),
     };
     let mut first: HashMap<&str, (ChanId, &Ty)> = HashMap::new();
-    for (q, vars) in body_vars.processes.iter_enumerated() {
-        for l in vars.iter() {
+    for (q, body_vars) in tables.processes.iter_enumerated() {
+        for l in body_vars.iter() {
             let BodyVarKind::Binder { chan } = l.kind else {
                 continue;
             };

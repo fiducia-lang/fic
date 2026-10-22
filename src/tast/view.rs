@@ -44,14 +44,14 @@ impl<'a> ProgramView<'a> {
     /// The name `var` denotes in the body of `process`.
     #[must_use]
     pub fn var(&self, process: ProcId, var: VarRef) -> &'a str {
-        self.var_in(&self.program.processes[process].vars, var)
+        self.var_in(&self.program.processes[process].body_vars, var)
     }
 
-    /// The name `var` denotes in a body whose variables are `vars`.
+    /// The name `var` denotes in a body whose variables are `body_vars`.
     #[must_use]
-    pub fn var_in(&self, vars: &'a IdVec<BodyVarId, BodyVar>, var: VarRef) -> &'a str {
+    pub fn var_in(&self, body_vars: &'a IdVec<BodyVarId, BodyVar>, var: VarRef) -> &'a str {
         match var {
-            VarRef::Body(id) => &vars[id].name,
+            VarRef::Body(id) => &body_vars[id].name,
             VarRef::Local(id) => &self.decls().locals[id].name,
             VarRef::Const(id) => &self.tenv.consts[id].name,
         }

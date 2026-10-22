@@ -58,7 +58,7 @@ pub struct ProgramBodies {
 #[derive(Debug, Clone, Serialize)]
 pub struct EventBody {
     /// Every variable: the carriers, in order, then the declarations in source order.
-    pub vars: IdVec<BodyVarId, BodyVar>,
+    pub body_vars: IdVec<BodyVarId, BodyVar>,
     /// The statements.
     pub body: Vec<Stmt>,
 }
@@ -68,7 +68,7 @@ pub struct EventBody {
 pub struct ProcBody {
     /// Every variable: the parameters, in order, then `x: T;` declarations and
     /// receive binders in source order.
-    pub vars: IdVec<BodyVarId, BodyVar>,
+    pub body_vars: IdVec<BodyVarId, BodyVar>,
     /// The process term.
     pub body: Proc,
 }
@@ -178,7 +178,7 @@ pub enum Comm {
     Recv {
         /// The channel.
         chan: ChanId,
-        /// The binder, an entry of the process's `vars`.
+        /// The binder, an entry of the process's `body_vars`.
         binder: BodyVarId,
         /// Byte span of the use.
         span: Range<usize>,
@@ -218,7 +218,7 @@ pub(super) fn process(
     w.signature(&ast.params, BodyVarKind::Param, &ast.span, "parameter");
     let body = w.proc(&ast.body).unwrap_or(Proc::Skip);
     ProcBody {
-        vars: take(&mut w.vars),
+        body_vars: take(&mut w.body_vars),
         body,
     }
 }
@@ -233,7 +233,7 @@ pub(super) fn event(
     w.signature(&ast.carriers, BodyVarKind::Carrier, &ast.span, "carrier");
     let body = ast.body.iter().filter_map(|s| w.stmt(s)).collect();
     EventBody {
-        vars: take(&mut w.vars),
+        body_vars: take(&mut w.body_vars),
         body,
     }
 }
@@ -241,7 +241,7 @@ pub(super) fn event(
 /// One body's walk: its variable table, and the frames in scope.
 struct Walker<'w, 'a, 's> {
     scope: BodyScope<'w, 'a, 's>,
-    vars: IdVec<BodyVarId, BodyVar>,
+    body_vars: IdVec<BodyVarId, BodyVar>,
     errors: &'w mut Vec<Diagnostic>,
 }
 
@@ -259,7 +259,7 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                 event,
                 frames: Vec::new(),
             },
-            vars: IdVec::new(),
+            body_vars: IdVec::new(),
             errors,
         }
     }
@@ -292,7 +292,7 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
         what: &str,
     ) {
         for (_, name) in decls {
-            let id = self.vars.push(BodyVar {
+            let id = self.body_vars.push(BodyVar {
                 name: name.clone(),
                 ty: None,
                 kind,
@@ -302,9 +302,12 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
         }
     }
 
-    /// Bring `vars[id]` into scope; `what` names it in diagnostics.
+    /// Bring `body_vars[id]` into scope; `what` names it in diagnostics.
     fn open(&mut self, id: BodyVarId, what: &str) {
-        let (name, span) = (self.vars[id].name.clone(), self.vars[id].span.clone());
+        let (name, span) = (
+            self.body_vars[id].name.clone(),
+            self.body_vars[id].span.clone(),
+        );
         if self.scope.frames.iter().any(|(n, _)| *n == name) {
             let body = if self.scope.event { "event" } else { "process" };
             self.error(
@@ -339,7 +342,7 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                 None
             }
         });
-        let id = self.vars.push(BodyVar {
+        let id = self.body_vars.push(BodyVar {
             name: name.to_owned(),
             ty,
             kind,
@@ -494,7 +497,7 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                 let rhs = self.expr(&a.rhs);
                 let target = target?;
                 let read_only = match target {
-                    VarRef::Body(id) if self.vars[id].kind == BodyVarKind::Carrier => {
+                    VarRef::Body(id) if self.body_vars[id].kind == BodyVarKind::Carrier => {
                         Some(format!(
                             "cannot assign to carrier '{}' (carriers are read-only)",
                             a.var_name
@@ -578,7 +581,7 @@ mod tests {
         let p = proc(&env, &bodies, "P");
         let v = BodyVarId::new(0);
         assert_eq!(
-            p.vars[v].kind,
+            p.body_vars[v].kind,
             BodyVarKind::Binder {
                 chan: ChanId::new(0)
             }
@@ -594,7 +597,7 @@ mod tests {
         };
         // The parameter is the body's first var.
         assert_eq!(carriers, &[VarRef::Body(BodyVarId::new(0))]);
-        assert_eq!(helper.vars[BodyVarId::new(0)].kind, BodyVarKind::Param);
+        assert_eq!(helper.body_vars[BodyVarId::new(0)].kind, BodyVarKind::Param);
     }
 
     #[test]
@@ -624,7 +627,7 @@ mod tests {
         )
         .expect("builds");
         assert!(warnings.is_empty());
-        assert_eq!(proc(&env, &bodies, "P").vars.len(), 2);
+        assert_eq!(proc(&env, &bodies, "P").body_vars.len(), 2);
     }
 
     #[test]

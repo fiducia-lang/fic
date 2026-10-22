@@ -41,7 +41,7 @@ pub(super) fn pancake_function(alias: &str, contract: &FnContract) -> FnDecl {
         ret: TypeExpr::plain(ret),
         name: format!("{alias}_{}", contract.name),
         params,
-        vars: Vec::new(),
+        body_vars: Vec::new(),
         body,
     }
 }
@@ -118,7 +118,7 @@ impl Contracts<'_> {
             ret: TypeExpr::plain(Type::Void),
             name: names.decls().events[id].name.clone(),
             params: Vec::new(),
-            vars: Vec::new(),
+            body_vars: Vec::new(),
             body: evt.body.iter().map(|s| self.stmt(names, evt, s)).collect(),
         }
     }
@@ -126,10 +126,10 @@ impl Contracts<'_> {
     /// One Fiducia statement as a UPPAAL statement: a contracted call stays
     /// a call, for its `assert`s; an opaque one is a comment.
     fn stmt(&self, names: ProgramView<'_>, evt: &EventBody, s: &tast::Stmt) -> Stmt {
-        let vars = &evt.vars;
+        let body_vars = &evt.body_vars;
         match s {
             tast::Stmt::Decl(id) => {
-                let local = &vars[*id];
+                let local = &body_vars[*id];
                 Stmt::Decl(BlockLocalDecl::Var(var_decl(
                     names,
                     &local.ty,
@@ -138,9 +138,9 @@ impl Contracts<'_> {
                 )))
             }
             tast::Stmt::Assign { target, rhs, .. } => Stmt::Expr(Expr::assign(
-                Expr::ident(names.var_in(vars, *target)),
+                Expr::ident(names.var_in(body_vars, *target)),
                 AssignOp::Assign,
-                self.expr(names, vars, rhs, Cx::Int),
+                self.expr(names, body_vars, rhs, Cx::Int),
             )),
             tast::Stmt::Call(call) => {
                 let (alias, name) = names.callee(&call.callee);
@@ -150,7 +150,7 @@ impl Contracts<'_> {
                         args: call
                             .args
                             .iter()
-                            .map(|a| self.expr(names, vars, a, Cx::Int))
+                            .map(|a| self.expr(names, body_vars, a, Cx::Int))
                             .collect(),
                     }),
                     None => Stmt::Comment(format!("{alias}.{name}();")),
@@ -161,25 +161,25 @@ impl Contracts<'_> {
 
     /// A guard written in `process`, as label text.
     pub(super) fn guard(&self, names: ProgramView<'_>, process: ProcId, e: &tast::Expr) -> String {
-        let vars = &names.program().processes[process].vars;
-        self.expr(names, vars, e, Cx::Bool).to_string()
+        let body_vars = &names.program().processes[process].body_vars;
+        self.expr(names, body_vars, e, Cx::Bool).to_string()
     }
 
-    /// An expression in a body whose variables are `vars`.
+    /// An expression in a body whose variables are `body_vars`.
     fn expr(
         &self,
         names: ProgramView<'_>,
-        vars: &IdVec<BodyVarId, BodyVar>,
+        body_vars: &IdVec<BodyVarId, BodyVar>,
         e: &tast::Expr,
         cx: Cx,
     ) -> Expr {
-        let sub = |e: &tast::Expr, cx| self.expr(names, vars, e, cx);
+        let sub = |e: &tast::Expr, cx| self.expr(names, body_vars, e, cx);
         match &e.kind {
             tast::ExprKind::Lit(Lit::Bool(b)) => Expr::Bool(*b),
             tast::ExprKind::Lit(Lit::Int(n)) => Expr::Int(i128::from(*n)),
             // UPPAAL reads decimal only.
             tast::ExprKind::Lit(Lit::Hex(n)) => Expr::Int(i128::from(*n)),
-            tast::ExprKind::Var(v) => Expr::ident(names.var_in(vars, *v)),
+            tast::ExprKind::Var(v) => Expr::ident(names.var_in(body_vars, *v)),
             // The address the layout chose; UPPAAL has no mapping to name.
             tast::ExprKind::Vaddr(m) => Expr::Int(i128::from(names.tenv.mappings[*m].vaddr)),
             // Patched in at load time; opaque to the model, like an

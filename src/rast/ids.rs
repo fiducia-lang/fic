@@ -98,7 +98,7 @@ mod tests {
 
     /// Each channel's `(sender, receiver)` ids.
     fn ends(fis: &str) -> Vec<(u32, u32)> {
-        let env = built(fis, &[]).expect("builds").0;
+        let env = built(fis, &[]).expect("builds").0.env;
         env.chans
             .iter()
             .map(|c| (c.sender.id, c.receiver.id))
@@ -116,7 +116,7 @@ mod tests {
     fn an_irq_and_the_channels_share_one_id_space_irq_first() {
         let fis = "ProtectionDomain a(10, 0); ProtectionDomain b(20);
              Chan ab = a <-> b;";
-        let env = built(fis, &[]).expect("builds").0;
+        let env = built(fis, &[]).expect("builds").0.env;
         assert_eq!(env.irq_ids[PdId::new(0)], Some(0));
         assert_eq!(env.irq_ids[PdId::new(1)], None);
         let ab = &env.chans[ChanId::new(0)];

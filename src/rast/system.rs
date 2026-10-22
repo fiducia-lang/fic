@@ -416,7 +416,7 @@ mod tests {
 
     #[test]
     fn a_buffer_is_mapped_at_each_end() {
-        let env = built(FIS, &[]).expect("builds").0;
+        let env = built(FIS, &[]).expect("builds").0.env;
         let ch = &env.chans[ChanId::new(0)];
         assert_eq!((ch.sender.pd, ch.receiver.pd), (PdId::new(0), PdId::new(1)));
         let buffer = ch.buffer.as_ref().expect("buffered");
@@ -438,7 +438,7 @@ mod tests {
 
     #[test]
     fn types_and_consts_name_their_declarations() {
-        let env = built(FIS, &[]).expect("builds").0;
+        let env = built(FIS, &[]).expect("builds").0.env;
         let data = &env.structs[StructId::new(0)].fields[1];
         assert!(matches!(
             data.ty,
@@ -452,7 +452,7 @@ mod tests {
 
     #[test]
     fn composition_lists_its_pds() {
-        let env = built(FIS, &[]).expect("builds").0;
+        let env = built(FIS, &[]).expect("builds").0.env;
         let composition = env.composition.expect("written");
         assert_eq!(composition.pds, vec![PdId::new(0), PdId::new(1)]);
     }
@@ -494,7 +494,8 @@ mod tests {
             &[],
         )
         .expect("builds")
-        .0;
+        .0
+        .env;
         let ch = &env.chans[ChanId::new(0)];
         assert!(ch.buffer.is_none());
     }

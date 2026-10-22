@@ -313,7 +313,7 @@ mod allocate_tests {
 mod tests {
     use super::*;
     use crate::rast::tree::built;
-    use crate::rast::{ChanId, Env, Idx, MappingId};
+    use crate::rast::{ChanId, Env, Idx, MappingId, Rast};
 
     fn vaddr(env: &Env, mapping: usize) -> u64 {
         env.mappings[MappingId::new(mapping)].vaddr
@@ -321,7 +321,7 @@ mod tests {
 
     #[test]
     fn allocates_missing_vaddrs_in_source_order() {
-        let (env, _, _) = built(
+        let (Rast { env, .. }, _) = built(
             "MemoryRegion mr1(0x1000);\nMemoryRegion mr2(0x2000);\nProtectionDomain pd1(100);",
             &[("pd1", "Mapping m1(mr1, \"rw\");\nMapping m2(mr2, \"rw\");")],
         )
@@ -336,7 +336,7 @@ mod tests {
             "Mapping m1(mr1, {:#x}, \"rw\");\nMapping m2(mr2, \"rw\");",
             VAddrAllocator::DEFAULT_BASE
         );
-        let (env, _, _) = built(
+        let (Rast { env, .. }, _) = built(
             "MemoryRegion mr1(0x1000);\nMemoryRegion mr2(0x1000);\nProtectionDomain pd1(100);",
             &[("pd1", &fi)],
         )
@@ -362,7 +362,7 @@ mod tests {
 
     #[test]
     fn a_buffer_is_allocated_in_both_endpoints() {
-        let (env, _, _) = built(
+        let (Rast { env, .. }, _) = built(
             "MemoryRegion ring(0x1000);\n\
              ProtectionDomain a(10);\n\
              ProtectionDomain b(20);\n\
@@ -387,7 +387,7 @@ mod tests {
             "Mapping s(scratch, {:#x}, \"rw\");",
             VAddrAllocator::DEFAULT_BASE
         );
-        let (env, _, _) = built(
+        let (Rast { env, .. }, _) = built(
             "MemoryRegion ring(0x1000);\n\
              MemoryRegion scratch(0x1000);\n\
              ProtectionDomain a(10);\n\

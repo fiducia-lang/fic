@@ -298,7 +298,7 @@ mod tests {
     use crate::ccfg::build;
     use crate::frontend::{front_end, parse};
     use crate::rast::tree::built;
-    use crate::rast::{Idx, PdId, Rast, VarRef};
+    use crate::rast::{Idx, PdId, VarRef};
     use crate::tast::{self, Comm, Event, ProgramView, Tast};
 
     const FIS: &str = "ProtectionDomain pd(100);\n\
@@ -317,8 +317,8 @@ mod tests {
 
     /// The typed project of `pd`'s program `src`.
     fn typed(src: &str) -> Tast {
-        let (env, bodies, _) = built(FIS, &[("pd", src)]).expect("builds");
-        tast::build(Rast { env, bodies }).expect("types").0
+        let (rast, _) = built(FIS, &[("pd", src)]).expect("builds");
+        tast::build(rast).expect("types").0
     }
 
     /// `notified`'s graph of `fi`, its first process bound as `notified`
@@ -600,12 +600,12 @@ mod tests {
     #[test]
     fn an_empty_program_is_rejected() {
         // A PD with nothing to run is still a Microkit PD: it binds both.
-        let (env, bodies, _) = built(
+        let (rast, _) = built(
             "ProtectionDomain mapping_only(50);",
             &[("mapping_only", "")],
         )
         .expect("builds");
-        let (tast, _) = tast::build(Rast { env, bodies }).expect("types");
+        let (tast, _) = tast::build(rast).expect("types");
         let err = build(&tast).expect_err("binds nothing").to_string();
         assert!(
             err.contains("`mapping_only` is missing mandatory kernel entry point(s)"),

@@ -552,7 +552,7 @@ mod tests {
     use super::*;
     use crate::error::Diagnostics;
     use crate::rast::tree::{built, built_with};
-    use crate::rast::{Env, ExprKind, Idx, LocalVarId, MappingId, PdId};
+    use crate::rast::{ExprKind, Idx, LocalVarId, MappingId, PdId, Rast};
 
     const FIS: &str = "const K: int = 1;
         MemoryRegion mr(0x1000);
@@ -562,7 +562,7 @@ mod tests {
 
     /// Program `a` with the entry points around `rest`, its import `x.pnk`
     /// exporting `f`.
-    fn program(rest: &str) -> Result<(Env, Bodies, Diagnostics), Diagnostics> {
+    fn program(rest: &str) -> Result<(Rast, Diagnostics), Diagnostics> {
         let src = format!(
             r#"import "x.pnk" as x;
             Mapping m(mr, "rw");
@@ -596,7 +596,7 @@ mod tests {
 
     #[test]
     fn a_binder_passed_to_a_helper_is_its_argument() {
-        let (_, bodies, _) = program(
+        let (Rast { bodies, .. }, _) = program(
             "proc P() { c?v -> Helper(v); }
              proc Helper(w: byte) { e.w -> Skip; }
              evt e.|p: byte|: x.f(p);",
@@ -645,7 +645,7 @@ mod tests {
 
     #[test]
     fn sibling_branches_bind_the_same_name_twice() {
-        let (_, bodies, warnings) = program(
+        let (Rast { bodies, .. }, warnings) = program(
             "proc P() { [g > 0] c?v -> e.v -> Skip [] [g == 0] c?v -> e.v -> Skip; }
              evt e.|p: byte|: x.f(p);",
         )
@@ -656,7 +656,8 @@ mod tests {
 
     #[test]
     fn a_local_is_in_scope_for_the_rest_of_its_sequence() {
-        let (_, bodies, _) = program("proc P() { t: int; [t > 0] Skip; }").expect("builds");
+        let (Rast { bodies, .. }, _) =
+            program("proc P() { t: int; [t > 0] Skip; }").expect("builds");
         let p = proc(&bodies, "P");
         let Proc::Seq(items) = &p.body else {
             panic!("a sequence");
@@ -734,7 +735,7 @@ mod tests {
 
     #[test]
     fn an_event_assigns_its_locals_and_the_globals() {
-        let (_, bodies, _) = program("evt e: { t: int; t = g; g = t; }").expect("builds");
+        let (Rast { bodies, .. }, _) = program("evt e: { t: int; t = g; g = t; }").expect("builds");
         let e = &bodies[PdId::new(0)].events[EventId::new(0)];
         let targets: Vec<_> = e
             .body
@@ -755,13 +756,13 @@ mod tests {
 
     #[test]
     fn a_mapping_is_a_value_only_as_its_vaddr_or_paddr() {
-        let (_, bodies, _) = program("evt e: g = m.vaddr;").expect("builds");
+        let (Rast { bodies, .. }, _) = program("evt e: g = m.vaddr;").expect("builds");
         let e = &bodies[PdId::new(0)].events[EventId::new(0)];
         let Stmt::Assign { rhs, .. } = &e.body[0] else {
             panic!("g = m.vaddr");
         };
         assert!(matches!(rhs.kind, ExprKind::Vaddr(m) if m == MappingId::new(0)));
-        let (env, bodies, _) = program("evt e: g = m.paddr;").expect("builds");
+        let (Rast { env, bodies }, _) = program("evt e: g = m.paddr;").expect("builds");
         let body = &bodies[PdId::new(0)].events[EventId::new(0)];
         let Stmt::Assign { rhs, .. } = &body.body[0] else {
             panic!("g = m.paddr");
@@ -783,7 +784,7 @@ mod tests {
 
     #[test]
     fn shadowing_a_global_a_mapping_or_a_const_warns() {
-        let (_, _, warnings) = program("proc P(g: int) { m: int; c?K -> Skip; }")
+        let (Rast { .. }, warnings) = program("proc P(g: int) { m: int; c?K -> Skip; }")
             .expect("builds: shadowing is not an error");
         let w = warnings.to_string();
         assert!(

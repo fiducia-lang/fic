@@ -369,7 +369,7 @@ mod tests {
     use crate::error::Diagnostics;
     use crate::rast::tree::{built, built_with};
     use crate::rast::{
-        Bodies, BodyVarId, BodyVarKind, EventId, ExprKind, MrId, PdId, Stmt, StructId, StructRef,
+        BodyVarId, BodyVarKind, EventId, ExprKind, MrId, PdId, Rast, Stmt, StructId, StructRef,
     };
 
     const FIS: &str = "struct Slot { seq: uint16; }
@@ -381,7 +381,7 @@ mod tests {
     const X_PNK: &str = "export fun 1 f(1 x) { return x; }";
 
     /// The programs resolved against `x.pnk`.
-    fn resolved(programs: &[(&str, &str)]) -> Result<(Env, Bodies, Diagnostics), Diagnostics> {
+    fn resolved(programs: &[(&str, &str)]) -> Result<(Rast, Diagnostics), Diagnostics> {
         built_with(FIS, programs, &[("x.pnk", X_PNK)])
     }
 
@@ -399,7 +399,7 @@ mod tests {
 
     #[test]
     fn declarations_are_built_in_source_order() {
-        let (env, bodies, _) = resolved(&[("a", A)]).expect("builds");
+        let (Rast { env, bodies }, _) = resolved(&[("a", A)]).expect("builds");
         let p = &bodies[PdId::new(0)];
         assert_eq!(env.pds[PdId::new(0)].name, "a");
         assert_eq!(env.programs.len(), 2, "b's program is empty");
@@ -418,7 +418,7 @@ mod tests {
 
     #[test]
     fn struct_types_name_the_local_or_the_system_struct() {
-        let env = resolved(&[("a", A)]).expect("builds").0;
+        let env = resolved(&[("a", A)]).expect("builds").0.env;
         let p = &env.programs[PdId::new(0)];
         assert_eq!(
             p.locals[LocalVarId::new(0)].ty,
@@ -458,7 +458,7 @@ mod tests {
 
     #[test]
     fn mapping_has_its_region_and_allocated_vaddr() {
-        let env = resolved(&[("a", A)]).expect("builds").0;
+        let env = resolved(&[("a", A)]).expect("builds").0.env;
         let m = &env.mappings[MappingId::new(0)];
         assert_eq!((m.pd, m.region), (PdId::new(0), MrId::new(0)));
         assert!(m.vaddr > 0);
@@ -466,7 +466,7 @@ mod tests {
 
     #[test]
     fn parameters_and_carriers_open_their_bodys_locals() {
-        let (_, bodies, _) = resolved(&[("a", A)]).expect("builds");
+        let (Rast { bodies, .. }, _) = resolved(&[("a", A)]).expect("builds");
         let b = &bodies[PdId::new(0)];
         // The signature has the types; the body's first vars the names.
         assert_eq!(b.processes[ProcId::new(2)].sig.params.len(), 1);
@@ -486,7 +486,7 @@ mod tests {
             proc Init() { Skip; }
             @bind(microkit.notified)
             proc Notified() { Skip; }"#;
-        let (env, bodies, _) = resolved(&[("a", A), ("b", b)]).expect("builds");
+        let (Rast { env, bodies }, _) = resolved(&[("a", A), ("b", b)]).expect("builds");
         assert_eq!(env.modules.len(), 1);
         let module = |p: usize| bodies[PdId::new(p)].imports[ImportId::new(0)].module;
         assert_eq!(module(0), module(1));
@@ -494,7 +494,7 @@ mod tests {
 
     #[test]
     fn a_call_resolves_to_the_read_function_or_is_reported() {
-        let (env, bodies, _) = resolved(&[("a", A)]).expect("builds");
+        let (Rast { env, bodies }, _) = resolved(&[("a", A)]).expect("builds");
         let b = &bodies[PdId::new(0)];
         let Stmt::Call(call) = &b.events[EventId::new(0)].body[0] else {
             panic!("x.f(p)");

@@ -15,7 +15,7 @@ pub struct ProgramView<'a> {
     pub tenv: &'a TyEnv,
     /// The program's protection domain, its id in the project.
     pub pd: PdId,
-    program: &'a ProgramBodies,
+    bodies: &'a ProgramBodies,
 }
 
 impl<'a> ProgramView<'a> {
@@ -25,14 +25,14 @@ impl<'a> ProgramView<'a> {
         Self {
             tenv: &tast.tenv,
             pd,
-            program: &tast.bodies[pd],
+            bodies: &tast.bodies[pd],
         }
     }
 
     /// The program's bodies.
     #[must_use]
-    pub fn program(&self) -> &'a ProgramBodies {
-        self.program
+    pub fn bodies(&self) -> &'a ProgramBodies {
+        self.bodies
     }
 
     /// The program's declarations, typed.
@@ -44,7 +44,7 @@ impl<'a> ProgramView<'a> {
     /// The name `var` denotes in the body of `process`.
     #[must_use]
     pub fn var(&self, process: ProcId, var: VarRef) -> &'a str {
-        self.var_in(&self.program.processes[process].body_vars, var)
+        self.var_in(&self.bodies.processes[process].body_vars, var)
     }
 
     /// The name `var` denotes in a body whose variables are `body_vars`.

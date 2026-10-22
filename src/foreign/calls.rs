@@ -28,9 +28,9 @@ pub struct Site<'a> {
 
 /// Every call site in a program: event bodies (statements, assignments,
 /// nested arguments), then send payloads and process guards.
-pub fn call_sites(program: &ProgramBodies) -> Vec<Site<'_>> {
+pub fn call_sites(bodies: &ProgramBodies) -> Vec<Site<'_>> {
     let mut out = Vec::new();
-    for evt in program.events.iter() {
+    for evt in bodies.events.iter() {
         for stmt in &evt.body {
             match stmt {
                 Stmt::Call(call) => sites_in_call(call, Usage::Statement, &mut out),
@@ -39,7 +39,7 @@ pub fn call_sites(program: &ProgramBodies) -> Vec<Site<'_>> {
             }
         }
     }
-    for decl in program.processes.iter() {
+    for decl in bodies.processes.iter() {
         sites_in_proc(&decl.body, &mut out);
     }
     out

@@ -87,11 +87,11 @@ pub fn extract(tast: &Tast) -> Result<ContractTable> {
 fn check_calls(
     tenv: &TyEnv,
     decls: &Program,
-    program: &ProgramBodies,
+    bodies: &ProgramBodies,
     file: &str,
     contracts: &ContractTable,
 ) -> Result<()> {
-    for site in call_sites(program) {
+    for site in call_sites(bodies) {
         let Callee { import, function } = *site.callee;
         let Some(contract) = contracts.contract(function) else {
             continue;

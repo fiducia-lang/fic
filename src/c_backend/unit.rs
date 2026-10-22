@@ -113,7 +113,7 @@ fn pd_unit(
         view,
         spelling: &spelling,
     };
-    let program = view.program();
+    let program = view.bodies();
     let decls = view.decls();
     let pd = &view.tenv.pds[view.pd];
     let imports = &decls.imports;
@@ -253,7 +253,7 @@ fn machine_state(names: CView<'_>, orchestration: &Orchestration) -> String {
             let _ = writeln!(out, "static {};", c_decl(names.view, &v.ty, &c));
         }
     }
-    for decl in names.program().processes.iter() {
+    for decl in names.bodies().processes.iter() {
         for v in decl
             .body_vars
             .iter()
@@ -346,7 +346,7 @@ fn prototypes(names: CView<'_>) -> String {
 /// Render a computation event as a C function. Carriers become
 /// parameters; the body's assignments and calls translate directly.
 fn evt_fn(names: CView<'_>, id: EventId) -> String {
-    let evt = &names.program().events[id];
+    let evt = &names.bodies().events[id];
     let mut body = String::new();
     for stmt in &evt.body {
         let line = match stmt {
@@ -388,7 +388,7 @@ fn params(names: CView<'_>, id: EventId) -> String {
     if carriers == 0 {
         return "void".to_string();
     }
-    names.program().events[id]
+    names.bodies().events[id]
         .body_vars
         .iter()
         .take(carriers)
@@ -413,7 +413,7 @@ const MICROKIT_ENTRY_POINTS: [&str; 3] = ["init", "notified", "protected"];
 /// program calls (a `.pnk` has no header to include), and the runtime
 /// contract `cml_main` expects — its memory, and `cml_exit`/`cml_err`.
 fn pancake_section(names: ProgramView<'_>) -> Result<String> {
-    let program = names.program();
+    let program = names.bodies();
     let decls = names.decls();
     let pd = names.tenv.pds[names.pd].name.as_str();
     // Over every export, called or not: cake compiles the whole file.

@@ -96,7 +96,7 @@ pub(super) struct VarTables {
 }
 
 /// Type program `pd`'s locals; `None` when one does not type.
-pub(super) fn locals(
+pub(super) fn type_locals(
     env: &Env,
     pd: PdId,
     values: &Values,

@@ -50,7 +50,7 @@ pub struct Import {
 /// into `env.modules`: the declarations, then the bodies (`body.rs`),
 /// processes before events so an event naming a process variable gets a
 /// hint.
-pub(super) fn build<'s>(
+pub(super) fn resolve_program<'s>(
     pd: PdId,
     p: &'s ast::Program,
     env: &mut Env,
@@ -267,7 +267,7 @@ fn mapping(m: &ast::MappingDecl, pd: PdId, cx: &mut Cx<'_, '_>) -> Option<Mappin
         name: m.name.clone(),
         region,
         // A written vaddr; the rest are allocated once every program is
-        // resolved (`layout.rs`).
+        // resolved (`vaddr.rs`).
         vaddr: m.vaddr.map_or(0, |a| a.value()),
         pinned: m.vaddr.is_some(),
         perms: m.perms,

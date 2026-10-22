@@ -19,7 +19,7 @@ pub struct ChannelEnd {
     /// The protection domain at this end.
     pub pd: PdId,
     /// This end's channel id in that PD: what its `notified(ch)` receives.
-    /// Deprecated, with `ids.rs`: Microkit's, not the language's.
+    /// Deprecated, with `mkids.rs`: Microkit's, not the language's.
     pub id: u32,
 }
 
@@ -74,7 +74,7 @@ pub struct Mapping {
     pub name: String,
     /// The region it maps.
     pub region: MrId,
-    /// Its virtual address, written or allocated (`layout.rs`).
+    /// Its virtual address, written or allocated (`vaddr.rs`).
     pub vaddr: u64,
     /// Whether the vaddr was written, and so is checked, not allocated.
     pub pinned: bool,

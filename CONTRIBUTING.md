@@ -25,7 +25,7 @@ sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --daemon
 # with the fic-acsl plugin (FRAMAC, FIC_ACSL_PLUGIN); only
 # verifyta is yours to install. Systems: x86_64-linux, aarch64-darwin,
 # aarch64-linux.
-nix develop
+nix --extra-experimental-features 'nix-command flakes' develop
 ```
 
 ### Setup on a local machine

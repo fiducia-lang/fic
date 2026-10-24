@@ -154,6 +154,17 @@
             FIC_ACSL_PLUGIN = "${fic-acsl}/lib/ocaml/${pkgs.ocamlPackages.ocaml.version}/site-lib/frama-c-fic-acsl/core/fic_acsl.cmxs";
             CPP = "${pkgs.stdenv.cc}/bin/cc -E -C -I.";
           };
+          # The host C compiler for a Rust build script. The cross cc-wrapper
+          # in `nativeBuildInputs` exports CC/CXX as its aarch64-none-elf
+          # tools from its setup hook, after every attribute is set, so a
+          # build script that compiles C or assembly for the host (psm's,
+          # under pest >= 2.9.4) would run the cross gcc with host flags.
+          # cc-rs reads HOST_CC/HOST_CXX before CC/CXX for a host build, and
+          # no setup hook sets them. fic itself reads GCC and LD, never CC.
+          hostCcEnv = {
+            HOST_CC = "${pkgs.stdenv.cc}/bin/cc";
+            HOST_CXX = "${pkgs.stdenv.cc}/bin/c++";
+          };
         in
         {
           _module.args = {
@@ -183,8 +194,8 @@
                 pkgsCross.aarch64-embedded.stdenv.cc
                 pkg-config
               ];
-
-            };
+            }
+            // hostCcEnv;
           };
 
           # Build the executable package.
@@ -321,6 +332,7 @@
           }
             // pancakeEnv
             // framacEnv
+            // hostCcEnv
           );
           /*
             formatter.default = craneLib.cargoClippy (

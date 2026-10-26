@@ -43,6 +43,7 @@ pub mod contract;
 pub(crate) mod export;
 mod extract;
 mod load;
+pub mod microkit;
 mod module;
 pub mod pnk;
 

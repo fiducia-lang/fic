@@ -1,0 +1,9 @@
+import "drv.pnk" as drv;
+
+evt poll: drv.drv_poll();
+
+@bind(microkit.init)
+proc Init() { Skip; }
+
+@bind(microkit.notified)
+proc Notified() { Skip; }

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Result};
 
-use super::{c, pnk, ForeignKind, ForeignLang, ForeignModule, ForeignModules};
+use super::{c, microkit, pnk, ForeignKind, ForeignLang, ForeignModule, ForeignModules};
 use crate::ast::RawAst;
 use crate::error::{format_errors, Diagnostic};
 
@@ -102,6 +102,7 @@ pub fn load(dir: &Path, include: &Path, rawast: &RawAst) -> Result<ForeignModule
             let id = if let Some(id) = modules.module(&path) {
                 id
             } else {
+                no_microkit(dir, &written, kind, &source)?;
                 let module = reader(kind.lang(), &c)
                     .read(&source, &on_disk, path.clone(), &includes)
                     .map_err(|err| report(format!("import \"{}\": {err}", written.display())))?;
@@ -112,6 +113,44 @@ pub fn load(dir: &Path, include: &Path, rawast: &RawAst) -> Result<ForeignModule
     }
     modules.bind(rawast);
     Ok(modules)
+}
+
+/// Foreign code may not use Microkit ([`microkit::first_use`]): the file
+/// `written` scanned, and the C the image links beside it (a header's
+/// paired source, a Pancake file's shims).
+///
+/// # Errors
+///
+/// The first use, reported in its file.
+fn no_microkit(dir: &Path, written: &Path, kind: ForeignKind, source: &str) -> Result<()> {
+    let mut files = vec![(written.to_path_buf(), source.to_owned(), kind.lang())];
+    let paired = match kind {
+        ForeignKind::CHeader => Some(c::source_for_header(dir, written)),
+        ForeignKind::Pancake => Some(written.with_extension("c")),
+        ForeignKind::CSource => None,
+    };
+    if let Some(paired) = paired {
+        if let Ok(text) = read_to_string(dir.join(&paired)) {
+            files.push((paired, text, ForeignLang::C));
+        }
+    }
+    for (path, text, lang) in files {
+        if let Some((span, what)) = microkit::first_use(&text, lang) {
+            let diag = Diagnostic::new(
+                format!(
+                    "foreign code may not use Microkit (`{what}`): channels, IRQs and output \
+                     belong in the .fi"
+                ),
+                span,
+                text,
+            );
+            return Err(anyhow!(
+                "{}",
+                format_errors(&[diag], &path.display().to_string())
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Where an import's file is, and its identity: the canonical path (`.`,

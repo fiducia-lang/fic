@@ -138,6 +138,34 @@ fn mapping_duplicates_are_reported() {
 
 // ── Imports and foreign functions ────────────────────────────────────────
 
+/// Foreign code may not use Microkit: an inlined `.c` calling a debug
+/// call, a header whose paired `.c` includes `microkit.h`, and Pancake
+/// calling `@microkit_dbg_putc` are each rejected in that file, at the use.
+#[test]
+fn foreign_code_may_not_use_microkit() {
+    for (fixture, at) in [
+        ("tests/declarations/microkit-c", "c/drv.c"),
+        ("tests/declarations/microkit-header", "c/drv.c"),
+        ("tests/declarations/microkit-pnk", "drv.pnk"),
+        ("tests/declarations/microkit-pnk-shim", "drv.c"),
+    ] {
+        let out = check(fixture);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success(),
+            "{fixture}: expected the check to fail"
+        );
+        assert!(
+            stderr.contains("foreign code may not use Microkit"),
+            "{fixture}: {stderr}"
+        );
+        assert!(
+            stderr.contains(at),
+            "{fixture}: missing `{at}` in:\n{stderr}"
+        );
+    }
+}
+
 /// A call through an undeclared alias, and a call to a function the imported
 /// header does not declare, are both reported at the call; the header's
 /// `static` helper is not exported and the good call passes.

@@ -150,3 +150,19 @@ fn process_faults_are_all_reported() {
     );
     assert!(stderr.contains("b.fi:3:"), "not at b.fi:3:\n{stderr}");
 }
+
+/// A `dbg` argument is an integer.
+#[test]
+fn a_dbg_argument_that_is_not_an_integer_is_reported() {
+    let out = check("tests/tast/dbg-bad");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "expected the check to fail");
+    assert!(
+        stderr.contains("event 'flag': dbg: expected an integer, found 'bool'"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("p.fi:3:"),
+        "points at the argument:\n{stderr}"
+    );
+}

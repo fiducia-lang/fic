@@ -59,7 +59,7 @@ fn self_loop_channel_is_rejected() {
     );
 }
 
-/// Every process-body fault is reported, each at its own use site, and the
+/// Every body fault is reported, each at its own use site, and the
 /// check stops before the later passes.
 #[test]
 fn process_body_faults_are_all_reported() {
@@ -73,6 +73,7 @@ fn process_body_faults_are_all_reported() {
         "process 'Notified': event 'show' expects 1 carrier(s), found 0",
         "process 'Notified': process 'Reply' takes 1 argument(s), found 0",
         "process 'Notified': channel 'wire' is not declared",
+        "event 'peek': dbg arguments must be free of side effects: 'log.next' is a call",
     ] {
         assert!(
             stderr.contains(expected),
@@ -80,7 +81,10 @@ fn process_body_faults_are_all_reported() {
         );
     }
     assert!(
-        stderr.contains("p.fi:12:") && stderr.contains("p.fi:17:") && stderr.contains("p.fi:18:"),
+        stderr.contains("p.fi:7:")
+            && stderr.contains("p.fi:13:")
+            && stderr.contains("p.fi:18:")
+            && stderr.contains("p.fi:19:"),
         "diagnostics point at the use sites:\n{stderr}"
     );
     assert!(

@@ -20,11 +20,21 @@ use crate::error::Diagnostic;
 
 use super::env::{Env, Names};
 
-/// Run every rule over `fiducia` and its environment `env`.
-pub(super) fn check(fiducia: &Fiducia, names: &Names<'_>, env: &Env, errors: &mut Vec<Diagnostic>) {
+/// The rules the data layer needs: its structs lay out.
+pub(super) fn data_layer(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
+    structs(fiducia, names, errors);
+}
+
+/// The rules over the whole system, its programs' mappings included:
+/// IRQs, channels and regions.
+pub(super) fn system(
+    fiducia: &Fiducia,
+    names: &Names<'_>,
+    env: &Env,
+    errors: &mut Vec<Diagnostic>,
+) {
     irqs(fiducia, errors);
     channels(fiducia, names, errors);
-    structs(fiducia, names, errors);
     regions(env, errors);
 }
 

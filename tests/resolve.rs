@@ -110,3 +110,30 @@ fn duplicate_irq_is_rejected() {
         "points at the later declaration:\n{stderr}"
     );
 }
+
+/// Every region rule a project breaks is reported, each at its claim, even
+/// with a data layer to build first: the data layer's build checks only its
+/// own rules, so a region error there hides none that needs the programs.
+#[test]
+fn every_region_fault_is_reported() {
+    let out = check("tests/resolve/regions");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "expected the check to fail");
+    for (expected, at) in [
+        (
+            "memory region 'r1' backs channel(s) {\"k\", \"l\"} and is also explicitly mapped by PD(s) {\"a\"}",
+            "a.fi:1:",
+        ),
+        (
+            "memory region 'r1' backs more than one channel: {\"k\", \"l\"}",
+            "system.fis:11:",
+        ),
+        (
+            "memory region 'r2' backs channel(s) {\"p\"} and is also explicitly mapped by PD(s) {\"c\"}",
+            "c.fi:1:",
+        ),
+    ] {
+        assert!(stderr.contains(expected), "missing {expected:?} in:\n{stderr}");
+        assert!(stderr.contains(at), "{expected:?} not at {at}:\n{stderr}");
+    }
+}

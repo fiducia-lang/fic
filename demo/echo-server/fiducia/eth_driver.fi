@@ -15,7 +15,10 @@ Low Mapping q_rx_eth_f(queue_rxvirt_eth_free, 0x2_700_000, "rw", false);
 Low Mapping q_tx_eth_a(queue_eth_txvirt_free, 0x2_800_000, "rw", false);
 Low Mapping q_eth_tx_f(queue_txvirt_eth_active, 0x2_900_000, "rw", false);
 
-evt setup: impl.init_driver();
+evt setup: {
+    impl.init_driver();
+    dbg("driver: signal_request tx_a, rx_f");
+}
 evt drv_tx_provide: notify_vtx = impl.eth_tx_provide();
 evt drv_tx_woken: {
     dbg("driver woken up by tx_virt");

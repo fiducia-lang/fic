@@ -9,7 +9,10 @@ Low Mapping q_tx_cli0_f(queue_txvirt_client0_free, 0x2_300_000, "rw", false);
 Low Mapping q_tx_eth_a(queue_txvirt_eth_active, 0x2_800_000, "rw", false);
 Low Mapping q_eth_tx_f(queue_eth_txvirt_free, 0x2_900_000, "rw", false);
 
-evt setup: impl.init_txvirt();
+evt setup: {
+    impl.init_txvirt();
+    dbg("txvirt: signal_request eth_f, cli_a");
+}
 evt txv_return_client: {
     dbg("tx_virt woken up by client");
     notify_cli = impl.txvirt_return();

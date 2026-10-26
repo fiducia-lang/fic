@@ -1,4 +1,4 @@
-import "c/test.h" as dbg;
+import "c/test.h" as test;
 import "c/pd_device.h" as impl;
 import "c/queue.h" as queue;
 import "c/virtqueue.h" as virtqueue;
@@ -8,7 +8,7 @@ Low Mapping q_eth_virtio_tx(virtio_rx_client0, 0x2_000_000, "rw", false);
 Low Mapping q_virtio_eth_rx(virtio_tx_client0, 0x2_400_000, "rw", false);
 
 evt setup: impl.init_device();
-evt wake_eth: dbg.dev_eth();
+evt wake_eth: test.dev_eth();
 evt dev_process: impl.device_notified();
 
 @bind(microkit.init)

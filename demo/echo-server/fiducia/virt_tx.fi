@@ -1,4 +1,4 @@
-import "c/test.h" as dbg;
+import "c/test.h" as test;
 import "c/pd_txvirt.h" as impl;
 import "c/queue.h" as queue;
 import "c/util.h" as util;
@@ -12,8 +12,8 @@ Low Mapping q_tx_eth_a(queue_txvirt_eth_active, 0x2_800_000, "rw", false);
 Low Mapping q_eth_tx_f(queue_eth_txvirt_free, 0x2_900_000, "rw", false);
 
 evt setup: impl.init_txvirt();
-evt wake_eth: dbg.tx_eth();
-evt wake_client: dbg.tx_client();
+evt wake_eth: test.tx_eth();
+evt wake_client: test.tx_client();
 evt txv_return: 
     notify_cli = impl.txvirt_return();
 evt txv_provide:

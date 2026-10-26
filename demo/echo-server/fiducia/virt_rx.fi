@@ -1,4 +1,4 @@
-import "c/test.h" as dbg;
+import "c/test.h" as test;
 import "c/pd_rxvirt.h" as impl;
 import "c/queue.h" as queue;
 import "c/util.h" as util;
@@ -12,8 +12,8 @@ Low Mapping q_eth_rx_a(queue_eth_rxvirt_active, 0x2_600_000, "rw", false);
 Low Mapping q_rx_eth_f(queue_rxvirt_eth_free, 0x2_700_000, "rw", false);
 
 evt setup: impl.init_rxvirt();
-evt wake_eth: dbg.rx_eth();
-evt wake_copy: dbg.rx_copy();
+evt wake_eth: test.rx_eth();
+evt wake_copy: test.rx_copy();
 evt rxv_return: 
     notify_cpy = impl.rxvirt_return();
 evt rxv_provide:

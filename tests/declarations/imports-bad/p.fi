@@ -1,10 +1,10 @@
-import "c/dbg.h" as dbg;
+import "c/dbg.h" as out;
 
 v: int;
 
-// `dbg.print` exists; `dbg.println` does not; `log` is not an import at all.
-evt ok: dbg.print(v);
-evt bad_fn: dbg.println(v);
+// `out.print` exists; `out.println` does not; `log` is not an import at all.
+evt ok: out.print(v);
+evt bad_fn: out.println(v);
 evt bad_alias: log.print(v);
 
 @bind(microkit.init)

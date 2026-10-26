@@ -204,10 +204,9 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    done
    export CAKE_ML=$PWD/cake-3440/cake-arm8-64/cake
    export PANCAKE2VIPER_CAKE=$PWD/cake-2960/cake-arm8-64/cake
-   #    An image build also compiles filib, fic's runtime, which provides
-   #    Microkit's debug calls to Pancake (`@microkit_dbg_putc`, `_put8`,
-   #    `_put32`, `_puts`); that needs Rust's bare-metal target. Any other FFI a `.pnk`
-   #    calls needs its `ffi<name>` shim in a sibling `.c`.
+   #    Every image build also compiles filib, fic's PD runtime (what `dbg`
+   #    prints through), which needs Rust's bare-metal target. Any FFI a
+   #    `.pnk` calls needs its `ffi<name>` shim in a sibling `.c`.
    rustup target add aarch64-unknown-none
 
    # 3. pancake2viper itself, which proves the Viper contracts against the

@@ -32,7 +32,7 @@
       rustVersion = "latest";
       # Profile (default or minimal)
       rustProfile = "default";
-      # filib, linked into every Pancake image, is built for this target.
+      # filib, linked into every PD, is built for this target.
       rustTargets = [ "aarch64-unknown-none" ];
       microkit-version = "2.3.0";
       # The supported systems, each with its own Microkit SDK release.

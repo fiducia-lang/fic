@@ -78,11 +78,18 @@ call a function: removing the `dbg` must not change what the event does.
 Put a `dbg` in an event that does other work, as above. An event that only
 prints does nothing in the model, and `fic` warns about it.
 
-The platform does the printing. Microkit prints only unsigned 8- and 32-bit
-decimals, so on Microkit a `uint8` (or `byte`) prints as it is and every
-other integer is converted to `uint32`, without an `as`. A negative value,
-or one that does not fit in 32 bits, prints as its low 32 bits read as
-unsigned: `-1` prints `4294967295`.
+Each line starts with the name of the protection domain that printed it,
+then `: `, so `dbg("round ", rounds);` in `ping` prints `ping: round 3`.
+An integer prints in decimal at its full width, a signed one with its
+sign: `-1` prints `-1`, and every `uint64` prints in full. fic's runtime,
+`filib`, which every protection domain links, builds the line and writes
+it out at once (a line longer than 256 bytes in pieces).
+
+All output is the `.fi`'s. Imported C and Pancake may not use Microkit
+(no `microkit.h`, no `microkit_…` call, no `@microkit_…` FFI): a channel
+operation or a print there would be invisible to the model, and `fic`
+rejects it where it is written, in the import or in the C linked beside
+it (a header's source, a Pancake file's FFI shims).
 
 ### Carriers
 

@@ -369,7 +369,9 @@ fn evt_fn(names: CView<'_>, id: EventId) -> String {
                         DbgArg::Text(t) => Print::Text(c_string(t)),
                         DbgArg::Expr(e) => {
                             let c = c_expr(names, &evt.body_vars, e);
-                            if e.ty == Ty::Prim(PrimitiveType::UInt8) {
+                            if e.ty == Ty::BOOL {
+                                Print::Bool(c)
+                            } else if e.ty == Ty::Prim(PrimitiveType::UInt8) {
                                 Print::Byte(c)
                             } else {
                                 Print::Word(c)
@@ -593,8 +595,9 @@ mod tests {
         assert!(c.contains("var_evt_bump(n);"), "{c}");
     }
 
-    /// Microkit prints a `uint8` through `put8` and any other integer as
-    /// its low 32 bits through `put32`, the text escaped for C.
+    /// Microkit prints a `uint8` through `put8`, any other integer as its
+    /// low 32 bits through `put32` and a `bool` as `true` or `false`, the
+    /// text escaped for C.
     #[test]
     fn dbg_is_microkits_debug_calls() {
         let fiducia = project(
@@ -603,7 +606,7 @@ mod tests {
                 "a",
                 "n: int;\n\
                  b: byte;\n\
-                 evt tick: { dbg(\"n=\\\"\", n, b); n = n + 1; }\n\
+                 evt tick: { dbg(\"n=\\\"\", n, b, n > 0); n = n + 1; }\n\
                  @bind(microkit.init)\n\
                  proc Init() { tick -> Skip; }\n\
                  @bind(microkit.notified)\n\
@@ -617,6 +620,7 @@ mod tests {
                 "microkit_dbg_puts(\"n=\\\"\");\n    \
                  microkit_dbg_put32((uint32_t)(n));\n    \
                  microkit_dbg_put8(b);\n    \
+                 microkit_dbg_puts(((n) > (0)) ? \"true\" : \"false\");\n    \
                  microkit_dbg_putc('\\n');\n    \
                  n = (n) + (1);"
             ),

@@ -130,7 +130,8 @@ pub enum Stmt {
     },
     /// `alias.f(args);`, its value unused.
     Call(Call),
-    /// `dbg(args);`, each expression an integer, of any integer type.
+    /// `dbg(args);`, each expression an integer, of any integer type, or a
+    /// `bool`.
     Dbg {
         /// The arguments, in order.
         args: Vec<DbgArg<Expr>>,
@@ -181,9 +182,11 @@ pub(super) fn statements(
                     match arg {
                         DbgArg::Text(t) => typed.push(DbgArg::Text(t.clone())),
                         DbgArg::Expr(e) => match expr(e, None, &at, errors) {
-                            Some(e) if e.ty.integer().is_none() => {
-                                let message =
-                                    format!("expected an integer, found '{}'", at.show(&e.ty));
+                            Some(e) if e.ty.integer().is_none() && e.ty != Ty::BOOL => {
+                                let message = format!(
+                                    "expected an integer or a bool, found '{}'",
+                                    at.show(&e.ty)
+                                );
                                 at.fail(errors, &message, &e.span);
                                 ok = false;
                             }

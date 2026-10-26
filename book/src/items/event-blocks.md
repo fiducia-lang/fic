@@ -63,8 +63,8 @@ DbgArg ::= text_literal | Expr
 
 `dbg` prints its arguments in order, then a newline. A text literal is
 printable ASCII between double quotes, with the escapes `\\`, `\"`, `\n`
-and `\t`. Any other argument is an expression of an integer type; `bool`
-is rejected.
+and `\t`. Any other argument is an expression of an integer type, or a
+`bool`, which prints as `true` or `false`.
 
 ```text
 evt tally: {

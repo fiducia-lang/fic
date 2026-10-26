@@ -82,6 +82,8 @@ pub enum Print {
     Byte(String),
     /// Any other integer expression, printed as its low 32 bits, unsigned.
     Word(String),
+    /// A `bool` expression, printed as `true` or `false`.
+    Bool(String),
 }
 
 /// One `dbg` as Microkit's debug calls, one C statement each, then a
@@ -93,6 +95,7 @@ pub fn dbg(args: &[Print]) -> Vec<String> {
             Print::Text(s) => format!("microkit_dbg_puts({s});"),
             Print::Byte(e) => format!("microkit_dbg_put8({e});"),
             Print::Word(e) => format!("microkit_dbg_put32((uint32_t)({e}));"),
+            Print::Bool(e) => format!("microkit_dbg_puts(({e}) ? \"true\" : \"false\");"),
         })
         .chain(["microkit_dbg_putc('\\n');".to_string()])
         .collect()

@@ -253,7 +253,7 @@ fn typed(demo: &str, foreign: &mut ForeignModules) -> Tast {
 /// Checkpoint `contract`: every import's contracts lifted
 /// (`foreign::extract`: Frama-C's `fic-acsl` once per annotated C file,
 /// `pancake2viper` per Pancake block) over a `tast` built outside the
-/// timed loop, on pingpong, the demo with C contracts (`rounds.c`).
+/// timed loop, on pingpong, the demo with C contracts (`pingpong.c`).
 /// Seconds per iteration, so the `contracts` group samples ten times;
 /// skipped where Frama-C is not available.
 fn bench_checkpoint_contract(c: &mut Criterion) {

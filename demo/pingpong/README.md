@@ -23,7 +23,7 @@ language and verifier.
 | `pingpong.fis` | System: the two PDs, the channel, and `const ROUNDS` |
 | `ping.fi` | The serving side: prints and counts each round with `io.tally`, serves while `io.keep_playing` holds |
 | `pong.fi` | The returning side: returns every ball |
-| `rounds.c` | The computation, with its ACSL contracts on the definitions |
+| `pingpong.c` | The computation, with its ACSL contracts on the definitions |
 | `pingpong.q` | The queries `verifyta` checks |
 
 ### Debug output
@@ -38,7 +38,7 @@ evt tally: {
 ```
 
 `fic` lowers `dbg` to Microkit's debug calls, and the model leaves it out.
-So no C file talks to Microkit: `rounds.c` includes only `<stdint.h>` and
+So no C file talks to Microkit: `pingpong.c` includes only `<stdint.h>` and
 the generated data-layer header, and Frama-C, which cannot preprocess
 Microkit's headers, parses it and proves it.
 
@@ -97,7 +97,7 @@ fire run     demo/pingpong/  # boots the image under QEMU
   ✓ Read 2 C contract(s)
   ✓ Running frama-c: …/frama-c
 
-  ACSL: rounds.c                                           PASS
+  ACSL: pingpong.c                                         PASS
   ✓ Running verifyta: …/verifyta
 
   Q1  A[] (deadlock imply ping.rounds == ROUNDS)           PASS

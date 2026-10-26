@@ -125,15 +125,20 @@ impl Contracts<'_> {
             name: names.body().events[id].sig.name.clone(),
             params: Vec::new(),
             body_vars: Vec::new(),
-            body: evt.body.iter().map(|s| self.stmt(names, evt, s)).collect(),
+            body: evt
+                .body
+                .iter()
+                .filter_map(|s| self.stmt(names, evt, s))
+                .collect(),
         }
     }
 
     /// One Fiducia statement as a UPPAAL statement: a contracted call stays
-    /// a call, for its `assert`s; an opaque one is a comment.
-    fn stmt(&self, names: ProgramView<'_>, evt: &EventBody, s: &tast::Stmt) -> Stmt {
+    /// a call, for its `assert`s; an opaque one is a comment; a `dbg` is
+    /// none.
+    fn stmt(&self, names: ProgramView<'_>, evt: &EventBody, s: &tast::Stmt) -> Option<Stmt> {
         let body_vars = &evt.body_vars;
-        match s {
+        Some(match s {
             tast::Stmt::Decl(id) => {
                 let local = &body_vars[*id];
                 Stmt::Decl(BlockLocalDecl::Var(var_decl(
@@ -162,7 +167,8 @@ impl Contracts<'_> {
                     None => Stmt::Comment(format!("{name}();")),
                 }
             }
-        }
+            tast::Stmt::Dbg { .. } => return None,
+        })
     }
 
     /// A guard written in `process`, as label text.
@@ -451,5 +457,27 @@ proc Notified() { ball?x -> bump -> Skip; }
             "{decls}"
         );
         assert!(!decls.contains("// tally"), "{decls}");
+    }
+
+    /// The model has no output: an event keeps only its work.
+    #[test]
+    fn dbg_is_erased() {
+        let ping = ping_template(
+            r#"
+import "pingpong.pnk" as io;
+rounds: uint;
+evt tally: { dbg("ping ", rounds); rounds = io.tally(rounds); }
+@bind(microkit.init)
+proc Init() { Skip; }
+@bind(microkit.notified)
+proc Notified() { ball?x -> tally -> Skip; }
+"#,
+            true,
+        );
+        let decls = decl_text(&ping.declarations);
+        assert!(
+            decls.contains("void tally() {\n    rounds = ffi_tally(rounds);\n}"),
+            "{decls}"
+        );
     }
 }

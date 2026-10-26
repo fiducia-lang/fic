@@ -128,11 +128,28 @@ pub enum Stmt {
     },
     /// `alias.f(args);`, its value unused.
     Call(Call),
+    /// `dbg(args);`, each expression an integer.
+    Dbg {
+        /// The arguments, in order.
+        args: Vec<DbgArg>,
+        /// Byte span of the statement.
+        span: Range<usize>,
+    },
+}
+
+/// A [`Stmt::Dbg`] argument.
+#[derive(Debug, Clone, Serialize)]
+pub enum DbgArg {
+    /// A text literal.
+    Text(String),
+    /// An integer, of any integer type.
+    Int(Expr),
 }
 
 /// Type an event's statements: an assignment's value takes the variable's
-/// type, a call statement needs no value; the constant parts of each are
-/// folded in their types. `None` when one does not type.
+/// type, a call statement needs no value, a `dbg` argument is an integer;
+/// the constant parts of each are folded in their types. `None` when one
+/// does not type.
 pub(super) fn statements(
     stmts: &[rast::Stmt],
     cx: &Scope<'_>,
@@ -163,6 +180,29 @@ pub(super) fn statements(
                     Some(c) if all_constants(&c.args, cx, errors) => out.push(Stmt::Call(c)),
                     _ => ok = false,
                 }
+            }
+            rast::Stmt::Dbg { args, span } => {
+                let at = cx.at("dbg: ");
+                let mut typed = Vec::with_capacity(args.len());
+                for arg in args {
+                    match arg {
+                        rast::DbgArg::Text(t) => typed.push(DbgArg::Text(t.clone())),
+                        rast::DbgArg::Expr(e) => match expr(e, None, &at, errors) {
+                            Some(e) if e.ty.integer().is_none() => {
+                                let message =
+                                    format!("expected an integer, found '{}'", at.show(&e.ty));
+                                at.fail(errors, &message, &e.span);
+                                ok = false;
+                            }
+                            Some(e) if constants(&e, &at, errors) => typed.push(DbgArg::Int(e)),
+                            _ => ok = false,
+                        },
+                    }
+                }
+                out.push(Stmt::Dbg {
+                    args: typed,
+                    span: span.clone(),
+                });
             }
         }
     }

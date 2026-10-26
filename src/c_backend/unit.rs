@@ -33,16 +33,18 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 
+use crate::ast::PrimitiveType;
 use crate::base::{BodyVarKind, EventId};
 use crate::ccfg::graph::Edge;
 use crate::ccfg::system::{Orchestration, System};
 use crate::foreign::c::header::{c_decl, c_ty};
 use crate::foreign::calls::call_sites;
 use crate::foreign::{ForeignKind, ForeignLang, ForeignModules};
-use crate::tast::{ProgramView, Stmt, Tast, Ty};
+use crate::microkit::{dbg, Print};
+use crate::tast::{DbgArg, ProgramView, Stmt, Tast, Ty};
 
 use super::machine::{
-    binders, c_call, c_expr, graphs, indent, init_entry, member, notified_entry, run_fn,
+    binders, c_call, c_expr, c_string, graphs, indent, init_entry, member, notified_entry, run_fn,
 };
 use super::names::{CView, Spelling};
 
@@ -336,7 +338,8 @@ fn prototypes(names: CView<'_>) -> String {
 }
 
 /// Render a computation event as a C function. Carriers become
-/// parameters; the body's assignments and calls translate directly.
+/// parameters; the body's assignments and calls translate directly, a
+/// `dbg` through the platform's debug calls.
 fn evt_fn(names: CView<'_>, id: EventId) -> String {
     let evt = &names.body().events[id];
     let mut body = String::new();
@@ -359,6 +362,23 @@ fn evt_fn(names: CView<'_>, id: EventId) -> String {
                 c_expr(names, &evt.body_vars, rhs)
             ),
             Stmt::Call(call) => format!("{};", c_call(names, &evt.body_vars, call)),
+            Stmt::Dbg { args, .. } => {
+                let args: Vec<Print> = args
+                    .iter()
+                    .map(|arg| match arg {
+                        DbgArg::Text(t) => Print::Text(c_string(t)),
+                        DbgArg::Int(e) => {
+                            let c = c_expr(names, &evt.body_vars, e);
+                            if e.ty == Ty::Prim(PrimitiveType::UInt8) {
+                                Print::Byte(c)
+                            } else {
+                                Print::Word(c)
+                            }
+                        }
+                    })
+                    .collect();
+                dbg(&args).join("\n")
+            }
         };
         body.push_str(&line);
         body.push('\n');
@@ -571,6 +591,37 @@ mod tests {
         assert!(c.contains("var_inc = inc(var_return);"), "{c}");
         // An event whose function name an import already has.
         assert!(c.contains("var_evt_bump(n);"), "{c}");
+    }
+
+    /// Microkit prints a `uint8` through `put8` and any other integer as
+    /// its low 32 bits through `put32`, the text escaped for C.
+    #[test]
+    fn dbg_is_microkits_debug_calls() {
+        let fiducia = project(
+            "ProtectionDomain a(10);",
+            &[(
+                "a",
+                "n: int;\n\
+                 b: byte;\n\
+                 evt tick: { dbg(\"n=\\\"\", n, b); n = n + 1; }\n\
+                 @bind(microkit.init)\n\
+                 proc Init() { tick -> Skip; }\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() { Skip; }",
+            )],
+        );
+        let files = emit(&fiducia).unwrap();
+        let c = unit(&files, "a.c");
+        assert!(
+            c.contains(
+                "microkit_dbg_puts(\"n=\\\"\");\n    \
+                 microkit_dbg_put32((uint32_t)(n));\n    \
+                 microkit_dbg_put8(b);\n    \
+                 microkit_dbg_putc('\\n');\n    \
+                 n = (n) + (1);"
+            ),
+            "{c}"
+        );
     }
 
     fn unit<'a>(files: &'a [CFile], name: &str) -> &'a str {

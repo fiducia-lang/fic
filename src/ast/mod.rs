@@ -26,7 +26,10 @@ pub use process::{BindAnnotation, Process, ProcessDecl};
 pub use program::{EntryBinding, Import, MappingDecl, Program};
 pub use statement::{Assign, Dbg, DbgArg, Statement, VarDecl};
 pub use system::{MemoryRegionDecl, ProtectionDomainDecl, System, SystemDecl};
-pub use types::{Address, ArraySize, InvalidPageSize, PageSize, Permission, PrimitiveType, Type};
+pub use types::{
+    Address, ArraySize, InvalidPageSize, InvalidPermission, PageSize, Permission, PrimitiveType,
+    Type,
+};
 
 /// A parsed project: the `.fis` system description and its programs, one
 /// per protection domain.

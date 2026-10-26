@@ -101,7 +101,7 @@ fn mapping_decl(input: &mut Input<'_>) -> PResult<MappingDecl> {
             vaddr_offset: offset,
             vaddr: opt(preceded((ws, ",", ws), hex.map(Address::from))),
             _: (ws, ",", ws),
-            perms: cut_err(text.map(|s| Permission::from_str(&s).unwrap()))
+            perms: cut_err(text.try_map(|s| Permission::from_str(&s)))
                 .context(StrContext::Label("permissions"))
                 .context(StrContext::Expected(StrContextValue::Description("permission string like \"rw\""))),
             cached: opt(preceded((ws, ",", ws), bool_literal)).map(|o| o.unwrap_or(true)),
@@ -340,6 +340,16 @@ import "gpio.c" as gpio;
         assert_eq!(result.imports[0].alias, "eth");
         assert_eq!(result.imports[2].path, PathBuf::from("gpio.c"));
         assert_eq!(result.imports[2].alias, "gpio");
+    }
+
+    #[test]
+    fn an_invalid_permission_is_a_diagnostic() {
+        let errors = parse(r#"Mapping m(region, "w");"#).expect_err("write-only");
+        let message = errors[0].message();
+        assert!(
+            message.contains("invalid permission 'w': a combination of r, w and x"),
+            "{message}"
+        );
     }
 
     #[test]

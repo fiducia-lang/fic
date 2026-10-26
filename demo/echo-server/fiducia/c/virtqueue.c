@@ -1,6 +1,4 @@
 #include "c/queue.h"
-#include <microkit.h>
-#include "c/util.h"
 
 void virtqueue_init(uintptr_t shared_ptr) {
     struct Virtq *shared = (struct Virtq *)shared_ptr;

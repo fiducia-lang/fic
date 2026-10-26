@@ -1,7 +1,5 @@
-import "c/test.h" as test;
 import "c/pd_txvirt.h" as impl;
 import "c/queue.h" as queue;
-import "c/util.h" as util;
 
 notify_drv: bool;
 notify_cli: bool;
@@ -12,10 +10,14 @@ Low Mapping q_tx_eth_a(queue_txvirt_eth_active, 0x2_800_000, "rw", false);
 Low Mapping q_eth_tx_f(queue_eth_txvirt_free, 0x2_900_000, "rw", false);
 
 evt setup: impl.init_txvirt();
-evt wake_eth: test.tx_eth();
-evt wake_client: test.tx_client();
-evt txv_return: 
+evt txv_return_client: {
+    dbg("tx_virt woken up by client");
     notify_cli = impl.txvirt_return();
+}
+evt txv_return_eth: {
+    dbg("tx_virt woken up by driver");
+    notify_cli = impl.txvirt_return();
+}
 evt txv_provide:
     notify_drv = impl.txvirt_provide();
 
@@ -38,6 +40,6 @@ proc Provide() {
 
 @bind(microkit.notified)
 proc Notified() {
-        client_txvirt_active?x -> wake_client -> txv_return -> Provide()
-        [] eth_txvirt_free?x -> wake_eth -> txv_return -> Provide();
+        client_txvirt_active?x -> txv_return_client -> Provide()
+        [] eth_txvirt_free?x -> txv_return_eth -> Provide();
 }

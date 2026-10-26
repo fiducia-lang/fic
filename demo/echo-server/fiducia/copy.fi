@@ -1,9 +1,7 @@
-import "c/test.h" as test;
 import "c/pd_copy.h" as impl;
 import "c/queue.h" as queue;
-import "c/util.h" as util;
 
-notifications: int;
+notifications: int32;
 notify_cli: bool;
 notify_rx: bool;
 
@@ -13,12 +11,12 @@ Low Mapping q_cpy0_rx_f(queue_copy0_rxvirt_free, 0x2_400_000, "rw", false);
 Low Mapping q_rx_cpy0_a(queue_rxvirt_copy0_active, 0x2_500_000, "rw", false);
 
 evt setup: impl.init_copy();
-evt wake_rx: test.copy_rx();
-evt wake_client: test.copy_client();
-evt copy_process: 
+evt copy_process: {
+    dbg("copy woken up by rx_virt");
     notifications = impl.copy_rx_return();
-    notify_cli = notifications%10;
-    notify_rx = notifications>>1;
+    notify_cli = notifications % 10 != 0;
+    notify_rx = notifications / 10 != 0;
+}
 
 @bind(microkit.init)
 proc Init() {
@@ -37,7 +35,7 @@ proc NotifyCli() {
 
 @bind(microkit.notified)
 proc Notified() {
-    rxvirt_copy_active?x -> wake_rx -> copy_process -> NotifyCli();
+    rxvirt_copy_active?x -> copy_process -> NotifyCli();
 }
 
 

@@ -1,8 +1,6 @@
-import "c/test.h" as test;
 import "c/pd_driver.h" as impl;
 import "c/queue.h" as queue;
 import "c/virtqueue.h" as virt;
-import "c/util.h" as util;
 
 notify_tx: bool;
 notify_rx: bool;
@@ -18,14 +16,18 @@ Low Mapping q_tx_eth_a(queue_eth_txvirt_free, 0x2_800_000, "rw", false);
 Low Mapping q_eth_tx_f(queue_txvirt_eth_active, 0x2_900_000, "rw", false);
 
 evt setup: impl.init_driver();
-evt wake_tx: test.eth_tx();
-evt wake_rx: test.eth_rx();
-evt wake_dev: test.eth_dev();
 evt drv_tx_provide: notify_vtx = impl.eth_tx_provide();
-evt drv_rx_provide: notify_vrx = impl.eth_rx_provide();
+evt drv_tx_woken: {
+    dbg("driver woken up by tx_virt");
+    notify_vtx = impl.eth_tx_provide();
+}
+evt drv_rx_provide: {
+    dbg("driver woken up by rx_virt");
+    notify_vrx = impl.eth_rx_provide();
+}
 evt drv_tx_return: notify_tx = impl.eth_tx_return();
 evt drv_rx_return: notify_rx = impl.eth_rx_return();
-evt set_irq: is_irq = 1;
+evt set_irq: is_irq = true;
 
 @bind(microkit.init)
 proc Init() {
@@ -56,6 +58,6 @@ proc RxProvide() {
 @bind(microkit.notified)
 proc Notified() {
     dev_eth_irq?x -> set_irq -> drv_tx_return -> NotifyTxvirt()
-    [] txvirt_eth_active?x -> wake_tx -> drv_tx_provide -> TxProvide()
-    [] rxvirt_eth_free?x -> wake_rx -> drv_rx_provide -> RxProvide();
+    [] txvirt_eth_active?x -> drv_tx_woken -> TxProvide()
+    [] rxvirt_eth_free?x -> drv_rx_provide -> RxProvide();
 }

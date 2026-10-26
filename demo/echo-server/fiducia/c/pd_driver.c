@@ -1,8 +1,6 @@
 #include "c/pd_driver.h"
-#include <microkit.h>
 #include "c/queue.h"
 #include "c/virtqueue.h"
-#include "c/util.h"
 
 static bool notify_txvirt, notify_rxvirt, notify_virtio_rx, notify_virtio_tx;
 extern uintptr_t q_tx_eth_a_vaddr;
@@ -20,7 +18,6 @@ void init_driver(void) {
 
     signal_request(q_tx_eth_a_vaddr);
     signal_request(q_rx_eth_f_vaddr);
-    microkit_dbg_puts("driver: signal_request tx_a, rx_f\n");
 }
 
 

@@ -1,7 +1,5 @@
-import "c/test.h" as test;
 import "c/pd_rxvirt.h" as impl;
 import "c/queue.h" as queue;
-import "c/util.h" as util;
 
 notify_drv: bool;
 notify_cpy: bool;
@@ -12,10 +10,14 @@ Low Mapping q_eth_rx_a(queue_eth_rxvirt_active, 0x2_600_000, "rw", false);
 Low Mapping q_rx_eth_f(queue_rxvirt_eth_free, 0x2_700_000, "rw", false);
 
 evt setup: impl.init_rxvirt();
-evt wake_eth: test.rx_eth();
-evt wake_copy: test.rx_copy();
-evt rxv_return: 
+evt rxv_return_eth: {
+    dbg("rx_virt woken up by driver");
     notify_cpy = impl.rxvirt_return();
+}
+evt rxv_return_copy: {
+    dbg("rx_virt woken up by copy");
+    notify_cpy = impl.rxvirt_return();
+}
 evt rxv_provide:
     notify_drv = impl.rxvirt_provide();
 
@@ -38,6 +40,6 @@ proc Provide() {
 
 @bind(microkit.notified)
 proc Notified() {
-        eth_rxvirt_active?x -> wake_eth -> rxv_return -> Provide()
-        [] copy_rxvirt_free?x -> wake_copy -> rxv_return -> Provide();
+        eth_rxvirt_active?x -> rxv_return_eth -> Provide()
+        [] copy_rxvirt_free?x -> rxv_return_copy -> Provide();
 }

@@ -1,6 +1,5 @@
 #include "c/channel.h"
 
-#include <microkit.h>
 
 #include "c/util.h"
 
@@ -18,11 +17,6 @@ static unsigned d2i_write_index;
 static volatile struct Slot *slot_at(uintptr_t base, unsigned index)
 {
     return (volatile struct Slot *)(base + ((uintptr_t)SLOT_SIZE * index));
-}
-
-void dd_setup(void)
-{
-    microkit_dbg_puts("dd: diode transport ready\n");
 }
 
 /* ── o2d ─────────────────────────────────────────────────────────── */
@@ -71,16 +65,6 @@ void dd_forward(struct Slot pkt)
     dst->msg.offset = (uint32_t)(d2i_write_index * SLOT_SIZE + SLOT_HEADER);
     dst->flags = 1;
     advance_buffer_index(&d2i_write_index, MAX_INDEX);
-    microkit_dbg_puts("dd: pass o2d -> d2i len=");
-    puthex16(len);
-    microkit_dbg_puts(" t=");
-    puthex64(now());
-    microkit_dbg_puts("\n");
-}
-
-void dd_drop_full(void)
-{
-    microkit_dbg_puts("dd: can't pass buffer (no space for inner)\n");
 }
 
 volatile const void *d2i_payload(struct Slot m)

@@ -1,6 +1,5 @@
 #include "c/eth.h"
 
-#include <microkit.h>
 
 #include "c/channel.h"
 #include "c/util.h"
@@ -20,15 +19,7 @@ static uint8_t scratch[VIRTIO_NET_BUF_SIZE];
 
 void eth_setup(int nth)
 {
-    int rc = virtio_net_up(vwin_vaddr, (unsigned)nth, dma_vaddr, dma_paddr);
-    microkit_dbg_puts(microkit_name);
-    if (rc >= 0) {
-        microkit_dbg_puts(": virtio-net up on slot ");
-        put8((uint8_t)rc);
-        microkit_dbg_puts("\n");
-    } else {
-        microkit_dbg_puts(": FAIL virtio-net init\n");
-    }
+    virtio_net_up(vwin_vaddr, (unsigned)nth, dma_vaddr, dma_paddr);
 }
 
 void eth_clear_irq(void)
@@ -45,12 +36,6 @@ int64_t eth_poll(void)
     cur_kind = 0;
     if (cur_len >= sizeof(struct eth_header)) {
         struct eth_header *hdr = (struct eth_header *)cur;
-        microkit_dbg_puts(microkit_name);
-        microkit_dbg_puts(": Packet received len=");
-        puthex16(cur_len);
-        microkit_dbg_puts(" ethertype=");
-        puthex16(swap16(hdr->ethertype));
-        microkit_dbg_puts("\n");
         if (!(mac_match(hdr->dest_mac, fic_eth_mac) ||
               mac_match(hdr->dest_mac, (const uint8_t *)"\xff\xff\xff\xff\xff\xff"))) {
             cur_kind = 1;
@@ -71,12 +56,6 @@ int64_t eth_pkt_kind(void)
 void eth_stage_forward(void)
 {
     o2d_push(cur, cur_len);
-    microkit_dbg_puts(microkit_name);
-    microkit_dbg_puts(": forward -> o2d len=");
-    puthex16(cur_len);
-    microkit_dbg_puts(" t=");
-    puthex64(now());
-    microkit_dbg_puts("\n");
 }
 
 uint16_t eth_make_reply(void)
@@ -115,12 +94,6 @@ uint16_t eth_make_reply(void)
 void eth_send_frame(uint16_t len)
 {
     virtio_net_tx(scratch, len);
-    microkit_dbg_puts(microkit_name);
-    microkit_dbg_puts(": Packet sent to network len=");
-    puthex16(len);
-    microkit_dbg_puts(" t=");
-    puthex64(now());
-    microkit_dbg_puts("\n");
 }
 
 void eth_send_slot(struct Slot m)
@@ -128,11 +101,5 @@ void eth_send_slot(struct Slot m)
     uint16_t len = d2i_current_len();
     (void)m;
     mycpy(scratch, d2i_payload(m), len);
-    microkit_dbg_puts(microkit_name);
-    microkit_dbg_puts(": delivered len=");
-    puthex16(len);
-    microkit_dbg_puts(" t=");
-    puthex64(now());
-    microkit_dbg_puts("\n");
     virtio_net_tx(scratch, len);
 }

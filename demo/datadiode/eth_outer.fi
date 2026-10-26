@@ -27,12 +27,18 @@ evt poll: {
     kind = eth.eth_pkt_kind();
 }
 
-evt stage_forward: eth.eth_stage_forward();
+evt stage_forward: {
+    eth.eth_stage_forward();
+    dbg("eth_outer: forward -> o2d");
+}
 
 evt handle_ping:
     reply_len = eth.eth_make_reply();
 
-evt send_frame.|len: uint16|: eth.eth_send_frame(len);
+evt send_frame.|len: uint16|: {
+    eth.eth_send_frame(len);
+    dbg("eth_outer: Packet sent to network len=", len);
+}
 
 @bind(microkit.init)
 proc Init() {

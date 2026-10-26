@@ -43,7 +43,7 @@ use winnow::prelude::*;
 
 use super::lexer::keyword;
 use super::lexer::{
-    bool_literal, file_path, hex, identifier, offset, reserved, string_literal, ws, Input, PResult,
+    bool_literal, file_path, hex, identifier, offset, reserved, text, ws, Input, PResult,
 };
 use super::recovery::parse_with_recovery;
 use super::statement::var_decl;
@@ -101,7 +101,7 @@ fn mapping_decl(input: &mut Input<'_>) -> PResult<MappingDecl> {
             vaddr_offset: offset,
             vaddr: opt(preceded((ws, ",", ws), hex.map(Address::from))),
             _: (ws, ",", ws),
-            perms: cut_err(string_literal.map(|s| Permission::from_str(s).unwrap()))
+            perms: cut_err(text.map(|s| Permission::from_str(&s).unwrap()))
                 .context(StrContext::Label("permissions"))
                 .context(StrContext::Expected(StrContextValue::Description("permission string like \"rw\""))),
             cached: opt(preceded((ws, ",", ws), bool_literal)).map(|o| o.unwrap_or(true)),

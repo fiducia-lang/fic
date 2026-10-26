@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use winnow::ascii::{escaped, multispace1, till_line_ending};
-use winnow::combinator::{alt, cut_err, delimited, not, peek, preceded, repeat, terminated};
+use winnow::combinator::{alt, cut_err, not, peek, preceded, repeat, terminated};
 use winnow::error::{ContextError, ModalResult, StrContext, StrContextValue};
 use winnow::prelude::*;
 use winnow::stream::{LocatingSlice, Location};
@@ -251,11 +251,6 @@ pub fn hex(input: &mut Input<'_>) -> PResult<u64> {
     .parse_next(input)
 }
 
-/// Parse a double-quoted string literal: `"..."`.
-pub fn string_literal<'i>(input: &mut Input<'i>) -> PResult<&'i str> {
-    delimited('"', take_till(0.., '"'), '"').parse_next(input)
-}
-
 /// Parse a text literal: `"..."` of printable ASCII, with the escapes
 /// `\\`, `\"`, `\n` and `\t`; committed after the opening quote.
 pub fn text(input: &mut Input<'_>) -> PResult<String> {
@@ -446,21 +441,6 @@ mod tests {
         assert!(hex(&mut input).is_err());
     }
 
-    // --- String Literal ---
-
-    #[test]
-    fn test_string_literal_basic() {
-        let mut input = LocatingSlice::new(r#""rw" rest"#);
-        assert_eq!(string_literal(&mut input).unwrap(), "rw");
-        assert_eq!(*input, " rest");
-    }
-
-    #[test]
-    fn test_string_literal_empty() {
-        let mut input = LocatingSlice::new(r#""""#);
-        assert_eq!(string_literal(&mut input).unwrap(), "");
-    }
-
     // --- Text ---
 
     #[test]
@@ -468,6 +448,12 @@ mod tests {
         let mut input = LocatingSlice::new(r#""a \"b\" \\ \n\t" rest"#);
         assert_eq!(text(&mut input).unwrap(), "a \"b\" \\ \n\t");
         assert_eq!(*input, " rest");
+    }
+
+    #[test]
+    fn text_may_be_empty() {
+        let mut input = LocatingSlice::new(r#""""#);
+        assert_eq!(text(&mut input).unwrap(), "");
     }
 
     #[test]

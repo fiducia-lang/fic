@@ -43,14 +43,3 @@ pub const MAX_EXPORT_ARGS: usize = 4;
 /// Microkit entry points the generated C defines: a Pancake export of the
 /// same name would be a second global definition in the PD's ELF.
 pub const ENTRY_POINTS: [&str; 3] = ["init", "notified", "protected"];
-
-/// The Microkit calls `filib` provides to Pancake. `@name(0, 0, 0, x)` calls the
-/// C symbol `ffi<name>`, which is also the verifier method pancake2viper
-/// expects. Channel operations are absent on purpose: an event performed from
-/// Pancake is invisible to the model.
-pub const MICROKIT_FFI: [&str; 4] = [
-    "microkit_dbg_putc",
-    "microkit_dbg_put8",
-    "microkit_dbg_put32",
-    "microkit_dbg_puts",
-];

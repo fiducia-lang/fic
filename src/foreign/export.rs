@@ -47,9 +47,6 @@ pub trait Header {
 
     /// The constants, folded, in declaration order.
     fn constants(&self, out: &mut String, tenv: &TyEnv, consts: &[&Const]);
-
-    /// Text after the declarations, inside the guard.
-    fn trailer(&self, _out: &mut String) {}
 }
 
 /// Every language's header.
@@ -91,7 +88,7 @@ pub(crate) fn render(header: &dyn Header, tenv: &TyEnv) -> String {
 }
 
 /// A header file in `header`'s language: [`MARKER`] naming its `origin`,
-/// then inside `guard` the preamble, `body`, and the trailer.
+/// then inside `guard` the preamble and `body`.
 pub(crate) fn skeleton(
     header: &dyn Header,
     guard: &str,
@@ -102,7 +99,6 @@ pub(crate) fn skeleton(
     let _ = writeln!(out, "#ifndef {guard}\n#define {guard}\n");
     header.preamble(&mut out);
     body(&mut out);
-    header.trailer(&mut out);
     let _ = writeln!(out, "\n#endif /* {guard} */");
     out
 }

@@ -1,9 +1,9 @@
-//! Pancake's `gen/types.pnk`: the folded constants as `#define`s and the
-//! verifier declarations of [`MICROKIT_FFI`]. Structs are not translated.
+//! Pancake's `gen/types.pnk`: the folded constants as `#define`s. Structs
+//! are not translated.
 
 use std::fmt::Write as _;
 
-use super::{has_pancake_imports, Pancake, MICROKIT_FFI};
+use super::{has_pancake_imports, Pancake};
 use crate::ast::RawAst;
 use crate::foreign::Header;
 use crate::tast::{Const, TyEnv};
@@ -26,18 +26,6 @@ impl Header for Pancake {
             let _ = writeln!(out, "#define {} {}", c.name, c.value);
         }
     }
-
-    // Deprecated: goes with filib's Pancake debug FFIs, once debug output is
-    // written in the `.fi` program.
-    fn trailer(&self, out: &mut String) {
-        out.push_str("\n/* The Microkit FFIs fic provides. */\n");
-        for name in MICROKIT_FFI {
-            let _ = writeln!(
-                out,
-                "/@ method ffi{name}(c: Int, cl: Int, a: Int, al: Int) @/"
-            );
-        }
-    }
 }
 
 #[cfg(test)]
@@ -47,21 +35,11 @@ mod tests {
     use crate::tast::env::built;
 
     #[test]
-    fn types_pnk_declares_the_microkit_ffis() {
+    fn types_pnk_defines_the_constants() {
         let (tast, _) =
             built("const ROUNDS: int = 5;\nProtectionDomain p(1);", &[]).expect("types");
         let header = render(&Pancake, &tast.tenv);
         assert!(header.contains("#define ROUNDS 5"), "{header}");
-        for name in ["putc", "put8", "put32", "puts"] {
-            assert!(
-                header.contains(&format!(
-                    "/@ method ffimicrokit_dbg_{name}(c: Int, cl: Int, a: Int, al: Int) @/"
-                )),
-                "{header}"
-            );
-        }
-        // Inside the guard, so a second include declares nothing twice.
-        let endif = header.find("#endif").unwrap();
-        assert!(header.find("ffimicrokit_dbg_puts").unwrap() < endif);
+        assert!(!header.contains("ffimicrokit"), "{header}");
     }
 }

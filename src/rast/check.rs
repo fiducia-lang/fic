@@ -11,6 +11,7 @@
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ops::Range;
 use std::path::Path;
 
 use crate::ast::{ChannelKind, Fiducia, StructDecl, Type};
@@ -180,9 +181,10 @@ enum Claim {
     Mapping(MappingId),
 }
 
-/// A channel's buffer region backs that channel alone and is not also
-/// mapped explicitly; reported at the region's last claim, channels and
-/// PDs named in order. A region only mapped may be mapped by several PDs.
+/// A channel's buffer region backs that channel alone, reported at its
+/// last channel, and is not also mapped explicitly, reported at its last
+/// claim; each broken rule reported, channels and PDs named in order. A
+/// region only mapped may be mapped by several PDs.
 fn regions(env: &Env, errors: &mut Vec<Diagnostic>) {
     let mut claims: BTreeMap<MrId, Vec<Claim>> = BTreeMap::new();
     let mut buffers = HashSet::new();
@@ -214,16 +216,18 @@ fn regions(env: &Env, errors: &mut Vec<Diagnostic>) {
                 Claim::Buffer(_) => None,
             })
             .collect();
-        let (span, file): (_, &Path) =
-            match claims.last().expect("a region with no claim is not listed") {
+        let at = |claim: &Claim| -> (Range<usize>, &Path) {
+            match claim {
                 Claim::Buffer(ch) => (env.chans[*ch].span.clone(), Path::new(&env.file)),
                 Claim::Mapping(m) => {
                     let m = &env.mappings[*m];
                     (m.span.clone(), &env.pds[m.pd].fi)
                 }
-            };
+            }
+        };
         let region = &env.mrs[region].name;
         if !channels.is_empty() && !mapping_pds.is_empty() {
+            let (span, file) = at(claims.last().expect("a region with no claim is not listed"));
             errors.push(Diagnostic::at(
                 format!(
                     "memory region '{region}' backs channel(s) {channels:?} and is also explicitly mapped by PD(s) {mapping_pds:?}: a channel buffer region cannot also be explicitly mapped"
@@ -231,7 +235,10 @@ fn regions(env: &Env, errors: &mut Vec<Diagnostic>) {
                 span,
                 file,
             ));
-        } else if channels.len() > 1 {
+        }
+        if channels.len() > 1 {
+            let last = claims.iter().rev().find(|c| matches!(c, Claim::Buffer(_)));
+            let (span, file) = at(last.expect("a region with channels has a buffer claim"));
             errors.push(Diagnostic::at(
                 format!("memory region '{region}' backs more than one channel: {channels:?}"),
                 span,
@@ -330,6 +337,28 @@ mod tests {
             e.contains("memory region 'ring' backs more than one channel"),
             "{e}"
         );
+    }
+
+    /// Each rule a region breaks is reported, at the claim that breaks it:
+    /// the extra channel in the `.fis`, the mapping in its `.fi`.
+    #[test]
+    fn a_region_breaking_both_rules_is_reported_twice() {
+        let fis = "MemoryRegion ring(0x1000);\nProtectionDomain a(10);\nProtectionDomain b(20);\n\
+                   Chan c = a <-> b via ring;\nChan d = a <-> b via ring;";
+        let errors = built(fis, &[("a", "Mapping m(ring, \"rw\");")]).expect_err("rejected");
+        let at = |text: &str| {
+            let d = errors
+                .0
+                .iter()
+                .find(|d| d.message().contains(text))
+                .unwrap_or_else(|| panic!("no `{text}` in {errors}"));
+            (d.filename().map(str::to_string), d.span().start)
+        };
+        let (file, _) = at("is also explicitly mapped");
+        assert_eq!(file.as_deref(), Some("a.fi"));
+        let (file, start) = at("backs more than one channel: {\"c\", \"d\"}");
+        assert_eq!(file.as_deref(), Some("test.fis"));
+        assert_eq!(start, fis.find("Chan d").unwrap());
     }
 
     #[test]

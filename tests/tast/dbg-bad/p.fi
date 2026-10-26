@@ -1,0 +1,7 @@
+// A `dbg` argument that is not an integer.
+n: int;
+evt flag: { dbg(n > 0); n = n + 1; }
+@bind(microkit.init)
+proc Init() { Skip; }
+@bind(microkit.notified)
+proc Notified() { Skip; }

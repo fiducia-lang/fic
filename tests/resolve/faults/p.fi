@@ -1,9 +1,10 @@
-// One of each process-body fault `rast` reports. Nothing
+// One of each body fault `rast` reports. Nothing
 // here is a duplicate declaration, so the declarations check cleanly.
 count: int;
 
 evt tally: count = count + 1;
 evt show.|n: int|: count = n;
+evt peek: { dbg(log.next(count)); count = 0; } // a call in dbg
 
 proc Reply(pkt: int) { ball!pkt -> Skip; }
 

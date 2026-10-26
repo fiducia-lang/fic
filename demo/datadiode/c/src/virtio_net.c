@@ -1,6 +1,5 @@
 #include "c/virtio_net.h"
 
-#include <microkit.h>
 
 /* ── virtio-mmio register block (VIRTIO 1.2 §4.2.2) ──────────────────── */
 

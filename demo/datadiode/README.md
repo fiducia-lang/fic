@@ -54,50 +54,14 @@ one-way property).
 
 ## Observable events (serial log)
 
-Each pipeline step logs one line with a generic-timer timestamp (`t=`):
+Each pipeline step logs one line, printed by `dbg` in the `.fi` programs:
 
 | Event | Line |
 |---|---|
-| receive | `eth_outer: Packet received len=… ethertype=…` |
-| forward | `eth_outer: forward -> o2d len=… t=…` |
-| diode pass | `dd: pass o2d -> d2i len=… t=…` |
-| diode drop | `dd: can't pass buffer (no space for inner)` |
-| deliver | `eth_inner: delivered len=… t=…` |
-| reply/tx | `eth_outer: Packet sent to network len=… t=…` |
+| forward | `eth_outer: forward -> o2d` |
+| diode pass | `dd: pass o2d -> d2i` |
+| deliver | `eth_inner: delivered` |
+| reply/tx | `eth_outer: Packet sent to network len=…` |
 
 `dd: pass` lines only ever flow o2d → d2i; nothing on the inner side
 sends toward the outer side.
-
-## Comparison against the hand-written baseline
-
-[`exp/`](exp/) compares this fic-generated system against the original
-hand-written Microkit implementation (`https://github.com/fiducia-lang/data-diode`) on
-execution conformance, performance, code size, and build time.
-
-```bash
-# needs: qemu-system-aarch64, MICROKIT_SDK, GCC/LD, and the baseline
-# repo checked out (default ~/Development/data-diode).
-./demo/datadiode/exp/run.sh          # writes exp/results/report.md
-RUN_SECS=20 DATADIODE_BASELINE=/path ./demo/datadiode/exp/run.sh
-```
-
-`run.sh` builds both images (timed), runs each against identical
-host-driven virtio-net traffic (`inject.py`), then `analyze.py` checks
-conformance invariants and writes the report — a sample from a real run
-is committed as [`exp/sample-report.md`](exp/sample-report.md).
-
-Headline findings: the fic-generated system matches the hand-written
-baseline's observable behaviour (conformance invariants below) while
-its model is far smaller — 108 lines of `.fis`/`.fi` plus 679 lines of
-narrow driver helpers (787 total hand-authored) versus the baseline's
-1098 lines of hand-written dispatch, protocol, and SDF — see
-[`exp/sample-report.md`](exp/sample-report.md) for the full,
-reproducible breakdown (code size, per-PD ELF/image size, conformance,
-per-frame diode-traversal latency, and build time).
-
-QEMU timing is indicative only, and both sides log one line per
-measured event — the comparison isn't adversarial about logging
-overhead. Build-time figures are the median of 5 consecutive clean
-builds (`run.sh`'s `BUILD_REPS`): a single sample is noisy on a
-shared/laptop host, where cold caches or background load can spike one
-run several times above the rest.

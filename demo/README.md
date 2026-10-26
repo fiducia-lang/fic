@@ -118,16 +118,14 @@ This opens a shell with `fic`, `MICROKIT_SDK`, `GCC`, `LD`, and `qemu-system-aar
 
 ## Expected output
 
-Each pipeline step logs one line with a generic-timer timestamp (`t=`):
+Each pipeline step logs one line, printed by `dbg` in the `.fi` programs:
 
 | Event | Line |
 |---|---|
-| receive | `eth_outer: Packet received len=… ethertype=…` |
-| forward | `eth_outer: forward -> o2d len=… t=…` |
-| diode pass | `dd: pass o2d -> d2i len=… t=…` |
-| diode drop | `dd: can't pass buffer (no space for inner)` |
-| deliver | `eth_inner: delivered len=… t=…` |
-| reply/tx | `eth_outer: Packet sent to network len=… t=…` |
+| forward | `eth_outer: forward -> o2d` |
+| diode pass | `dd: pass o2d -> d2i` |
+| deliver | `eth_inner: delivered` |
+| reply/tx | `eth_outer: Packet sent to network len=…` |
 
 `dd: pass` lines only ever flow o2d → d2i; nothing on the inner side sends
 toward the outer side — exactly the one-way guarantee Fiducia enforces.

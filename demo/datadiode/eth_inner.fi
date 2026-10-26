@@ -14,7 +14,10 @@ evt setup: eth.eth_setup(0);
 
 evt handle_irq: eth.eth_clear_irq();
 
-evt send_frame.|m: Slot|: eth.eth_send_slot(m);
+evt send_frame.|m: Slot|: {
+    eth.eth_send_slot(m);
+    dbg("eth_inner: delivered");
+}
 
 evt next_msg: chan.d2i_read_next();
 

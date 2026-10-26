@@ -4,7 +4,7 @@ import "c/util.h" as util;
 
 @bind(microkit.init)
 proc Init() {
-    setup -> Skip;
+    Skip;
 }
 
 // One o2d notification may cover several slots: drain the ring.
@@ -16,15 +16,14 @@ proc Notified() {
 
 proc Drain(pkt: Slot) {
         [chan.o2d_has_msg() && !chan.d2i_has_msg()] forward.pkt -> d2i!pkt -> next_msg -> Drain(pkt)
-     [] [chan.o2d_has_msg() && chan.d2i_has_msg()] drop_full -> Skip
+     // d2i full: drop, never back-pressure the Low side.
+     [] [chan.o2d_has_msg() && chan.d2i_has_msg()] Skip
      default Skip;
 }
 
-evt setup: chan.dd_setup();
-
-evt forward.|pkt: Slot|: chan.dd_forward(pkt);
+evt forward.|pkt: Slot|: {
+    chan.dd_forward(pkt);
+    dbg("dd: pass o2d -> d2i");
+}
 
 evt next_msg: chan.o2d_read_next();
-
-// d2i full: drop, never back-pressure the Low side.
-evt drop_full: chan.dd_drop_full();

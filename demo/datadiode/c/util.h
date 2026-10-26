@@ -11,13 +11,6 @@ void mycpy(volatile void *dst, volatile const void *src, unsigned int length);
 
 void advance_buffer_index(unsigned *index, unsigned max_count);
 
-void put8(uint8_t x);
-void puthex16(uint16_t x);
-void puthex64(uint64_t x);
-
-/* Generic-timer counter (cntpct_el0). */
-uint64_t now(void);
-
 #define ETHERTYPE_IPV4 0x0800
 #define ETHERTYPE_ARP 0x0806
 

@@ -31,7 +31,7 @@ the exports directly.
 | `fire.toml` | `fire verify`'s config — `[[verify.code_verifier]]` (`language = "pnk"`) is where `pancake2viper` is configured |
 
 There is no C. `ping` prints each round with `dbg`, which `fic` lowers to
-Microkit's debug calls and the model leaves out, so the Pancake only
+calls into its runtime, `filib`, and the model leaves out, so the Pancake only
 computes.
 
 ## How a contract is read
@@ -88,14 +88,15 @@ fire run demo/pingpongpan/
 ```
 
 Booted, both PDs initialise and ping prints the rally with `dbg`, five
-rounds of it (`ROUNDS`), then goes quiet:
+rounds of it (`ROUNDS`), then goes quiet. Each line starts with the PD
+that printed it:
 
 ```
 pong: init
 ping: init
-ping 0
+ping: ping 0
 …
-ping 4
+ping: ping 4
 ```
 
 The front end reports the table before the model is written, one line per

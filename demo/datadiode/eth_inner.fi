@@ -15,15 +15,15 @@ nic: int;
 
 evt setup: nic = eth.eth_setup(0);
 
-evt nic_up: dbg("eth_inner: virtio-net up on slot ", nic);
+evt nic_up: dbg("virtio-net up on slot ", nic);
 
-evt nic_failed: dbg("eth_inner: FAIL virtio-net init");
+evt nic_failed: dbg("FAIL virtio-net init");
 
 evt handle_irq: eth.eth_clear_irq();
 
 evt send_frame.|m: Slot|: {
     eth.eth_send_slot(m);
-    dbg("eth_inner: delivered");
+    dbg("delivered");
 }
 
 evt next_msg: chan.d2i_read_next();

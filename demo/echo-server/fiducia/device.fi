@@ -7,7 +7,7 @@ Low Mapping q_virtio_eth_rx(virtio_tx_client0, 0x2_400_000, "rw", false);
 
 evt setup: impl.init_device();
 evt dev_process: {
-    dbg("device woken up by driver");
+    dbg("woken up by driver");
     impl.device_notified();
 }
 

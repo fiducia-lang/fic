@@ -12,15 +12,15 @@ Low Mapping q_rx_cpy0_a(queue_rxvirt_copy0_active, 0x2_500_000, "rw", false);
 
 evt setup: {
     impl.init_copy();
-    dbg("copy: signal_request rxvirt active queue");
+    dbg("signal_request rxvirt active queue");
 }
 evt copy_process: {
-    dbg("copy woken up by rx_virt");
-    dbg("copy: rx_return");
+    dbg("woken up by rx_virt");
+    dbg("rx_return");
     notifications = impl.copy_rx_return();
     notify_cli = notifications % 10 != 0;
     notify_rx = notifications / 10 != 0;
-    dbg("copy: cli_notified ", notify_cli, ", rx_notified ", notify_rx);
+    dbg("cli_notified ", notify_cli, ", rx_notified ", notify_rx);
 }
 
 @bind(microkit.init)

@@ -1,6 +1,5 @@
 //! seL4 Microkit, the platform fic targets: a PD's kernel entry points
-//! ([`EntryPoints`]), `dbg` as Microkit's debug calls ([`dbg`]), and the
-//! system as Microkit's SDF ([`to_sdf`]), a node
+//! ([`EntryPoints`]) and the system as Microkit's SDF ([`to_sdf`]), a node
 //! tree from `rast` that Microkit's parser checks and builds into its
 //! `SystemDescription` for the image.
 //!
@@ -71,34 +70,6 @@ impl EntryPoints {
             }
         }
     }
-}
-
-/// A `dbg` argument, spelled in C.
-#[derive(Debug, Clone)]
-pub enum Print {
-    /// A C string literal.
-    Text(String),
-    /// A `uint8` expression.
-    Byte(String),
-    /// Any other integer expression, printed as its low 32 bits, unsigned.
-    Word(String),
-    /// A `bool` expression, printed as `true` or `false`.
-    Bool(String),
-}
-
-/// One `dbg` as Microkit's debug calls, one C statement each, then a
-/// newline. Microkit prints only unsigned 8- and 32-bit decimals.
-#[must_use]
-pub fn dbg(args: &[Print]) -> Vec<String> {
-    args.iter()
-        .map(|arg| match arg {
-            Print::Text(s) => format!("microkit_dbg_puts({s});"),
-            Print::Byte(e) => format!("microkit_dbg_put8({e});"),
-            Print::Word(e) => format!("microkit_dbg_put32((uint32_t)({e}));"),
-            Print::Bool(e) => format!("microkit_dbg_puts(({e}) ? \"true\" : \"false\");"),
-        })
-        .chain(["microkit_dbg_putc('\\n');".to_string()])
-        .collect()
 }
 
 /// Struct to implement `SdfNode` for Microkit Tool Node Tree API

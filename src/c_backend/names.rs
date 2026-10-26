@@ -96,8 +96,18 @@ const C_RESERVED: &[&str] = &[
     "fault",
 ];
 
-/// Prefixes the unit's runtime, Microkit's API and the renaming use.
-const RESERVED_PREFIXES: &[&str] = &["fic_", "FIC_", "microkit_", "seL4_", "evt_", "var_", "loc_"];
+/// Prefixes the unit's runtime, filib's calls, Microkit's API and the
+/// renaming use.
+const RESERVED_PREFIXES: &[&str] = &[
+    "fic_",
+    "FIC_",
+    "fi_",
+    "microkit_",
+    "seL4_",
+    "evt_",
+    "var_",
+    "loc_",
+];
 
 /// The names one PD's unit has taken, and the program's locals.
 pub(super) struct Spelling {
@@ -296,6 +306,7 @@ mod tests {
             "fic_x",
             "FIC_X",
             "microkit_y",
+            "fi_dbg_end",
         ] {
             assert_eq!(s.var(taken), format!("var_{taken}"));
         }

@@ -164,8 +164,8 @@ fn main() -> Result<()> {
 
     // --check: front-end only, no artifact.
     if cli.check {
-        let (fiducia, foreign) = parse(input)?;
-        let front = front_end(&fiducia, &foreign)?;
+        let (fiducia, mut foreign) = parse(input)?;
+        let front = front_end(&fiducia, &mut foreign)?;
         contracts(&front, &foreign)?;
         run_infoflow(&front.tenv)?;
         maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles)?;
@@ -188,46 +188,46 @@ fn main() -> Result<()> {
             // The front end still runs (so out-of-space/overlap/misaligned
             // vaddrs are caught here too), but writes nothing back onto the
             // AST: the dumped JSON shows exactly the vaddrs the user wrote.
-            let (fiducia, foreign) = parse(input)?;
-            let _front = front_end(&fiducia, &foreign)?;
+            let (fiducia, mut foreign) = parse(input)?;
+            let _front = front_end(&fiducia, &mut foreign)?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
         Some("rast") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
-            let (fiducia, foreign) = parse(input)?;
-            let resolved = resolve(&fiducia, &foreign)?;
+            let (fiducia, mut foreign) = parse(input)?;
+            let resolved = resolve(&fiducia, &mut foreign)?;
             emit_ast_json(&resolved, cli.output.as_ref())?;
         }
         Some("tast") => {
-            let (fiducia, foreign) = parse(input)?;
-            let front = front_end(&fiducia, &foreign)?;
+            let (fiducia, mut foreign) = parse(input)?;
+            let front = front_end(&fiducia, &mut foreign)?;
             emit_ast_json(&front, cli.output.as_ref())?;
         }
         Some("ccfg") => {
-            let (fiducia, foreign) = parse(input)?;
-            let front = front_end(&fiducia, &foreign)?;
+            let (fiducia, mut foreign) = parse(input)?;
+            let front = front_end(&fiducia, &mut foreign)?;
             let ccfg = build_ccfg(&front)?;
             emit_ast_json(&ccfg, cli.output.as_ref())?;
         }
         Some("c") => {
-            let (fiducia, foreign) = parse(input)?;
-            let front = front_end(&fiducia, &foreign)?;
+            let (fiducia, mut foreign) = parse(input)?;
+            let front = front_end(&fiducia, &mut foreign)?;
             run_infoflow(&front.tenv)?;
             let ccfg = build_ccfg(&front)?;
             write_c(input, &front, &ccfg, &foreign, cli.output.as_ref())?;
         }
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
-            let (fiducia, foreign) = parse(input)?;
-            let front = front_end(&fiducia, &foreign)?;
+            let (fiducia, mut foreign) = parse(input)?;
+            let front = front_end(&fiducia, &mut foreign)?;
             run_infoflow(&front.tenv)?;
             let out = output_path(input, "dot", cli.output.as_ref());
             write_dot(&front.tenv, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
         Some("xta") => {
-            let (fiducia, foreign) = parse(input)?;
-            let front = front_end(&fiducia, &foreign)?;
+            let (fiducia, mut foreign) = parse(input)?;
+            let front = front_end(&fiducia, &mut foreign)?;
             let contracts = contracts(&front, &foreign)?;
             run_infoflow(&front.tenv)?;
             let ccfg = build_ccfg(&front)?;
@@ -254,8 +254,8 @@ fn main() -> Result<()> {
 
             let out = output_path(input, "img", cli.output.as_ref());
             let image = Image::configure(input, board, build_profile, out)?;
-            let (fiducia, foreign) = parse(input)?;
-            let front = front_end(&fiducia, &foreign)?;
+            let (fiducia, mut foreign) = parse(input)?;
+            let front = front_end(&fiducia, &mut foreign)?;
             run_infoflow(&front.tenv)?;
             maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles)?;
 

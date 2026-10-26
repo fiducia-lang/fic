@@ -58,18 +58,18 @@ pub fn extract(tast: &Tast, foreign: &ForeignModules) -> Result<ContractTable> {
     let consts: Vec<&str> = tenv.consts.iter().map(|c| c.name.as_str()).collect();
     let mut out = ContractTable::default();
     let mut modules: Vec<ModuleId> = Vec::new();
-    for f in tenv.ffis.iter() {
+    for f in foreign.ffis.iter() {
         if !modules.contains(&f.module) {
             modules.push(f.module);
         }
     }
     for id in modules {
         let module = &foreign.modules[id];
-        let functions: Vec<(FfnId, &str)> = tenv
+        let functions: Vec<(FfnId, &str)> = foreign
             .ffis
             .iter_enumerated()
-            .filter(|(_, f)| f.module == id)
-            .map(|(f, ffn)| (f, ffn.name.as_str()))
+            .filter(|(_, at)| at.module == id)
+            .map(|(f, at)| (f, module.exports[at.index as usize].name.as_str()))
             .collect();
         // Reported in the first program importing the file.
         let file = foreign
@@ -188,8 +188,8 @@ fun 1 hidden(1 r) { return r; }
             .unwrap(),
         );
         foreign.bind(&fiducia);
-        let (rast, _) = build(&fiducia, &foreign).expect("builds");
-        let (tast, _) = build_tast(rast, &foreign).expect("types");
+        let (rast, _) = build(&fiducia, &mut foreign).expect("builds");
+        let (tast, _) = build_tast(rast).expect("types");
         Ok((extract(&tast, &foreign)?, tast.tenv))
     }
 

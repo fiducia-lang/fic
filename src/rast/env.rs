@@ -27,10 +27,10 @@ use serde::Serialize;
 use crate::ast::{ArraySize, ChannelKind, Fiducia, MemoryRegionDecl, ProtectionDomainDecl, Type};
 use crate::base::{
     ArrayLen, Buffer, ChanId, ChannelEnd, Composition, ConstId, FfnId, IdVec, Idx, LocalVarId,
-    Mapping, MappingId, ModuleId, MrId, PdId, StructId, TypeRef,
+    Mapping, MappingId, MrId, PdId, StructId, TypeRef,
 };
 use crate::error::{Diagnostic, Diagnostics};
-use crate::foreign::{self, ForeignModules, ForeignParam, ForeignType};
+use crate::foreign::ForeignModules;
 
 use super::{check, mkids, program, system, vaddr};
 use super::{Bodies, Expr};
@@ -78,36 +78,20 @@ pub struct Env {
     pub ffis: IdVec<FfnId, ForeignFn>,
 }
 
-/// A foreign function a program calls: its signature as its file declares
-/// it.
+/// A foreign function a program calls: its name, and its signature in
+/// fic's types as written, lowered from its file's language
+/// (`ty::foreign::signature`). The store says where it is
+/// ([`ForeignModules::function`]).
 #[derive(Debug, Clone, Serialize)]
 pub struct ForeignFn {
     /// The symbol name.
     pub name: String,
-    /// The file it is in, in the foreign store.
-    pub module: ModuleId,
-    /// Parameters, in order.
-    pub params: Vec<ForeignParam>,
-    /// Return type (`ForeignType::Void` for a procedure).
-    pub ret: ForeignType,
-    /// Trailing `...` (C only).
+    /// Parameter types, in order.
+    pub params: Vec<TypeRef>,
+    /// Result type; `None` for a procedure.
+    pub ret: Option<TypeRef>,
+    /// Trailing `...` (C only): extra arguments are untyped.
     pub variadic: bool,
-    /// Byte span of the declaration in its file.
-    pub span: Range<usize>,
-}
-
-impl ForeignFn {
-    /// `f`, declared in `module`.
-    pub(super) fn new(module: ModuleId, f: &foreign::ForeignFn) -> Self {
-        Self {
-            name: f.name.clone(),
-            module,
-            params: f.params.clone(),
-            ret: f.ret.clone(),
-            variadic: f.variadic,
-            span: f.span.clone(),
-        }
-    }
 }
 
 /// A channel between two protection domains.
@@ -177,7 +161,8 @@ pub struct LocalVar {
 pub type LocalVars = IdVec<LocalVarId, LocalVar>;
 
 /// Build the resolved AST of a project the front end has checked, over
-/// the store of the files its imports loaded.
+/// the store of the files its imports loaded, recording in it where each
+/// called function is (`ffis`).
 ///
 /// Returns the declarations, the bodies, and the warnings (a body variable
 /// shadowing a local, a mapping or a const).
@@ -195,14 +180,18 @@ pub type LocalVars = IdVec<LocalVarId, LocalVar>;
 /// - a Pancake export C cannot call (more than four arguments) or named
 ///   like a Microkit entry point;
 /// - a name that does not resolve;
+/// - a call to a foreign function whose signature fic cannot express;
 /// - a body variable redeclared in scope;
 /// - an assignment to a carrier or a const;
 /// - an entry point with parameters.
 pub fn build<'s>(
     fiducia: &'s Fiducia,
-    foreign: &ForeignModules,
+    foreign: &mut ForeignModules,
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
+    // A store already resolved against keeps its files and links, never
+    // an earlier build's called functions.
+    foreign.ffis = IdVec::new();
     let names = Names::new(fiducia, &mut errors);
     let ids = mkids::allocate(fiducia, &names, &mut errors);
     let mut env = system::resolve_system(&fiducia.system, &names, &ids, &mut errors);
@@ -373,7 +362,7 @@ pub(crate) fn built_with(
     modules: &[(&str, &str)],
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
     let fiducia = ast_of(fis, programs);
-    build(&fiducia, &store(&fiducia, modules))
+    build(&fiducia, &mut store(&fiducia, modules))
 }
 
 /// Test support: each of `modules` read as the imported file `path` from
@@ -615,7 +604,7 @@ mod tests {
             &[("a", ""), ("b", "")],
         );
         fiducia.programs.pop();
-        let err = build(&fiducia, &ForeignModules::new()).expect_err("one program short");
+        let err = build(&fiducia, &mut ForeignModules::new()).expect_err("one program short");
         assert!(
             err.to_string()
                 .contains("1 programs for 2 protection domains"),

@@ -405,7 +405,7 @@ fn pancake_section(names: ProgramView<'_>, foreign: &ForeignModules) -> String {
     let mut declared = HashSet::new();
     for site in call_sites(body) {
         let f = &names.tenv.ffis[site.callee];
-        if foreign.modules[f.module].lang() != ForeignLang::Pancake {
+        if foreign.function(site.callee).0.lang() != ForeignLang::Pancake {
             continue;
         }
         let name = f.name.as_str();
@@ -485,8 +485,8 @@ mod tests {
     /// The front end over `foreign`, then the C files.
     fn generated(fiducia: &Fiducia, mut foreign: ForeignModules) -> Result<Vec<CFile>> {
         foreign.bind(fiducia);
-        let (rast, _) = build_rast(fiducia, &foreign).expect("resolved AST");
-        let (tast, _) = build_tast(rast, &foreign).map_err(|e| anyhow!("{e}"))?;
+        let (rast, _) = build_rast(fiducia, &mut foreign).expect("resolved AST");
+        let (tast, _) = build_tast(rast).map_err(|e| anyhow!("{e}"))?;
         let ccfg = build_ccfg(&tast)?;
         generate(&tast, &ccfg, &foreign)
     }

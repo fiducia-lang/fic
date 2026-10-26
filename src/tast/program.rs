@@ -18,12 +18,11 @@ use crate::base::{
     ProcessDecl, TypeRef,
 };
 use crate::error::Diagnostic;
-use crate::foreign::ForeignModules;
 use crate::rast::{self, Env};
 
 use super::body::{BodyVar, Proc, Stmt};
 use super::env::{Channel, ForeignFn, LocalVar, LocalVars};
-use super::ty::{fn_sig, lower, Values};
+use super::ty::{lower, FfnSig, Values};
 
 /// The typed bodies: one [`Body`] per program, by the program's
 /// id.
@@ -147,43 +146,22 @@ pub(super) fn variables(
     })
 }
 
-/// Each called foreign function, its signature lowered against the
-/// `.fis`'s structs in its file's language; `None` when one has no fic
-/// type, each reported at its declaration.
-pub(super) fn type_ffis(
-    env: &Env,
-    foreign: &ForeignModules,
-    errors: &mut Vec<Diagnostic>,
-) -> Option<IdVec<FfnId, ForeignFn>> {
-    let struct_id = |name: &str| {
-        env.structs
-            .iter_enumerated()
-            .find_map(|(id, s)| (s.name == name).then_some(id))
-    };
-    let mut out = IdVec::new();
-    let mut ok = true;
-    for f in env.ffis.iter() {
-        let module = &foreign.modules[f.module];
-        match fn_sig(f, module.lang(), &struct_id) {
-            Ok(sig) => {
-                out.push(ForeignFn {
-                    name: f.name.clone(),
-                    module: f.module,
-                    sig,
-                    span: f.span.clone(),
-                });
-            }
-            Err(why) => {
-                errors.push(Diagnostic::at(
-                    format!("'{}' has a type fic cannot express: {why}", f.name),
-                    f.span.clone(),
-                    module.file.display().to_string(),
-                ));
-                ok = false;
-            }
-        }
-    }
-    ok.then_some(out)
+/// Each called foreign function, its signature in fic's types.
+pub(super) fn type_ffis(env: &Env, values: &Values) -> IdVec<FfnId, ForeignFn> {
+    // `rast` lowered each signature to scalars, addresses and structs: no
+    // array length to fold, so none fails.
+    let ty = |t: &TypeRef| lower(t, values, env).expect("a foreign type has no array");
+    env.ffis
+        .iter()
+        .map(|f| ForeignFn {
+            name: f.name.clone(),
+            sig: FfnSig {
+                params: f.params.iter().map(ty).collect(),
+                ret: f.ret.as_ref().map(ty),
+                variadic: f.variadic,
+            },
+        })
+        .collect()
 }
 
 /// A body's signature: its parameters' or carriers' types, the body's

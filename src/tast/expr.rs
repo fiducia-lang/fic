@@ -690,8 +690,8 @@ mod tests {
     }
 
     /// A called function's signature fic cannot express stops the build,
-    /// reported at its declaration; nothing is typed by guess. An uncalled
-    /// one is no error.
+    /// reported at the call; nothing is typed by guess. An uncalled one is
+    /// no error.
     #[test]
     fn an_inexpressible_signature_is_an_error_when_called() {
         let header = "float scale(int v, float by);\nfloat ratio(void);\nint ok(int v);\n";
@@ -706,18 +706,18 @@ mod tests {
         let e = ok("v: int32; evt e: x.scale(v, v);").expect_err("inexpressible");
         assert!(
             e.to_string().contains(
-                "'scale' has a type fic cannot express: parameter 2 ('by') has type 'float', which has no fic type"
+                "'x.scale' has a type fic cannot express: parameter 2 ('by') has type 'float', which has no fic type"
             ),
             "{e}"
         );
         let e = ok("v: int32; evt e: v = x.ratio();").expect_err("inexpressible");
         assert!(
             e.to_string().contains(
-                "'ratio' has a type fic cannot express: it returns 'float', which has no fic type"
+                "'x.ratio' has a type fic cannot express: it returns 'float', which has no fic type"
             ),
             "{e}"
         );
-        assert_eq!(e.0[0].filename(), Some("x.h"));
+        assert_eq!(e.0[0].filename(), Some("a.fi"));
         ok("v: int32; evt e: v = x.ok(v);").expect("the uncalled float functions are no error");
     }
 }

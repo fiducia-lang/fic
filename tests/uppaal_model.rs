@@ -33,8 +33,8 @@ const HEX_AND_COMPLEMENT: &str = "
 #[test]
 fn hex_and_complement_transpile_to_what_uppaal_reads() {
     let fiducia = project(FIS, "pd", HEX_AND_COMPLEMENT);
-    let (rast, _) = build_rast(&fiducia, &ForeignModules::new()).expect("rast builds");
-    let (tast, _) = build_tast(rast, &ForeignModules::new()).expect("tast builds");
+    let (rast, _) = build_rast(&fiducia, &mut ForeignModules::new()).expect("rast builds");
+    let (tast, _) = build_tast(rast).expect("tast builds");
     let ccfg = build_ccfg(&tast).expect("builds the ccfg");
     let nta = transpile(&tast, &ccfg, &ContractTable::default());
     let pd = nta.templates.iter().find(|t| t.name == "Pd").unwrap();

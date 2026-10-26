@@ -10,11 +10,19 @@ use crate::ast::Type;
 use crate::base::{
     BodyVarId, EventId, FfnId, IdVec, LocalVarId, MappingId, ModuleId, ProcId, TypeRef, VarRef,
 };
-use crate::foreign::ForeignModules;
+use crate::foreign::{ForeignFnRef, ForeignModules};
+use crate::ty::foreign::signature;
 
 use super::env::{type_ref, Names};
 use super::expr::Scope;
 use super::ForeignFn;
+
+/// The foreign functions called so far, each once, by `FfnId`: its
+/// signature, for `Env.ffis`, and where it is, for the store's `ffis`.
+pub(super) struct Called {
+    pub sigs: IdVec<FfnId, ForeignFn>,
+    pub at: IdVec<FfnId, ForeignFnRef>,
+}
 
 /// What a body's names can denote beyond its own frames: the program's
 /// declarations and the system's.
@@ -31,7 +39,7 @@ pub(super) struct Outer<'a, 's> {
     pub aliases: HashMap<&'s str, ModuleId>,
     pub foreign: &'a ForeignModules,
     /// The foreign functions called so far, each once.
-    pub ffis: &'a RefCell<IdVec<FfnId, ForeignFn>>,
+    pub called: &'a RefCell<Called>,
     /// Each process variable's name, to the process declaring it: the hint
     /// when an event names one.
     pub process_vars: HashMap<String, String>,
@@ -73,18 +81,32 @@ impl Scope for BodyScope<'_, '_, '_> {
         let Some(&module) = self.outer.aliases.get(alias) else {
             return Err(format!("import alias '{alias}' is not declared"));
         };
-        let Some(f) = self.outer.foreign.modules[module]
-            .exports
-            .iter()
-            .find(|f| f.name == name)
-        else {
+        let file = &self.outer.foreign.modules[module];
+        let Some(index) = file.exports.iter().position(|f| f.name == name) else {
             return Err(format!("foreign function '{alias}.{name}' is not declared"));
         };
-        let mut ffis = self.outer.ffis.borrow_mut();
-        let called = ffis
+        let at = ForeignFnRef {
+            module,
+            index: u32::try_from(index).expect("fewer than 2^32 exports"),
+        };
+        let mut called = self.outer.called.borrow_mut();
+        if let Some(id) = called
+            .at
             .iter_enumerated()
-            .find_map(|(id, g)| (g.module == module && g.name == name).then_some(id));
-        Ok(called.unwrap_or_else(|| ffis.push(ForeignFn::new(module, f))))
+            .find_map(|(id, &r)| (r == at).then_some(id))
+        {
+            return Ok(id);
+        }
+        let structs = |s: &str| self.outer.names.structs.get(s).copied();
+        let (params, ret) = signature(&file.exports[index], file.lang(), &structs)
+            .map_err(|why| format!("'{alias}.{name}' has a type fic cannot express: {why}"))?;
+        called.sigs.push(ForeignFn {
+            name: name.to_owned(),
+            params,
+            ret,
+            variadic: file.exports[index].variadic,
+        });
+        Ok(called.at.push(at))
     }
 
     fn type_ref(&self, ty: &Type) -> Result<TypeRef, String> {

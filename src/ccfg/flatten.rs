@@ -297,7 +297,6 @@ mod tests {
     use crate::ast::IrqKind;
     use crate::base::{Idx, PdId, VarRef};
     use crate::ccfg::build;
-    use crate::foreign::ForeignModules;
     use crate::frontend::{front_end, parse};
     use crate::rast::env::built;
     use crate::tast::{self, Comm, Event, ProgramView, Tast};
@@ -319,7 +318,7 @@ mod tests {
     /// The typed project of `pd`'s program `src`.
     fn typed(src: &str) -> Tast {
         let (rast, _) = built(FIS, &[("pd", src)]).expect("builds");
-        tast::build(rast, &ForeignModules::new()).expect("types").0
+        tast::build(rast).expect("types").0
     }
 
     /// `notified`'s graph of `fi`, its first process bound as `notified`
@@ -606,7 +605,7 @@ mod tests {
             &[("mapping_only", "")],
         )
         .expect("builds");
-        let (tast, _) = tast::build(rast, &ForeignModules::new()).expect("types");
+        let (tast, _) = tast::build(rast).expect("types");
         let err = build(&tast).expect_err("binds nothing").to_string();
         assert!(
             err.contains("`mapping_only` is missing mandatory kernel entry point(s)"),
@@ -634,8 +633,8 @@ mod tests {
             let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("demo")
                 .join(demo);
-            let (fiducia, foreign) = parse(&dir).expect("demo parses");
-            let front = front_end(&fiducia, &foreign).expect("demo checks");
+            let (fiducia, mut foreign) = parse(&dir).expect("demo parses");
+            let front = front_end(&fiducia, &mut foreign).expect("demo checks");
             let ccfg = build(&front).expect("demo builds");
             assert!(!ccfg.programs.is_empty(), "{demo}");
             for (id, pd) in ccfg.programs.iter_enumerated() {

@@ -10,15 +10,16 @@
 //! file is loaded into [`ForeignModules`], beside the AST, numbered by its
 //! `ModuleId`, with each program's imported files (`links`). `rast` resolves
 //! an `alias.f` to the export and keeps each called function once, by
-//! `FfnId`; the type system projects it to a function type (`ty::foreign`,
-//! one lowering per language). The backends read the files and the links
-//! from the store.
+//! `FfnId`: its name and signature, lowered to fic's types
+//! (`ty::foreign`, one lowering per language), in `Env.ffis`, and where it
+//! is, in the store's `ffis`. The backends read the files, the called
+//! functions and the links from the store.
 //!
 //! Signatures are kept in a **surface** form ([`ForeignType`]): the type as
 //! the foreign language spells it, reduced to what any C-ABI boundary can
 //! express. Lowering to fic types (`uint8_t` → a fic scalar, a pointer →
-//! `Address`, `struct Slot` → a fic struct) is the type system's job, not
-//! this module's.
+//! `Address`, `struct Slot` → a fic struct) is `ty::foreign`'s, which
+//! `rast` runs on each called function, not this module's.
 //!
 //! Which files can be imported, what counts as exported, and how each is
 //! read:
@@ -49,6 +50,6 @@ pub use export::{export, Header, DIR as INCLUDE_DIR, MARKER};
 pub use extract::{extract, Lift};
 pub use load::{load, parse, Reader};
 pub use module::{
-    Annotation, ForeignContract, ForeignFn, ForeignKind, ForeignLang, ForeignModule,
+    Annotation, ForeignContract, ForeignFn, ForeignFnRef, ForeignKind, ForeignLang, ForeignModule,
     ForeignModules, ForeignParam, ForeignType, Link,
 };

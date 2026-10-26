@@ -17,10 +17,9 @@ use serde::Serialize;
 use crate::ast::{ChannelKind, MemoryRegionDecl, ProtectionDomainDecl};
 use crate::base::{
     Buffer, ChanId, ChannelEnd, Composition, ConstId, Endpoint, FfnId, IdVec, Idx, LocalVarId,
-    Mapping, MappingId, ModuleId, MrId, PdId, StructId,
+    Mapping, MappingId, MrId, PdId, StructId,
 };
 use crate::error::{Diagnostic, Diagnostics};
-use crate::foreign::ForeignModules;
 use crate::rast::{self, Env, Rast};
 use crate::ty::value::ConstValue;
 
@@ -71,17 +70,15 @@ pub struct TyEnv {
     pub ffis: IdVec<FfnId, ForeignFn>,
 }
 
-/// A foreign function a program calls, its signature in fic's types.
+/// A foreign function a program calls, its signature in fic's types. The
+/// store says where it is
+/// ([`ForeignModules::function`](crate::foreign::ForeignModules::function)).
 #[derive(Debug, Clone, Serialize)]
 pub struct ForeignFn {
     /// The symbol name.
     pub name: String,
-    /// The file it is in, in the foreign store.
-    pub module: ModuleId,
     /// Its signature.
     pub sig: FfnSig,
-    /// Byte span of the declaration in its file.
-    pub span: Range<usize>,
 }
 
 /// A channel between two protection domains.
@@ -191,11 +188,11 @@ pub(super) struct Typed {
 /// # Errors
 ///
 /// A const that does not fold or fit its declared type, a struct with no
-/// fixed size, a declared type whose array length does not fold, a called
-/// foreign function whose signature fic cannot express; then a variable
+/// fixed size, a declared type whose array length does not fold; then a
+/// variable
 /// whose type does not lower; then an expression or statement that does
 /// not type.
-pub fn build(rast: Rast, foreign: &ForeignModules) -> Result<(Tast, Diagnostics), Diagnostics> {
+pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
     let Rast {
         env,
         bodies: mut rast,
@@ -211,7 +208,6 @@ pub fn build(rast: Rast, foreign: &ForeignModules) -> Result<(Tast, Diagnostics)
         .iter_enumerated()
         .map(|(pd, _)| program::type_locals(&env, pd, &values, &mut errors))
         .collect();
-    let ffis = program::type_ffis(&env, foreign, &mut errors);
     let mut warnings = Diagnostics::warnings(&mut errors);
     if !errors.is_empty() {
         return Err(failed(errors));
@@ -221,7 +217,7 @@ pub fn build(rast: Rast, foreign: &ForeignModules) -> Result<(Tast, Diagnostics)
         structs: complete(&structs),
         chans: complete(&chans),
         locals: locals.into_iter().map(|l| l.expect("typed")).collect(),
-        ffis: ffis.expect("typed"),
+        ffis: program::type_ffis(&env, &values),
     };
     let values: Values = typed.consts.iter().map(|c| Some(c.value)).collect();
 
@@ -372,7 +368,7 @@ pub(crate) fn built(
 ) -> Result<(Tast, Diagnostics), Diagnostics> {
     use crate::rast::env::built;
 
-    build(built(fis, programs)?.0, &ForeignModules::new())
+    build(built(fis, programs)?.0)
 }
 
 /// Test support: as [`built`], with `source` read as the imported file
@@ -387,8 +383,8 @@ pub(crate) fn built_with(
     use crate::rast::env::{ast_of, store};
 
     let fiducia = ast_of(fis, programs);
-    let foreign = store(&fiducia, &[(path, source)]);
-    build(rast::build(&fiducia, &foreign)?.0, &foreign)
+    let mut foreign = store(&fiducia, &[(path, source)]);
+    build(rast::build(&fiducia, &mut foreign)?.0)
 }
 
 #[cfg(test)]

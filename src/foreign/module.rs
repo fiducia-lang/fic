@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::ast::Fiducia;
-use crate::base::{IdVec, ModuleId, PdId};
+use crate::base::{FfnId, IdVec, ModuleId, PdId};
 
 /// The foreign files a project has loaded, one [`ForeignModule`] per
 /// distinct file — the *loaded-modules store*, not part of the AST.
@@ -22,9 +22,10 @@ use crate::base::{IdVec, ModuleId, PdId};
 /// every compiler that reads foreign declarations makes (rustc's `CStore`
 /// beside `ast::Crate`, Swift's `ASTContext` loaded modules beside the
 /// `SourceFile`s, GHC's `HscEnv`). Built by the driver after all programs
-/// are parsed, each file numbered by its `ModuleId`; `rast` resolves a
-/// call through an import's alias to a function of that file, and the
-/// backends read the files and each program's links here.
+/// are parsed, each file numbered by its `ModuleId`. `rast` resolves a
+/// call through an import's alias to a function of that file and records
+/// where each called function is, by its `FfnId` (`ffis`); the backends
+/// read the files, the called functions and each program's links here.
 ///
 /// A file's identity is its **normalised** project-relative path — canonicalised
 /// (so `c/util.h`, `./c/util.h`, `c/../c/util.h` and, on a
@@ -39,6 +40,9 @@ pub struct ForeignModules {
     /// Each program's imported files, by its protection domain, in import
     /// order: what its image links.
     pub links: IdVec<PdId, Vec<Link>>,
+    /// Where each function some program calls is, by the id `rast` gave
+    /// it.
+    pub ffis: IdVec<FfnId, ForeignFnRef>,
     /// Each file's identity, and each path an `import` is written with, to
     /// the file it names.
     ids: BTreeMap<PathBuf, ModuleId>,
@@ -103,6 +107,14 @@ impl ForeignModules {
             .collect();
     }
 
+    /// The called function `f`: its file, and its declaration there.
+    #[must_use]
+    pub fn function(&self, f: FfnId) -> (&ForeignModule, &ForeignFn) {
+        let ForeignFnRef { module, index } = self.ffis[f];
+        let module = &self.modules[module];
+        (module, &module.exports[index as usize])
+    }
+
     /// The files program `pd` imports; none for a program the store did not
     /// link.
     #[must_use]
@@ -119,6 +131,16 @@ impl ForeignModules {
     pub fn is_empty(&self) -> bool {
         self.modules.is_empty()
     }
+}
+
+/// Where a foreign function is: its file, and its position among that
+/// file's exports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ForeignFnRef {
+    /// The file.
+    pub module: ModuleId,
+    /// Index into the file's [`exports`](ForeignModule::exports).
+    pub index: u32,
 }
 
 /// A file a program imports, as its first import of it writes it.

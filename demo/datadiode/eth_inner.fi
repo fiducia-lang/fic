@@ -10,7 +10,14 @@ High Mapping vwin(virtio_window, 0x2_000_000, "rw", false);
 High Mapping dma(inner_dma, 0x2_400_000, "rw", false);
 
 // nth=0: the inner NIC (second -device) is in the lower mmio slot.
-evt setup: eth.eth_setup(0);
+// The slot the NIC came up in, or negative if it did not.
+nic: int;
+
+evt setup: nic = eth.eth_setup(0);
+
+evt nic_up: dbg("eth_inner: virtio-net up on slot ", nic);
+
+evt nic_failed: dbg("eth_inner: FAIL virtio-net init");
 
 evt handle_irq: eth.eth_clear_irq();
 
@@ -23,7 +30,12 @@ evt next_msg: chan.d2i_read_next();
 
 @bind(microkit.init)
 proc Init() {
-    setup -> Skip;
+    setup -> ReportNic();
+}
+
+proc ReportNic() {
+        [nic >= 0] nic_up -> Skip
+     [] [nic < 0] nic_failed -> Skip;
 }
 
 @bind(microkit.notified)

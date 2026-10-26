@@ -101,6 +101,7 @@ pub mod keyword {
         /// Divergence (self loop) keyword, replacing `Omega` (Ω) from `CoreFi` paper.
         DIVERT = "Div",
         DEFAULT = "default",
+        DBG = "dbg",
     }
 }
 
@@ -253,6 +254,38 @@ pub fn hex(input: &mut Input<'_>) -> PResult<u64> {
 /// Parse a double-quoted string literal: `"..."`.
 pub fn string_literal<'i>(input: &mut Input<'i>) -> PResult<&'i str> {
     delimited('"', take_till(0.., '"'), '"').parse_next(input)
+}
+
+/// Parse a text literal: `"..."` of printable ASCII, with the escapes
+/// `\\`, `\"`, `\n` and `\t`; committed after the opening quote.
+pub fn text(input: &mut Input<'_>) -> PResult<String> {
+    let plain = one_of(|c: char| (' '..='~').contains(&c) && c != '"' && c != '\\');
+    let escape = preceded(
+        '\\',
+        cut_err(alt((
+            '\\'.value('\\'),
+            '"'.value('"'),
+            'n'.value('\n'),
+            't'.value('\t'),
+        )))
+        .context(StrContext::Expected(StrContextValue::Description(
+            "an escape: \\\\, \\\", \\n or \\t",
+        ))),
+    );
+    preceded(
+        '"',
+        cut_err(terminated(
+            repeat(0.., alt((plain, escape))).fold(String::new, |mut s, c| {
+                s.push(c);
+                s
+            }),
+            '"',
+        ))
+        .context(StrContext::Expected(StrContextValue::Description(
+            "printable ASCII up to a closing '\"'",
+        ))),
+    )
+    .parse_next(input)
 }
 
 /// Parse a boolean literal (`true` or `false`).
@@ -435,6 +468,27 @@ mod tests {
     fn test_string_literal_empty() {
         let mut input = LocatingSlice::new(r#""""#);
         assert_eq!(string_literal(&mut input).unwrap(), "");
+    }
+
+    // --- Text ---
+
+    #[test]
+    fn text_unescapes() {
+        let mut input = LocatingSlice::new(r#""a \"b\" \\ \n\t" rest"#);
+        assert_eq!(text(&mut input).unwrap(), "a \"b\" \\ \n\t");
+        assert_eq!(*input, " rest");
+    }
+
+    #[test]
+    fn text_rejects_an_unknown_escape() {
+        let mut input = LocatingSlice::new(r#""\x""#);
+        assert!(text(&mut input).is_err());
+    }
+
+    #[test]
+    fn text_rejects_a_raw_newline() {
+        let mut input = LocatingSlice::new("\"a\nb\"");
+        assert!(text(&mut input).is_err());
     }
 
     // --- Bool Literal ---

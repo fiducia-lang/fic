@@ -1,4 +1,4 @@
-import "c/test.h" as dbg;
+import "c/test.h" as test;
 import "c/pd_copy.h" as impl;
 import "c/queue.h" as queue;
 import "c/util.h" as util;
@@ -13,8 +13,8 @@ Low Mapping q_cpy0_rx_f(queue_copy0_rxvirt_free, 0x2_400_000, "rw", false);
 Low Mapping q_rx_cpy0_a(queue_rxvirt_copy0_active, 0x2_500_000, "rw", false);
 
 evt setup: impl.init_copy();
-evt wake_rx: dbg.copy_rx();
-evt wake_client: dbg.copy_client();
+evt wake_rx: test.copy_rx();
+evt wake_client: test.copy_client();
 evt copy_process: 
     notifications = impl.copy_rx_return();
     notify_cli = notifications%10;

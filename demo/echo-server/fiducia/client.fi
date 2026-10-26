@@ -1,4 +1,4 @@
-import "c/test.h" as dbg;
+import "c/test.h" as test;
 import "c/pd_client.h" as impl;
 import "c/queue.h" as queue;
 import "c/util.h" as util;
@@ -12,8 +12,8 @@ Low Mapping q_tx_cli0_f(queue_txvirt_client0_free, 0x2_300_000, "rw", false);
 
 
 evt setup: impl.init_client();
-evt wake_copy: dbg.client_copy();
-evt wake_tx: dbg.client_tx();
+evt wake_copy: test.client_copy();
+evt wake_tx: test.client_tx();
 evt cli_process: notify_tx = impl.client_receive();
 
 @bind(microkit.init)

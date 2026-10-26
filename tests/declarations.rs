@@ -124,11 +124,11 @@ fn unknown_alias_and_unknown_foreign_function_are_reported() {
         "{stderr}"
     );
     assert!(
-        stderr.contains("event 'bad_fn': foreign function 'dbg.println' is not declared"),
+        stderr.contains("event 'bad_fn': foreign function 'out.println' is not declared"),
         "{stderr}"
     );
     assert!(
-        !stderr.contains("dbg.print'"),
+        !stderr.contains("out.print'"),
         "the declared call must pass:\n{stderr}"
     );
     assert!(
@@ -167,7 +167,7 @@ fn duplicate_import_alias_is_reported() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "expected the check to fail");
     assert!(
-        stderr.contains("import alias 'dbg' declared more than once"),
+        stderr.contains("import alias 'io' declared more than once"),
         "{stderr}"
     );
     assert!(

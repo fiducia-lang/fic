@@ -534,8 +534,8 @@ mod tests {
 
     #[test]
     fn duplicate_program_declarations_are_reported_in_that_file() {
-        let fi = r#"import "c/a.h" as dbg;
-                    import "c/b.h" as dbg;
+        let fi = r#"import "c/a.h" as io;
+                    import "c/b.h" as io;
                     Mapping m(buf, "rw");
                     Mapping m(buf, "r");
                     counter: uint32;
@@ -552,7 +552,7 @@ mod tests {
             .collect();
         let text: Vec<&str> = duplicates.iter().map(|d| d.message()).collect();
         for expected in [
-            "import alias 'dbg' declared more than once",
+            "import alias 'io' declared more than once",
             "mapping 'm' declared more than once",
             "variable 'counter' declared more than once",
             "event 'tick' declared more than once",

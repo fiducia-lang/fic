@@ -1,6 +1,6 @@
 // The same alias declared twice: `rast`'s declaration diagnostic.
-import "c/a.h" as dbg;
-import "c/b.h" as dbg;
+import "c/a.h" as io;
+import "c/b.h" as io;
 
 @bind(microkit.init)
 proc Init() { Skip; }

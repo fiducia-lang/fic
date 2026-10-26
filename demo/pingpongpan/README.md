@@ -46,8 +46,8 @@ function: every `requires` clause an `assert`, and the `E` of its unique
 
 | Pancake contract | Declared function | Fiducia use site | Call becomes |
 |---|---|---|---|
-| `requires 0 <= r && r < ROUNDS`<br>`ensures retval == r + 1` | `int io_tally(int r) { assert(...); return (r) + (1); }` | `rounds = io.tally(rounds);` in `evt tally` | `rounds = io_tally(rounds);` |
-| `requires 0 <= r`<br>`ensures retval == (r < ROUNDS ? 1 : 0)` | `int io_keep_playing(int r) { ... }` | `[io.keep_playing(rounds)]` | `(io_keep_playing(rounds)) != (0)` |
+| `requires 0 <= r && r < ROUNDS`<br>`ensures retval == r + 1` | `int ffi_tally(int r) { assert(...); return (r) + (1); }` | `rounds = io.tally(rounds);` in `evt tally` | `rounds = ffi_tally(rounds);` |
+| `requires 0 <= r`<br>`ensures retval == (r < ROUNDS ? 1 : 0)` | `int ffi_keep_playing(int r) { ... }` | `[io.keep_playing(rounds)]` | `(ffi_keep_playing(rounds)) != (0)` |
 
 `ROUNDS` stays symbolic: a contract may name a `.fis` constant besides the
 function's parameters, and the model declares the constant under the same
@@ -106,7 +106,7 @@ contract(s)` line beside this one):
   ✓ Read 2 Pancake contract(s)
 ```
 
-and the model declares `io_tally`/`io_keep_playing` in ping's template,
+and the model declares `ffi_tally`/`ffi_keep_playing` in ping's template,
 calling them from `evt tally` and the serve guard
 (`tests/uppaal/pingpongpan/expected.xta`), and
 its four queries hold under `verifyta` — which also means none of them ever

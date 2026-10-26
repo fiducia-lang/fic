@@ -361,7 +361,7 @@ export fun 1 keep_playing(1 r) {
         let fiducia = project(PING_FIS, "ping", fi);
         let mut foreign = pancake_module();
         foreign.bind(&fiducia);
-        let front = front_end(&fiducia, &foreign).expect("front end");
+        let front = front_end(&fiducia, &mut foreign).expect("front end");
         let contracts = if with_contracts {
             extract(&front, &foreign).unwrap()
         } else {

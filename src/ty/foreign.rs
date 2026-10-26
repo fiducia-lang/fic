@@ -4,14 +4,16 @@
 //! type, this maps a language's spelling to a fic type: each language
 //! supplies its scalar table and its machine word; what every language
 //! shares at a C-ABI boundary (a pointer is an address, a struct is
-//! nominal) is `tast`'s.
+//! nominal) is [`signature`]'s, which `rast` lowers a called function's
+//! signature with.
 //!
 //! Widths are `AArch64` LP64 (AAPCS64): C `int` is 32 bits, `long` and
 //! pointers 64, plain `char` **unsigned**. A shared per-target data model
 //! is #360.
 
 use crate::ast::PrimitiveType;
-use crate::foreign::ForeignLang;
+use crate::base::{StructId, TypeRef};
+use crate::foreign::{ForeignFn, ForeignLang, ForeignType};
 
 /// How one foreign language's types lower to fic types.
 pub trait ForeignTypes {
@@ -39,6 +41,70 @@ pub fn lowering(lang: ForeignLang) -> &'static dyn ForeignTypes {
     match lang {
         ForeignLang::C => &C,
         ForeignLang::Pancake => &Pancake,
+    }
+}
+
+/// `f`'s parameter and return types as fic writes them, `f` declared in
+/// `lang`, or why fic cannot express it (a parameter or a non-`void`
+/// return with no fic type). `structs` resolves a struct name against the
+/// `.fis`'s.
+///
+/// # Errors
+///
+/// Which parameter, or the return, has no fic type.
+pub fn signature(
+    f: &ForeignFn,
+    lang: ForeignLang,
+    structs: &dyn Fn(&str) -> Option<StructId>,
+) -> Result<(Vec<TypeRef>, Option<TypeRef>), String> {
+    let mut params = Vec::with_capacity(f.params.len());
+    for (i, p) in f.params.iter().enumerate() {
+        let ty = type_ref(&p.ty, lang, structs).ok_or_else(|| {
+            let name = p
+                .name
+                .as_deref()
+                .map_or(String::new(), |n| format!(" ('{n}')"));
+            format!(
+                "parameter {}{name} has type '{}', which has no fic type",
+                i + 1,
+                spell(&p.ty)
+            )
+        })?;
+        params.push(ty);
+    }
+    let ret = match &f.ret {
+        ForeignType::Void => None,
+        t => Some(
+            type_ref(t, lang, structs)
+                .ok_or_else(|| format!("it returns '{}', which has no fic type", spell(t)))?,
+        ),
+    };
+    Ok((params, ret))
+}
+
+/// A foreign type as its language spells it, for a diagnostic.
+fn spell(t: &ForeignType) -> String {
+    match t {
+        ForeignType::Void => "void".to_owned(),
+        ForeignType::Scalar(s) => s.clone(),
+        ForeignType::Pointer(t) => format!("{} *", spell(t)),
+        ForeignType::Struct(name) => format!("struct {name}"),
+        ForeignType::Word => "a word".to_owned(),
+    }
+}
+
+/// A foreign value type as a fic type; `None` when fic has none for it.
+fn type_ref(
+    t: &ForeignType,
+    lang: ForeignLang,
+    structs: &dyn Fn(&str) -> Option<StructId>,
+) -> Option<TypeRef> {
+    match t {
+        ForeignType::Void => None,
+        ForeignType::Pointer(_) => Some(TypeRef::Prim(PrimitiveType::Address)),
+        ForeignType::Struct(name) => structs(name).map(TypeRef::Struct),
+        ForeignType::Word => lowering(lang).word().map(TypeRef::Prim),
+        ForeignType::Scalar(s) => lowering(lang).scalar(s).map(TypeRef::Prim),
     }
 }
 
@@ -89,6 +155,8 @@ impl ForeignTypes for Pancake {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::base::Idx;
+    use crate::foreign::ForeignParam;
 
     #[test]
     fn c_spellings_follow_aapcs64() {
@@ -126,5 +194,71 @@ mod tests {
     fn lowering_dispatches_on_the_language() {
         assert_eq!(lowering(ForeignLang::C).lang(), ForeignLang::C);
         assert_eq!(lowering(ForeignLang::Pancake).lang(), ForeignLang::Pancake);
+    }
+
+    #[test]
+    fn a_signature_lowers_its_structs() {
+        let structs = |name: &str| match name {
+            "Slot" => Some(StructId::new(0)),
+            _ => None,
+        };
+        let f = |ret: ForeignType, params: Vec<ForeignType>| ForeignFn {
+            name: "f".to_owned(),
+            params: params
+                .into_iter()
+                .map(|ty| ForeignParam { name: None, ty })
+                .collect(),
+            ret,
+            variadic: false,
+            span: 0..0,
+        };
+        let scalar = |s: &str| ForeignType::Scalar(s.to_owned());
+        let (params, ret) = signature(
+            &f(
+                ForeignType::Void,
+                vec![
+                    scalar("int"),
+                    ForeignType::Struct("Slot".to_owned()),
+                    ForeignType::Pointer(Box::new(scalar("uint8_t"))),
+                ],
+            ),
+            ForeignLang::C,
+            &structs,
+        )
+        .expect("lowers");
+        assert_eq!(
+            params,
+            vec![
+                TypeRef::Prim(PrimitiveType::Int32),
+                TypeRef::Struct(StructId::new(0)),
+                TypeRef::Prim(PrimitiveType::Address),
+            ]
+        );
+        assert_eq!(ret, None);
+        // A struct fic does not know, or a scalar it cannot represent,
+        // says which.
+        assert_eq!(
+            signature(
+                &f(
+                    ForeignType::Void,
+                    vec![ForeignType::Struct("Nope".to_owned())]
+                ),
+                ForeignLang::C,
+                &structs
+            ),
+            Err("parameter 1 has type 'struct Nope', which has no fic type".to_owned())
+        );
+        assert_eq!(
+            signature(&f(scalar("float"), vec![]), ForeignLang::C, &structs),
+            Err("it returns 'float', which has no fic type".to_owned())
+        );
+        // A Pancake word.
+        let (_, ret) = signature(
+            &f(ForeignType::Word, vec![ForeignType::Word]),
+            ForeignLang::Pancake,
+            &structs,
+        )
+        .expect("lowers");
+        assert_eq!(ret, Some(TypeRef::Prim(PrimitiveType::UInt64)));
     }
 }

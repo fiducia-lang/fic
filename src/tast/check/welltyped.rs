@@ -52,8 +52,8 @@ type Cycle = (Vec<usize>, Vec<ChanId>);
 ///         .map(|_| fic::parser::parse_program("").unwrap())
 ///         .collect();
 ///     let fiducia = Fiducia { system, programs };
-///     let (rast, _) = fic::rast::build(&fiducia, &ForeignModules::new()).unwrap();
-///     let (tast, _) = fic::tast::build(rast, &ForeignModules::new()).unwrap();
+///     let (rast, _) = fic::rast::build(&fiducia, &mut ForeignModules::new()).unwrap();
+///     let (tast, _) = fic::tast::build(rast).unwrap();
 ///     check_wf2(&tast.tenv)
 /// };
 /// assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20); Chan ab = A --> B;").is_ok());

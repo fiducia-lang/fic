@@ -5,17 +5,15 @@
 //! `Addr(None)`, and an address known to point into a region, `m.vaddr`,
 //! is `Addr(Some(m))`, a subtype of `Addr(None)`. An array length is
 //! folded and keeps the const it was written as, which the C backend
-//! spells. A called foreign function's signature lowers through
-//! `ty::foreign::lowering`, its struct names resolved against the `.fis`'s;
-//! one fic cannot represent is an error saying why.
+//! spells. A called foreign function's signature is lowered from its
+//! language by `rast` (`ty::foreign::signature`) and typed here as any
+//! declared type.
 
 use serde::Serialize;
 
 use crate::ast::PrimitiveType;
 use crate::base::{self, ConstId, IdVec, MrId, StructId, TypeRef};
-use crate::foreign::{ForeignLang, ForeignType};
-use crate::rast::{self, Env};
-use crate::ty::foreign::lowering;
+use crate::rast::Env;
 use crate::ty::value::ConstValue;
 use crate::ty::width::{width, Width};
 
@@ -231,78 +229,10 @@ pub(super) fn size_of(
     }
 }
 
-/// `f`'s signature in fic's types, or why fic cannot express it (a
-/// parameter or a non-`void` return with no fic type). `structs` resolves
-/// a struct name against the `.fis`'s.
-///
-/// # Errors
-///
-/// Which parameter, or the return, has no fic type.
-pub(super) fn fn_sig(
-    f: &rast::ForeignFn,
-    lang: ForeignLang,
-    structs: &dyn Fn(&str) -> Option<StructId>,
-) -> Result<FfnSig, String> {
-    let mut params = Vec::with_capacity(f.params.len());
-    for (i, p) in f.params.iter().enumerate() {
-        let ty = foreign(&p.ty, lang, structs).ok_or_else(|| {
-            let name = p
-                .name
-                .as_deref()
-                .map_or(String::new(), |n| format!(" ('{n}')"));
-            format!(
-                "parameter {}{name} has type '{}', which has no fic type",
-                i + 1,
-                spell(&p.ty)
-            )
-        })?;
-        params.push(ty);
-    }
-    let ret = match &f.ret {
-        ForeignType::Void => None,
-        t => Some(
-            foreign(t, lang, structs)
-                .ok_or_else(|| format!("it returns '{}', which has no fic type", spell(t)))?,
-        ),
-    };
-    Ok(FfnSig {
-        params,
-        ret,
-        variadic: f.variadic,
-    })
-}
-
-/// A foreign type as its language spells it, for a diagnostic.
-fn spell(t: &ForeignType) -> String {
-    match t {
-        ForeignType::Void => "void".to_owned(),
-        ForeignType::Scalar(s) => s.clone(),
-        ForeignType::Pointer(t) => format!("{} *", spell(t)),
-        ForeignType::Struct(name) => format!("struct {name}"),
-        ForeignType::Word => "a word".to_owned(),
-    }
-}
-
-/// A foreign value type as a fic type; `None` when fic has none for it.
-fn foreign(
-    t: &ForeignType,
-    lang: ForeignLang,
-    structs: &dyn Fn(&str) -> Option<StructId>,
-) -> Option<Ty> {
-    match t {
-        ForeignType::Void => None,
-        ForeignType::Pointer(_) => Some(Ty::Addr(None)),
-        ForeignType::Struct(name) => structs(name).map(Ty::Struct),
-        ForeignType::Word => lowering(lang).word().map(prim),
-        ForeignType::Scalar(s) => lowering(lang).scalar(s).map(prim),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::base::{Idx, ModuleId};
-    use crate::foreign::ForeignParam;
+    use crate::base::Idx;
 
     const FIS: &str = "struct Slot { tag: byte; }
         const N: uint32 = 4;
@@ -416,72 +346,5 @@ mod tests {
         );
         assert_eq!(Ty::BOOL.integer(), None);
         assert_eq!(Ty::Addr(None).integer(), None);
-    }
-
-    #[test]
-    fn a_foreign_signature_lowers_its_structs() {
-        let structs = |name: &str| match name {
-            "Slot" => Some(StructId::new(0)),
-            _ => None,
-        };
-        let f = |ret: ForeignType, params: Vec<ForeignType>| rast::ForeignFn {
-            name: "f".to_owned(),
-            module: ModuleId::new(0),
-            params: params
-                .into_iter()
-                .map(|ty| ForeignParam { name: None, ty })
-                .collect(),
-            ret,
-            variadic: false,
-            span: 0..0,
-        };
-        let scalar = |s: &str| ForeignType::Scalar(s.to_owned());
-        let sig = fn_sig(
-            &f(
-                ForeignType::Void,
-                vec![
-                    scalar("int"),
-                    ForeignType::Struct("Slot".to_owned()),
-                    ForeignType::Pointer(Box::new(scalar("uint8_t"))),
-                ],
-            ),
-            ForeignLang::C,
-            &structs,
-        )
-        .expect("lowers");
-        assert_eq!(
-            sig.params,
-            vec![
-                Ty::Prim(PrimitiveType::Int32),
-                Ty::Struct(StructId::new(0)),
-                Ty::Addr(None),
-            ]
-        );
-        assert_eq!(sig.ret, None);
-        // A struct fic does not know, or a scalar it cannot represent,
-        // says which.
-        assert_eq!(
-            fn_sig(
-                &f(
-                    ForeignType::Void,
-                    vec![ForeignType::Struct("Nope".to_owned())]
-                ),
-                ForeignLang::C,
-                &structs
-            ),
-            Err("parameter 1 has type 'struct Nope', which has no fic type".to_owned())
-        );
-        assert_eq!(
-            fn_sig(&f(scalar("float"), vec![]), ForeignLang::C, &structs),
-            Err("it returns 'float', which has no fic type".to_owned())
-        );
-        // A Pancake word.
-        let word = fn_sig(
-            &f(ForeignType::Word, vec![ForeignType::Word]),
-            ForeignLang::Pancake,
-            &structs,
-        )
-        .expect("lowers");
-        assert_eq!(word.ret, Some(Ty::Prim(PrimitiveType::UInt64)));
     }
 }

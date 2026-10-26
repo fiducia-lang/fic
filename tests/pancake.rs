@@ -81,8 +81,8 @@ fn test_pingpongpan_front_end_needs_no_toolchain() {
 /// the source alone.
 #[test]
 fn test_pingpongpan_contracts() {
-    let (fiducia, foreign) = project();
-    let front = front_end(&fiducia, &foreign).expect("front end");
+    let (fiducia, mut foreign) = project();
+    let front = front_end(&fiducia, &mut foreign).expect("front end");
     let contracts = extract(&front, &foreign).expect("contracts build");
 
     // Both PDs import `pingpong.pnk`: one file, four called functions,

@@ -2,7 +2,8 @@
 //! store read, in scope while its bodies are resolved), mappings (into
 //! [`Env::mappings`](super::Env::mappings)), locals, events, processes and
 //! entry points, each in its own arena. A called foreign function joins
-//! [`Env::ffis`](super::Env::ffis) at its first call.
+//! [`Env::ffis`](super::Env::ffis) at its first call, its signature
+//! lowered to fic's types, and the store records where it is.
 //!
 //! A program's items are reachable only from that program, so their ids
 //! index the program's arenas and need no PD beside them; a mapping, which
@@ -16,19 +17,20 @@ use std::mem::take;
 use std::ops::Range;
 
 use crate::ast::{self, Type};
-use crate::base::{Entry, FfnId, IdVec, Idx, Mapping, MappingId, ModuleId, PdId, ProcId, TypeRef};
+use crate::base::{Entry, IdVec, Idx, Mapping, MappingId, ModuleId, PdId, ProcId, TypeRef};
 use crate::error::Diagnostic;
 use crate::foreign::pnk::{ENTRY_POINTS, MAX_EXPORT_ARGS};
 use crate::foreign::{ForeignKind, ForeignLang, ForeignModule, ForeignModules};
 
 use super::body;
 use super::env::{index, reject_duplicates, type_ref, Names};
-use super::scope::Outer;
-use super::{Body, Env, ForeignFn, LocalVar, ProcBody};
+use super::scope::{Called, Outer};
+use super::{Body, Env, LocalVar, ProcBody};
 
 /// Build `pd`'s body from its `.fi`, pushing its locals into `env.locals`,
 /// its mappings into `env.mappings` and each foreign function it is the
-/// first to call into `env.ffis`: the declarations, then the bodies
+/// first to call into `env.ffis` (where it is, into `foreign.ffis`): the
+/// declarations, then the bodies
 /// (`body.rs`), processes before events so an event naming a process
 /// variable gets a hint.
 pub(super) fn resolve_program<'s>(
@@ -36,7 +38,7 @@ pub(super) fn resolve_program<'s>(
     p: &'s ast::Program,
     env: &mut Env,
     names: &Names<'s>,
-    foreign: &ForeignModules,
+    foreign: &mut ForeignModules,
     errors: &mut Vec<Diagnostic>,
 ) -> Body {
     let file = env.pds[pd].fi.display().to_string();
@@ -77,16 +79,21 @@ pub(super) fn resolve_program<'s>(
             process: ProcId::new(b.process),
         })
         .collect();
-    let ffis = RefCell::new(take(&mut env.ffis));
+    let called = RefCell::new(Called {
+        sigs: take(&mut env.ffis),
+        at: take(&mut foreign.ffis),
+    });
     let resolved = Resolved {
         aliases,
         entries,
         mappings: base,
         foreign,
-        ffis: &ffis,
+        called: &called,
     };
     let (body, paddr_reads) = rast(p, resolved, &mut cx);
-    env.ffis = ffis.into_inner();
+    let Called { sigs, at } = called.into_inner();
+    env.ffis = sigs;
+    foreign.ffis = at;
     for m in paddr_reads {
         env.mappings[m].paddr_read = true;
     }
@@ -103,7 +110,7 @@ struct Resolved<'s, 'a> {
     entries: Vec<Entry>,
     mappings: usize,
     foreign: &'a ForeignModules,
-    ffis: &'a RefCell<IdVec<FfnId, ForeignFn>>,
+    called: &'a RefCell<Called>,
 }
 
 /// Lower every process and event of `p`, each its signature beside its
@@ -118,7 +125,7 @@ fn rast<'s>(
         entries,
         mappings,
         foreign,
-        ffis,
+        called,
     } = resolved;
     let mut outer = Outer {
         names: cx.names,
@@ -136,7 +143,7 @@ fn rast<'s>(
         ),
         aliases,
         foreign,
-        ffis,
+        called,
         process_vars: HashMap::new(),
         paddr_reads: RefCell::new(BTreeSet::new()),
     };
@@ -323,7 +330,7 @@ mod tests {
         BodyVarId, BodyVarKind, EventId, FfnId, LocalVarId, ModuleId, MrId, PdId, StructId,
     };
     use crate::error::Diagnostics;
-    use crate::rast::env::{built, built_with};
+    use crate::rast::env::{ast_of, build, built, built_with, store};
     use crate::rast::{ExprKind, Rast, Stmt};
 
     const FIS: &str = "struct Slot { seq: uint16; }
@@ -485,7 +492,9 @@ mod tests {
 
     #[test]
     fn a_call_resolves_to_the_read_function_or_is_reported() {
-        let (Rast { env, bodies }, _) = resolved(&[("a", A)]).expect("builds");
+        let fiducia = ast_of(FIS, &[("a", A)]);
+        let mut foreign = store(&fiducia, &[("x.pnk", X_PNK)]);
+        let (Rast { env, bodies }, _) = build(&fiducia, &mut foreign).expect("builds");
         let b = &bodies[PdId::new(0)];
         let Stmt::Call(call) = &b.events[EventId::new(0)].body[0] else {
             panic!("x.f(p)");
@@ -494,10 +503,10 @@ mod tests {
             panic!("a call");
         };
         assert_eq!(*callee, FfnId::new(0));
-        assert_eq!(
-            (env.ffis[*callee].name.as_str(), env.ffis[*callee].module),
-            ("f", ModuleId::new(0))
-        );
+        assert_eq!(env.ffis[*callee].name, "f");
+        // The store says where it is.
+        assert_eq!(foreign.ffis[*callee].module, ModuleId::new(0));
+        assert_eq!(foreign.function(*callee).1.name, "f");
         // The module is loaded but declares no `g`.
         let e = resolved(&[("a", &A.replace("x.f(p)", "x.g(p)"))])
             .expect_err("rejected")

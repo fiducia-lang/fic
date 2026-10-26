@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use winnow::ascii::{multispace1, till_line_ending};
+use winnow::ascii::{escaped, multispace1, till_line_ending};
 use winnow::combinator::{alt, cut_err, delimited, not, peek, preceded, repeat, terminated};
 use winnow::error::{ContextError, ModalResult, StrContext, StrContextValue};
 use winnow::prelude::*;
@@ -259,31 +259,22 @@ pub fn string_literal<'i>(input: &mut Input<'i>) -> PResult<&'i str> {
 /// Parse a text literal: `"..."` of printable ASCII, with the escapes
 /// `\\`, `\"`, `\n` and `\t`; committed after the opening quote.
 pub fn text(input: &mut Input<'_>) -> PResult<String> {
-    let plain = one_of(|c: char| (' '..='~').contains(&c) && c != '"' && c != '\\');
-    let escape = preceded(
-        '\\',
-        cut_err(alt((
-            '\\'.value('\\'),
-            '"'.value('"'),
-            'n'.value('\n'),
-            't'.value('\t'),
-        )))
-        .context(StrContext::Expected(StrContextValue::Description(
-            "an escape: \\\\, \\\", \\n or \\t",
-        ))),
-    );
+    let plain = take_while(1.., |c: char| {
+        (' '..='~').contains(&c) && c != '"' && c != '\\'
+    });
+    let escape = alt((
+        '\\'.value("\\"),
+        '"'.value("\""),
+        'n'.value("\n"),
+        't'.value("\t"),
+    ));
     preceded(
         '"',
-        cut_err(terminated(
-            repeat(0.., alt((plain, escape))).fold(String::new, |mut s, c| {
-                s.push(c);
-                s
-            }),
-            '"',
-        ))
-        .context(StrContext::Expected(StrContextValue::Description(
-            "printable ASCII up to a closing '\"'",
-        ))),
+        cut_err(terminated(escaped(plain, '\\', escape), '"')).context(StrContext::Expected(
+            StrContextValue::Description(
+                "printable ASCII up to a closing '\"', escaping only \\\\, \\\", \\n and \\t",
+            ),
+        )),
     )
     .parse_next(input)
 }

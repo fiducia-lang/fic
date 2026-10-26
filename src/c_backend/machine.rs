@@ -34,6 +34,7 @@ use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
 use crate::ccfg::system::Orchestration;
 use crate::tast::{self, BodyVar, Comm, Event, Ty};
 
+use super::dbg::message;
 use super::names::CView;
 use crate::foreign::c::header::c_ty;
 
@@ -47,6 +48,7 @@ pub(super) fn c_string(text: &str) -> String {
             '"' => out.push_str("\\\""),
             '\n' => out.push_str("\\n"),
             '\t' => out.push_str("\\t"),
+            '?' => out.push_str("\\?"),
             c => out.push(c),
         }
     }
@@ -281,7 +283,7 @@ fn is_scalar(ty: &Ty) -> bool {
 /// Render `void init(void)`: run the `init` graph; its exit continues into
 /// the `notified` head, where the machine parks for the first message. With
 /// Pancake imports, `cml_main()` runs first — no export may precede it.
-pub(super) fn init_entry(pd: &str, orchestration: &Orchestration, pancake: bool) -> String {
+pub(super) fn init_entry(orchestration: &Orchestration, pancake: bool) -> String {
     let setup = if pancake {
         "    cml_heap = fic_pnk_mem;\n\
          \x20   cml_stack = fic_pnk_mem + FIC_PNK_HEAP_WORDS;\n\
@@ -291,7 +293,8 @@ pub(super) fn init_entry(pd: &str, orchestration: &Orchestration, pancake: bool)
         ""
     };
     format!(
-        "void init(void) {{\n    microkit_dbg_puts(\"{pd}: init\\n\");\n{setup}    fic_run({});\n}}\n",
+        "void init(void) {{\n    {}\n{setup}    fic_run({});\n}}\n",
+        message("init"),
         member(Graph::Init, orchestration.init.init)
     )
 }

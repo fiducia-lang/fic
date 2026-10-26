@@ -5,9 +5,9 @@
 //! import is the separate-driver form: the unit includes the header and the
 //! paired sibling `.c` (`paired_driver_sources`) is compiled and linked
 //! alongside. Pancake sources become one object per distinct import set,
-//! linked into every PD that imports it (`compile_pancake`); `filib` is
-//! built once per image (`compile_filib`) and linked after each object, so
-//! the linker resolves its FFI calls.
+//! linked into every PD that imports it (`compile_pancake`). `filib`, fic's
+//! PD runtime (what `dbg` prints through), is built once per image
+//! (`compile_filib`) and linked into every PD, after its other objects.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -96,14 +96,13 @@ impl Image {
         // (`a/x.pnk`, `b/x.pnk`) in separate files.
         let mut pancake_units: HashMap<Vec<PathBuf>, PathBuf> = HashMap::new();
         let mut unit_names = HashSet::new();
-        // Built after the first Pancake object, so a missing `CAKE_ML` is
-        // reported before a missing Rust target.
-        let mut filib = None;
+        // Every PD prints through it.
+        let filib = compile_filib(&build)?;
         for (id, pd) in tenv.pds.iter_enumerated() {
             let files = foreign.linked(id);
             let driver_sources = paired_driver_sources(files, project);
             let pancake = pancake_sources(files, project);
-            let pancake_objects = if pancake.is_empty() {
+            let mut objects = if pancake.is_empty() {
                 Vec::new()
             } else {
                 let object = if let Some(object) = pancake_units.get(&pancake) {
@@ -122,12 +121,9 @@ impl Image {
                     pancake_units.insert(pancake.clone(), object.clone());
                     object
                 };
-                let filib = match &filib {
-                    Some(lib) => lib,
-                    None => filib.insert(compile_filib(&build)?),
-                };
-                vec![object, filib.clone()]
+                vec![object]
             };
+            objects.push(filib.clone());
             compile_c_file(
                 &gen_dir.join(format!("{}.c", pd.name)),
                 &self.board,
@@ -135,7 +131,7 @@ impl Image {
                 &include_dirs,
                 &build,
                 &driver_sources,
-                &pancake_objects,
+                &objects,
                 &mut compiled,
             )?;
         }

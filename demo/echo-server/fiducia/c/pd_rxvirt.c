@@ -1,7 +1,5 @@
 #include "c/pd_rxvirt.h"
-#include <microkit.h>
 #include "c/queue.h"
-#include "c/util.h"
 
 static bool notify_drv, notified_drv, notified_cpy;
 
@@ -23,7 +21,6 @@ void init_rxvirt(void) {
     signal_request(q_eth_rx_a_vaddr); 
     signal_request(q_cpy0_rx_f_vaddr);
 
-    microkit_dbg_puts("rxvirt: signal_request eth_f, copy_f\n");
 }
 
 bool rxvirt_return(void)
@@ -39,7 +36,6 @@ bool rxvirt_return(void)
         }
 
         signal_request(q_eth_rx_a_vaddr);
-        microkit_dbg_puts("rxvirt: signal_request(q_eth_rx_a_vaddr)\n");
         reprocess = false;
 
         if (!is_empty(q_eth_rx_a_vaddr)) {
@@ -51,7 +47,6 @@ bool rxvirt_return(void)
     for (int client = 0; client < NUM_CLIENTS; client++) {
         if (notify_clients[client] && signal_require(q_rx_cpy0_a_vaddr)) {
             signal_cancel(q_rx_cpy0_a_vaddr);
-            microkit_dbg_puts("rxvirt: signal_cancel(q_rx_cpy0_a_vaddr)\n");
             notified_cpy = 1;
         }
     }
@@ -71,12 +66,10 @@ bool rxvirt_provide(void)
             }
 
             signal_request(q_cpy0_rx_f_vaddr);
-            microkit_dbg_puts("rxvirt: signal_request(q_cpy0_rx_f_vaddr)\n");
             reprocess = false;
 
             if (!is_empty(q_cpy0_rx_f_vaddr)) {
                 signal_cancel(q_cpy0_rx_f_vaddr);
-                microkit_dbg_puts("rxvirt: signal_cancel(q_cpy0_rx_f_vaddr)\n");
                 reprocess = true;
             }
         }
@@ -84,7 +77,6 @@ bool rxvirt_provide(void)
 
     if (notify_drv && signal_require(q_rx_eth_f_vaddr)) {
         signal_cancel(q_rx_eth_f_vaddr);
-        microkit_dbg_puts("rxvirt: signal_cancel(q_rx_eth_f_vaddr)\n");
         notify_drv = false;
         notified_drv = 1;
     }

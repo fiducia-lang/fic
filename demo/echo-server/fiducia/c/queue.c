@@ -1,6 +1,4 @@
 #include "c/queue.h"
-#include <microkit.h>
-#include "c/util.h"
 
 void queue_init(uintptr_t shared_ptr) {
     struct Queue *shared = (struct Queue *)shared_ptr;

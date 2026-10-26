@@ -1,7 +1,5 @@
-import "c/test.h" as test;
 import "c/pd_client.h" as impl;
 import "c/queue.h" as queue;
-import "c/util.h" as util;
 
 notify_tx: bool;
 
@@ -12,9 +10,14 @@ Low Mapping q_tx_cli0_f(queue_txvirt_client0_free, 0x2_300_000, "rw", false);
 
 
 evt setup: impl.init_client();
-evt wake_copy: test.client_copy();
-evt wake_tx: test.client_tx();
-evt cli_process: notify_tx = impl.client_receive();
+evt cli_process_tx: {
+    dbg("client woken up by tx_virt");
+    notify_tx = impl.client_receive();
+}
+evt cli_process_copy: {
+    dbg("client woken up by copy");
+    notify_tx = impl.client_receive();
+}
 
 @bind(microkit.init)
 proc Init() {
@@ -30,6 +33,6 @@ proc NotifyTxvirt() {
 
 @bind(microkit.notified)
 proc Notified() {
-    txvirt_client_free?x -> wake_tx -> cli_process -> NotifyTxvirt()
-    [] copy_client_active?x -> wake_copy -> cli_process -> NotifyTxvirt();
+    txvirt_client_free?x -> cli_process_tx -> NotifyTxvirt()
+    [] copy_client_active?x -> cli_process_copy -> NotifyTxvirt();
 }

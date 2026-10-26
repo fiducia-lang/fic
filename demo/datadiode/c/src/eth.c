@@ -17,9 +17,9 @@ static int cur_kind;
 
 static uint8_t scratch[VIRTIO_NET_BUF_SIZE];
 
-void eth_setup(int nth)
+int64_t eth_setup(int nth)
 {
-    virtio_net_up(vwin_vaddr, (unsigned)nth, dma_vaddr, dma_paddr);
+    return virtio_net_up(vwin_vaddr, (unsigned)nth, dma_vaddr, dma_paddr);
 }
 
 void eth_clear_irq(void)

@@ -18,7 +18,14 @@ reply_len: uint16;
 slot: Slot;
 
 // nth=1: the outer NIC (first -device) is in the higher mmio slot.
-evt setup: eth.eth_setup(1);
+// The slot the NIC came up in, or negative if it did not.
+nic: int;
+
+evt setup: nic = eth.eth_setup(1);
+
+evt nic_up: dbg("eth_outer: virtio-net up on slot ", nic);
+
+evt nic_failed: dbg("eth_outer: FAIL virtio-net init");
 
 evt handle_irq: eth.eth_clear_irq();
 
@@ -42,7 +49,12 @@ evt send_frame.|len: uint16|: {
 
 @bind(microkit.init)
 proc Init() {
-    setup -> Skip;
+    setup -> ReportNic();
+}
+
+proc ReportNic() {
+        [nic >= 0] nic_up -> Skip
+     [] [nic < 0] nic_failed -> Skip;
 }
 
 @bind(microkit.notified)

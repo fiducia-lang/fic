@@ -7,8 +7,9 @@
 
 #include "gen/types.h"
 
-/* Bring up the `nth` virtio-net device in the shared MMIO window. */
-void eth_setup(int nth);
+/* Bring up the `nth` virtio-net device in the shared MMIO window: the
+ * slot it is in, or negative if it did not come up. */
+int64_t eth_setup(int nth);
 
 /* Read-and-acknowledge the device interrupt (once per notification). */
 void eth_clear_irq(void);

@@ -2,7 +2,7 @@
 
 Two protection domains bounce a notification back and forth five times, then
 stop. It is the smallest end-to-end exercise of the whole toolchain: the C
-backend, the separate-driver import model, the UPPAAL model, and the C
+backend, a contracted C import, debug output, the UPPAAL model, and the C
 verifier.
 
 The computation lives in C and carries **ACSL** contracts, the specification
@@ -21,19 +21,26 @@ language and verifier.
 | File | Role |
 |---|---|
 | `pingpong.fis` | System: the two PDs, the channel, and `const ROUNDS` |
-| `ping.fi` | The serving side: counts with `io.tally`, serves while `io.keep_playing` holds |
-| `pong.fi` | The returning side: logs and returns every ball |
+| `ping.fi` | The serving side: prints and counts each round with `io.tally`, serves while `io.keep_playing` holds |
+| `pong.fi` | The returning side: returns every ball |
 | `rounds.c` | The computation, with its ACSL contracts on the definitions |
-| `pingpong.h` / `pingpong.c` | Console output through Microkit: no contract, opaque in the model |
 | `pingpong.q` | The queries `verifyta` checks |
 
-### Why the C is split in two
+### Debug output
 
-`rounds.c` includes only `<stdint.h>` and the generated data-layer header,
-so Frama-C can parse it and prove the bodies against their contracts;
-`pingpong.c` talks to Microkit, whose headers Frama-C cannot preprocess for
-a bare-metal target. `fire verify` sends only the files that carry an
-annotation, so the code you want checked is kept free of the platform.
+`ping` prints each round with `dbg`, inside the event that counts it:
+
+```text
+evt tally: {
+    dbg("ping ", rounds);
+    rounds = io.tally(rounds);
+}
+```
+
+`fic` lowers `dbg` to Microkit's debug calls, and the model leaves it out.
+So no C file talks to Microkit: `rounds.c` includes only `<stdint.h>` and
+the generated data-layer header, and Frama-C, which cannot preprocess
+Microkit's headers, parses it and proves it.
 
 ### Where the round bound lives
 
@@ -59,13 +66,11 @@ instead of a `#define`: the contract reaches the model as `ROUNDS`, not `5`.
 
 | ACSL | Declared function | Fiducia use site | Call becomes |
 |---|---|---|---|
-| `requires 0 <= r && r < ROUNDS;`<br>`ensures \result == r + 1` | `int io_tally(int r) { assert(...); return (r) + (1); }` | `evt tally: rounds = io.tally(rounds);` | `rounds = io_tally(rounds);` |
+| `requires 0 <= r && r < ROUNDS;`<br>`ensures \result == r + 1` | `int io_tally(int r) { assert(...); return (r) + (1); }` | `rounds = io.tally(rounds);` in `evt tally` | `rounds = io_tally(rounds);` |
 | `requires 0 <= r;`<br>`ensures \result == (r < ROUNDS ? 1 : 0)` | `int io_keep_playing(int r) { ... }` | `[io.keep_playing(rounds)]` | `(io_keep_playing(rounds)) != (0)` |
-| *(none)* | — | `evt say_ping: log.say_ping();` | `// log.say_ping();` |
 
 The two contracted functions are the Pancake twin's, clause for clause, and
-the model declares them identically; only the console calls differ (opaque
-here, empty declared functions there).
+the model declares them identically.
 
 A `requires` clause becomes an `assert` inside the declared function,
 never a guard: turning a precondition into a guard would change which edges
@@ -98,7 +103,7 @@ fire run     demo/pingpong/  # boots the image under QEMU
   Q1  A[] (deadlock imply ping.rounds == ROUNDS)           PASS
   Q2  E<> ping.rounds == ROUNDS                            PASS
   Q3  A[] ping.rounds <= ROUNDS                            PASS
-  Q4  E<> pong.L3                                          PASS
+  Q4  E<> pong.L2                                          PASS
   Q5  A<> ping.rounds == ROUNDS                            FAIL
 ```
 
@@ -106,7 +111,7 @@ Q5 fails, as in the Pancake twin: the UPPAAL channel translation does not
 force a pending message to be delivered, so `verifyta` finds a path with the
 ball in flight.
 
-and `fire run` prints `ping` / `pong` five times before both handlers park.
+and `fire run` prints `ping 0` to `ping 4` before both handlers park.
 
 ### Requirements
 

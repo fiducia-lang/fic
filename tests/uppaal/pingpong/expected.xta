@@ -12,39 +12,31 @@ int ffi_tally(int r) {
     assert(((0) <= (r)) && ((r) < (ROUNDS)));
     return (r) + (1);
 }
-void say_ping() {
-    // say_ping();
-}
 void tally() {
     rounds = ffi_tally(rounds);
 }
-state Init, init_exit, Notified, Exit, L2, L3, L4;
+state Init, init_exit, Notified, Exit, L2, L3;
 commit Init, init_exit;
 init Init;
 trans
     Init -> init_exit { sync ball_c!; },
     init_exit -> Notified { },
     Notified -> L3 { sync c_ball?; },
-    L3 -> L4 { assign say_ping(); },
-    L4 -> L2 { assign tally(); },
+    L3 -> L2 { assign tally(); },
     L2 -> Exit { guard (ffi_keep_playing(rounds)) != (0); sync ball_c!; },
     L2 -> Exit { guard !((((ffi_keep_playing(rounds)) != (0)) && (true)) || (false)); },
     Exit -> Notified { };
 }
 
 process Pong() {
-void say_pong() {
-    // say_pong();
-}
-state Init, init_exit, Notified, Exit, L2, L3;
+state Init, init_exit, Notified, Exit, L2;
 commit Init, init_exit;
 init Init;
 trans
     Init -> init_exit { },
     init_exit -> Notified { },
     Notified -> L2 { sync c_ball?; },
-    L2 -> L3 { assign say_pong(); },
-    L3 -> Exit { sync ball_c!; },
+    L2 -> Exit { sync ball_c!; },
     Exit -> Notified { };
 }
 

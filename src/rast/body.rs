@@ -236,6 +236,22 @@ pub(super) fn event(
     let mut w = Walker::new(outer, format!("event '{}': ", ast.name), true, errors);
     let carriers = w.signature(&ast.carriers, BodyVarKind::Carrier, &ast.span, "carrier");
     let body = ast.body.iter().filter_map(|s| w.stmt(s)).collect();
+    let prints = ast.body.iter().any(|s| matches!(s, Statement::Dbg(_)));
+    let works = ast
+        .body
+        .iter()
+        .any(|s| matches!(s, Statement::Assign(_) | Statement::Call(_)));
+    if prints && !works {
+        w.errors.push(Diagnostic::warn_at(
+            format!(
+                "{}only prints: the model leaves 'dbg' out, so there the event does \
+                 nothing; put the 'dbg' in an event that does work",
+                w.scope.context
+            ),
+            ast.span.clone(),
+            outer.file,
+        ));
+    }
     EventBody {
         sig: EventDecl {
             name: ast.name.clone(),
@@ -806,6 +822,16 @@ mod tests {
             e.contains("event 'e': mapping 'm' is not a value; use 'm.vaddr'"),
             "{e}"
         );
+    }
+
+    #[test]
+    fn an_event_that_only_prints_warns() {
+        let (Rast { .. }, warnings) =
+            program(r#"evt say: dbg("hi"); evt tick: { dbg("tick"); g = g + 1; }"#)
+                .expect("builds: printing alone is not an error");
+        let w = warnings.to_string();
+        assert!(w.contains("event 'say': only prints"), "{w}");
+        assert!(!w.contains("event 'tick'"), "{w}");
     }
 
     #[test]

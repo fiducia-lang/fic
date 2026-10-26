@@ -66,8 +66,8 @@ instead of a `#define`: the contract reaches the model as `ROUNDS`, not `5`.
 
 | ACSL | Declared function | Fiducia use site | Call becomes |
 |---|---|---|---|
-| `requires 0 <= r && r < ROUNDS;`<br>`ensures \result == r + 1` | `int io_tally(int r) { assert(...); return (r) + (1); }` | `rounds = io.tally(rounds);` in `evt tally` | `rounds = io_tally(rounds);` |
-| `requires 0 <= r;`<br>`ensures \result == (r < ROUNDS ? 1 : 0)` | `int io_keep_playing(int r) { ... }` | `[io.keep_playing(rounds)]` | `(io_keep_playing(rounds)) != (0)` |
+| `requires 0 <= r && r < ROUNDS;`<br>`ensures \result == r + 1` | `int ffi_tally(int r) { assert(...); return (r) + (1); }` | `rounds = io.tally(rounds);` in `evt tally` | `rounds = ffi_tally(rounds);` |
+| `requires 0 <= r;`<br>`ensures \result == (r < ROUNDS ? 1 : 0)` | `int ffi_keep_playing(int r) { ... }` | `[io.keep_playing(rounds)]` | `(ffi_keep_playing(rounds)) != (0)` |
 
 The two contracted functions are the Pancake twin's, clause for clause, and
 the model declares them identically.

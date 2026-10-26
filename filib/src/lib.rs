@@ -1,12 +1,11 @@
-//! Runtime for Fiducia-generated systems: the code `fic` links into a
+//! Runtime for Fiducia-generated systems: the code `fic` links into every
 //! protection domain beside what it generates. `fic` embeds these sources
-//! (`fic::image::FILIB_SOURCES`) and compiles them for `aarch64-unknown-none`
-//! when an image needs them. No channel operations: an event performed from
-//! Pancake would be invisible to the model.
+//! (`fic::image::FILIB_SOURCES`) and compiles them for
+//! `aarch64-unknown-none` once per image. `dbg.rs` is a PD's debug output.
 
 #![no_std]
 
-pub mod microkit_ffi;
+pub mod dbg;
 
 /// A PD has nowhere to unwind to. None of the runtime panics on its own.
 #[cfg(target_os = "none")]

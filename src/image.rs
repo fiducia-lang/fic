@@ -354,10 +354,7 @@ fn compile_pancake(
 /// the runtime it links into a PD.
 pub const FILIB_SOURCES: [(&str, &str); 2] = [
     ("lib.rs", include_str!("../filib/src/lib.rs")),
-    (
-        "microkit_ffi.rs",
-        include_str!("../filib/src/microkit_ffi.rs"),
-    ),
+    ("dbg.rs", include_str!("../filib/src/dbg.rs")),
 ];
 
 /// The Rust target a PD's runtime is built for.
@@ -554,8 +551,7 @@ fn generate_image(
 
 #[cfg(test)]
 mod tests {
-    use super::{pancake_unit_name, FILIB_SOURCES};
-    use crate::foreign::pnk::MICROKIT_FFI;
+    use super::pancake_unit_name;
     use std::path::PathBuf;
 
     #[test]
@@ -566,25 +562,5 @@ mod tests {
         assert_eq!(unit(&["demo/pingpong.pnk"]), "pingpong");
         assert_eq!(unit(&["drv/uart.pnk", "timer.pnk"]), "uart+timer");
         assert_eq!(unit(&["timer.pnk", "drv/uart.pnk"]), "timer+uart");
-    }
-
-    /// The verifier is told about `MICROKIT_FFI`; `filib` defines them. A name
-    /// in one and not the other is a declaration with no definition, or the
-    /// reverse.
-    #[test]
-    fn every_declared_ffi_is_defined_in_filib() {
-        let filib: String = FILIB_SOURCES.iter().map(|(_, text)| *text).collect();
-        for name in MICROKIT_FFI {
-            assert!(
-                filib.contains(&format!("pub extern \"C\" fn ffi{name}(")),
-                "MICROKIT_FFI declares `{name}` but filib defines no `ffi{name}`"
-            );
-        }
-        let defined = filib.matches("pub extern \"C\" fn ffi").count();
-        assert_eq!(
-            defined,
-            MICROKIT_FFI.len(),
-            "filib defines an FFI that MICROKIT_FFI does not declare"
-        );
     }
 }

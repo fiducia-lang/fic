@@ -10,8 +10,8 @@ E<> ping.rounds == ROUNDS
 /* It never overshoots. */
 A[] ping.rounds <= ROUNDS
 
-/* Pong receives the ball (L3: after say_pong). */
-E<> pong.L3
+/* Pong receives the ball (L2: after the receive). */
+E<> pong.L2
 
 /* The rally finishes on every path. Fails: the channel translation does not
    force a pending message to be delivered. */

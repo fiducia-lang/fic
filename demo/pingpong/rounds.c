@@ -1,5 +1,5 @@
 /* The ping-pong demo's computation, in C with ACSL contracts. Frama-C
- * parses and proves this file, so it stays free of Microkit (pingpong.c).
+ * parses and proves this file.
  * ROUNDS is the .fis constant, from the generated header.
  */
 #include <stdint.h>

@@ -22,9 +22,9 @@ use crate::base::{IdVec, ModuleId, PdId};
 /// every compiler that reads foreign declarations makes (rustc's `CStore`
 /// beside `ast::Crate`, Swift's `ASTContext` loaded modules beside the
 /// `SourceFile`s, GHC's `HscEnv`). Built by the driver after all programs
-/// are parsed, each file numbered by its `ModuleId`; `rast` resolves an
-/// import to that id, and the backends read the files and each program's
-/// links here.
+/// are parsed, each file numbered by its `ModuleId`; `rast` resolves a
+/// call through an import's alias to a function of that file, and the
+/// backends read the files and each program's links here.
 ///
 /// A file's identity is its **normalised** project-relative path — canonicalised
 /// (so `c/util.h`, `./c/util.h`, `c/../c/util.h` and, on a
@@ -195,7 +195,7 @@ impl ForeignKind {
 
 /// One imported file and the functions it exports. Shared by every program
 /// that imports the same file: it is read and parsed once, into
-/// [`ForeignModules`], then held by `rast`.
+/// [`ForeignModules`], which keeps it.
 #[derive(Debug, Clone, Serialize)]
 pub struct ForeignModule {
     /// The file's identity: its normalised project-relative path (see

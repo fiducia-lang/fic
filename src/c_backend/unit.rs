@@ -34,14 +34,14 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 
 use crate::ast::PrimitiveType;
-use crate::base::{BodyVarKind, EventId};
+use crate::base::{BodyVarKind, DbgArg, EventId};
 use crate::ccfg::graph::Edge;
 use crate::ccfg::system::{Orchestration, System};
 use crate::foreign::c::header::{c_decl, c_ty};
 use crate::foreign::calls::call_sites;
 use crate::foreign::{ForeignKind, ForeignLang, ForeignModules};
 use crate::microkit::{dbg, Print};
-use crate::tast::{DbgArg, ProgramView, Stmt, Tast, Ty};
+use crate::tast::{ProgramView, Stmt, Tast, Ty};
 
 use super::machine::{
     binders, c_call, c_expr, c_string, graphs, indent, init_entry, member, notified_entry, run_fn,
@@ -367,7 +367,7 @@ fn evt_fn(names: CView<'_>, id: EventId) -> String {
                     .iter()
                     .map(|arg| match arg {
                         DbgArg::Text(t) => Print::Text(c_string(t)),
-                        DbgArg::Int(e) => {
+                        DbgArg::Expr(e) => {
                             let c = c_expr(names, &evt.body_vars, e);
                             if e.ty == Ty::Prim(PrimitiveType::UInt8) {
                                 Print::Byte(c)

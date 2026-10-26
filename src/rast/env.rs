@@ -167,8 +167,8 @@ pub type LocalVars = IdVec<LocalVarId, LocalVar>;
 /// Returns the declarations, the bodies, and the warnings (a body variable
 /// shadowing a local, a mapping or a const).
 ///
-/// A project with no program at all is the `.fis` alone: what the data
-/// layer is typed from (`foreign::export`), before any import is read.
+/// A project with no program at all is the `.fis` alone, as
+/// [`build_data_layer`] builds it for the data layer.
 ///
 /// # Errors
 ///
@@ -187,6 +187,31 @@ pub type LocalVars = IdVec<LocalVarId, LocalVar>;
 pub fn build<'s>(
     fiducia: &'s Fiducia,
     foreign: &mut ForeignModules,
+) -> Result<(Rast, Diagnostics), Diagnostics> {
+    resolve(fiducia, foreign, true)
+}
+
+/// Build the resolved AST of the `.fis` alone, for the data layer
+/// (`foreign::export`): its programs set aside, and only the rules the
+/// data layer needs checked. The system rules wait for [`build`], which
+/// checks them with the programs' mappings.
+///
+/// # Errors
+///
+/// As [`build`], less the system rules.
+pub fn build_data_layer(fiducia: &Fiducia) -> Result<(Rast, Diagnostics), Diagnostics> {
+    let system = Fiducia {
+        system: fiducia.system.clone(),
+        programs: Vec::new(),
+    };
+    resolve(&system, &mut ForeignModules::new(), false)
+}
+
+/// [`build`], the system rules checked when `system_rules`.
+fn resolve(
+    fiducia: &Fiducia,
+    foreign: &mut ForeignModules,
+    system_rules: bool,
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     // A store already resolved against keeps its files and links, never
@@ -222,7 +247,10 @@ pub fn build<'s>(
         bodies.push(body);
     }
     vaddr::allocate(&mut env, &mut errors);
-    check::check(fiducia, &names, &env, &mut errors);
+    check::data_layer(fiducia, &names, &mut errors);
+    if system_rules {
+        check::system(fiducia, &names, &env, &mut errors);
+    }
     let warnings = Diagnostics::warnings(&mut errors);
     Diagnostics::finish(errors, (Rast { env, bodies }, warnings))
 }

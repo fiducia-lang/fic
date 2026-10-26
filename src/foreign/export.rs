@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{bail, Context, Result};
 
-use super::{c, pnk, ForeignModules};
+use super::{c, pnk};
 use crate::ast::Fiducia;
 use crate::error::Diagnostics;
 use crate::rast;
@@ -81,11 +81,7 @@ pub fn export(project: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
 /// programs set aside (the written programs import the headers this
 /// writes, so they cannot be built yet).
 fn data_layer(fiducia: &Fiducia) -> Result<TyEnv, Diagnostics> {
-    let system = Fiducia {
-        system: fiducia.system.clone(),
-        programs: Vec::new(),
-    };
-    let (rast, _) = rast::build(&system, &mut ForeignModules::new())?;
+    let (rast, _) = rast::build_data_layer(fiducia)?;
     let (tast, _) = tast::build(rast)?;
     Ok(tast.tenv)
 }

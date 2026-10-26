@@ -85,10 +85,10 @@ fn test_pingpongpan_contracts() {
     let front = front_end(&fiducia, &mut foreign).expect("front end");
     let contracts = extract(&front, &foreign).expect("contracts build");
 
-    // Both PDs import `pingpong.pnk`: one file, four called functions,
-    // four contracts.
+    // Ping imports `pingpong.pnk`: one file, two called functions, two
+    // contracts.
     assert_eq!(foreign.len(), 1);
-    assert_eq!(contracts.function_count(), 4, "four called functions");
+    assert_eq!(contracts.function_count(), 2, "two called functions");
     let named = |name| named(&front.tenv, name);
 
     // `ensures retval == r + 1`, over the function's own parameter `r` — the
@@ -120,15 +120,6 @@ fn test_pingpongpan_contracts() {
             els: Box::new(Term::Int(0)),
         }
     );
-
-    // FFI calls carry no `retval` contract: nothing to extract as a value,
-    // and they are impure.
-    let say_ping = contracts
-        .contract(named("say_ping"))
-        .expect("say_ping is contracted");
-    assert!(say_ping.retval.is_none());
-    assert!(say_ping.impurity.is_some());
-    assert!(contracts.contract(named("say_pong")).is_some());
 }
 
 /// `pingpong.pnk`'s function `name`.
@@ -155,7 +146,7 @@ fn test_pingpongpan_xta_reads_contracts() {
         .expect("run fic");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "fic --emit=xta failed: {stderr}");
-    assert!(stderr.contains("Read 4 Pancake contract(s)"), "{stderr}");
+    assert!(stderr.contains("Read 2 Pancake contract(s)"), "{stderr}");
     assert!(out.is_file(), "expected {}", out.display());
     let _ = fs::remove_file(&out);
 }

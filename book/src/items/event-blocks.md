@@ -36,7 +36,8 @@ event reference and a sub-process reference (which uses `UpperCamelCase`).
 ### Body
 
 After the `:`, the body is either one [statement](variable-declarations.md)
-(a local variable declaration, an assignment or an external function call),
+(a local variable declaration, an assignment, an external function call or
+[debug output](#debug-output)),
 ending at its `;`, or any number of statements in braces. Either way the
 body ends where it says, so what follows it is never read as part of it: a
 global declared below an event stays a global.
@@ -52,6 +53,36 @@ evt handle_packet.|size: int|: {
     counter = counter + 1;
 }
 ```
+
+### Debug output
+
+```text
+Dbg    ::= 'dbg' '(' (DbgArg (',' DbgArg)*)? ')' ';'
+DbgArg ::= text_literal | Expr
+```
+
+`dbg` prints its arguments in order, then a newline. A text literal is
+printable ASCII between double quotes, with the escapes `\\`, `\"`, `\n`
+and `\t`. Any other argument is an expression of an integer type; `bool`
+is rejected.
+
+```text
+evt tally: {
+    dbg("round ", rounds);
+    rounds = io.tally(rounds);
+}
+```
+
+`dbg` is for debugging only. The model leaves it out, so no argument may
+call a function: removing the `dbg` must not change what the event does.
+Put a `dbg` in an event that does other work, as above. An event that only
+prints does nothing in the model.
+
+The platform does the printing. Microkit prints only unsigned 8- and 32-bit
+decimals, so on Microkit a `uint8` (or `byte`) prints as it is and every
+other integer is converted to `uint32`, without an `as`. A negative value,
+or one that does not fit in 32 bits, prints as its low 32 bits read as
+unsigned: `-1` prints `4294967295`.
 
 ### Carriers
 

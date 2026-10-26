@@ -58,6 +58,7 @@
 //! through named, declared `Mapping`s.
 
 use serde::{Deserialize, Serialize, Serializer};
+use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 // ============================================================================
@@ -258,7 +259,7 @@ impl Permission {
     ///
     /// Characters are sorted before matching, so `"wr"` is equivalent to `"rw"`.
     /// Write-only (`"w"`) is rejected — a read or execute permission is required.
-    pub fn from_str(s: &str) -> Result<Self, String> {
+    pub fn from_str(s: &str) -> Result<Self, InvalidPermission> {
         let mut chars: Vec<char> = s.to_lowercase().chars().collect();
         chars.sort_unstable();
         let sorted: String = chars.into_iter().collect();
@@ -269,9 +270,7 @@ impl Permission {
             "rwx" => Ok(Permission::RWX),
             "x" => Ok(Permission::X),
             "wx" => Ok(Permission::WX),
-            _ => Err(format!(
-                "Invalid permission '{s}'. Must be a combination of r, w, x (not write-only)"
-            )),
+            _ => Err(InvalidPermission(s.to_string())),
         }
     }
 
@@ -299,6 +298,22 @@ impl Permission {
         }
     }
 }
+
+/// The string is not a [`Permission`].
+#[derive(Debug, PartialEq)]
+pub struct InvalidPermission(pub String);
+
+impl Display for InvalidPermission {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "invalid permission '{}': a combination of r, w and x, not write-only",
+            self.0
+        )
+    }
+}
+
+impl Error for InvalidPermission {}
 
 impl Display for Permission {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {

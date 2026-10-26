@@ -387,8 +387,8 @@ cargo test test_memory_region_basic
 cargo test -- --nocapture
 
 # fire's tests — NOT run by plain `cargo test`, which at the workspace root
-# selects the `fic` package only. Includes `fire build` on datadiode, foobar
-# and pingpong (needs `cargo build` first, for the `fic` binary)
+# selects the `fic` package only. Includes `fire build` on datadiode,
+# pingpong and pingpongpan (needs `cargo build` first, for the `fic` binary)
 cargo test -p fire
 ```
 

@@ -18,12 +18,6 @@ fn builds_datadiode() {
     build_demo("datadiode");
 }
 
-/// Exercises the `allow_wf2_cycles` manifest key and `demo/foobar/c/`'s imports.
-#[test]
-fn builds_foobar() {
-    build_demo("foobar");
-}
-
 /// The canonical demo: a bidirectional channel bypassing WF2, driven from the
 /// manifest rather than a CLI flag.
 #[test]

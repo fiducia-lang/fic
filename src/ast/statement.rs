@@ -19,6 +19,35 @@ pub enum Statement {
     Assign(Assign),
     /// Function call as a statement. Parser TBD.
     Call(CExpr),
+    /// Debug output: `dbg(arg, ...);`.
+    Dbg(Dbg),
+}
+
+/// Debug output, a line of its arguments.
+///
+/// ## Syntax
+///
+/// ```text
+/// dbg("round ", r);
+/// ```
+///
+/// Erased wherever output has no meaning (the model), so an argument
+/// never calls a function.
+#[derive(Debug, Clone, Serialize)]
+pub struct Dbg {
+    /// The arguments, printed in order.
+    pub args: Vec<DbgArg>,
+    /// Byte span of the whole statement, `dbg(..);`.
+    pub span: Range<usize>,
+}
+
+/// A [`Dbg`] argument.
+#[derive(Debug, Clone, Serialize)]
+pub enum DbgArg {
+    /// A text literal, its escapes resolved.
+    Text(String),
+    /// An integer expression.
+    Expr(Expr),
 }
 
 /// A variable declaration.

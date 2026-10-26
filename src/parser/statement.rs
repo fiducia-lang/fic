@@ -3,11 +3,12 @@
 //! Currently supports variable declarations (`ident: Type ;`). Assignment
 //! and call statements are scaffolded but not yet implemented.
 
-use winnow::combinator::{alt, delimited, seq, terminated};
+use winnow::combinator::{alt, cut_err, delimited, preceded, separated, seq, terminated};
+use winnow::error::{StrContext, StrContextValue};
 use winnow::Parser;
 
-use crate::ast::{Assign, CExpr, Statement, VarDecl};
-use crate::parser::lexer::{binder, identifier, ws, Input};
+use crate::ast::{Assign, CExpr, Dbg, DbgArg, Statement, VarDecl};
+use crate::parser::lexer::{binder, identifier, keyword, reserved, text, ws, Input};
 use crate::parser::{parse_expr, PResult};
 
 use super::expr::call_expr;
@@ -21,6 +22,7 @@ pub fn parse(input: &mut Input<'_>) -> PResult<Statement> {
             var_decl.map(Statement::Decl),
             assign.map(Statement::Assign),
             call.map(Statement::Call),
+            dbg.map(Statement::Dbg),
         )),
         ws,
     )
@@ -63,10 +65,31 @@ fn call(input: &mut Input<'_>) -> PResult<CExpr> {
     Ok(cexpr)
 }
 
+/// Parse a debug statement: `dbg '(' (text | expr),* ')' ';'`, committed
+/// after `dbg`.
+fn dbg(input: &mut Input<'_>) -> PResult<Dbg> {
+    let arg = alt((text.map(DbgArg::Text), parse_expr.map(DbgArg::Expr)));
+    let (args, span) = preceded(
+        reserved(keyword::DBG),
+        cut_err(delimited(
+            (ws, '(', ws),
+            separated(0.., arg, (ws, ',', ws)),
+            (ws, ')', ws, ';'),
+        ))
+        .context(StrContext::Expected(StrContextValue::Description(
+            "dbg(arg, ...); with text or integer arguments",
+        ))),
+    )
+    .with_span()
+    .parse_next(input)?;
+    Ok(Dbg { args, span })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::{ExprKind, PrimitiveType, Type};
+    use crate::ast::{Expr, ExprKind, PrimitiveType, Type};
+    use winnow::error::ErrMode;
     use winnow::stream::LocatingSlice;
 
     #[test]
@@ -135,6 +158,32 @@ mod tests {
         let input = "x = eth.go()";
         let mut remaining = LocatingSlice::new(input);
         assert!(assign(&mut remaining).is_err());
+    }
+
+    #[test]
+    fn dbg_takes_text_and_expressions() {
+        let input = r#"dbg("round ", r + 1, "\n");"#;
+        let mut remaining = LocatingSlice::new(input);
+        let Statement::Dbg(d) = parse(&mut remaining).unwrap() else {
+            panic!("expected Statement::Dbg");
+        };
+        assert_eq!(d.span, 0..input.len());
+        assert!(matches!(&d.args[..], [
+            DbgArg::Text(a),
+            DbgArg::Expr(Expr { kind: ExprKind::Binary { .. }, .. }),
+            DbgArg::Text(b),
+        ] if a == "round " && b == "\n"));
+    }
+
+    #[test]
+    fn dbg_is_committed() {
+        for input in ["dbg(1)", "dbg 1;", r#"dbg("a\q");"#] {
+            let mut remaining = LocatingSlice::new(input);
+            assert!(
+                matches!(parse(&mut remaining), Err(ErrMode::Cut(_))),
+                "{input}"
+            );
+        }
     }
 
     #[test]

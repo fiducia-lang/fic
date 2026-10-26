@@ -37,6 +37,23 @@ use crate::tast::{self, BodyVar, Comm, Event, Ty};
 use super::names::CView;
 use crate::foreign::c::header::c_ty;
 
+/// `text` as a C string literal.
+pub(super) fn c_string(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 /// An expression in a body whose variables are `body_vars`, as C. Every binary
 /// node is parenthesised, so C precedence cannot disagree with the parse; a
 /// call is the bare function name.

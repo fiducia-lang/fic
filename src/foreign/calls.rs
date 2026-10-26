@@ -35,7 +35,7 @@ pub fn call_sites(body: &Body) -> Vec<Site> {
             match stmt {
                 Stmt::Call(call) => sites_in_call(call, Usage::Statement, &mut out),
                 Stmt::Assign { rhs, .. } => sites_in_expr(rhs, Usage::Value, &mut out),
-                Stmt::Decl(_) => {}
+                Stmt::Decl(_) | Stmt::Dbg { .. } => {}
             }
         }
     }

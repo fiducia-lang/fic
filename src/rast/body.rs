@@ -193,6 +193,22 @@ pub enum Stmt {
     },
     /// `alias.f(args);`, an [`ExprKind::Call`](super::ExprKind::Call).
     Call(Expr),
+    /// `dbg(args);`: no argument calls a function.
+    Dbg {
+        /// The arguments, in order.
+        args: Vec<DbgArg>,
+        /// Byte span of the statement.
+        span: Range<usize>,
+    },
+}
+
+/// A [`Stmt::Dbg`] argument.
+#[derive(Debug, Clone, Serialize)]
+pub enum DbgArg {
+    /// A text literal.
+    Text(String),
+    /// An expression.
+    Expr(Expr),
 }
 
 /// Lower `ast`'s body, its parameters its first body vars.
@@ -525,7 +541,42 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                 }
             }
             Statement::Call(c) => Stmt::Call(call(c, &self.scope, self.errors)?),
+            Statement::Dbg(d) => {
+                let mut args = Vec::with_capacity(d.args.len());
+                for arg in &d.args {
+                    args.push(match arg {
+                        ast::DbgArg::Text(t) => Some(DbgArg::Text(t.clone())),
+                        ast::DbgArg::Expr(e) => match first_call(e) {
+                            Some(c) => {
+                                let message = format!(
+                                    "dbg arguments must be free of side effects: \
+                                     '{}.{}' is a call",
+                                    c.alias, c.fn_name
+                                );
+                                self.error(&message, &c.span);
+                                None
+                            }
+                            None => self.expr(e).map(DbgArg::Expr),
+                        },
+                    });
+                }
+                Stmt::Dbg {
+                    args: args.into_iter().collect::<Option<_>>()?,
+                    span: d.span.clone(),
+                }
+            }
         })
+    }
+}
+
+/// The first call in `e`, if any.
+fn first_call(e: &ast::Expr) -> Option<&ast::CExpr> {
+    match &e.kind {
+        ast::ExprKind::Call(c) => Some(c),
+        ast::ExprKind::Lit(_) | ast::ExprKind::Var(_) | ast::ExprKind::Sizeof(_) => None,
+        ast::ExprKind::Unary { operand, .. } => first_call(operand),
+        ast::ExprKind::Binary { lhs, rhs, .. } => first_call(lhs).or_else(|| first_call(rhs)),
+        ast::ExprKind::Field { expr, .. } | ast::ExprKind::Cast { expr, .. } => first_call(expr),
     }
 }
 

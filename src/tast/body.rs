@@ -7,7 +7,9 @@ use std::ops::Range;
 use serde::Serialize;
 
 use crate::ast::{ChannelKind, IrqKind};
-use crate::base::{BodyVarId, BodyVarKind, ChanId, Endpoint, EventId, PdId, ProcId, VarRef};
+use crate::base::{
+    BodyVarId, BodyVarKind, ChanId, DbgArg, Endpoint, EventId, PdId, ProcId, VarRef,
+};
 use crate::error::Diagnostic;
 use crate::rast;
 
@@ -128,22 +130,13 @@ pub enum Stmt {
     },
     /// `alias.f(args);`, its value unused.
     Call(Call),
-    /// `dbg(args);`, each expression an integer.
+    /// `dbg(args);`, each expression an integer, of any integer type.
     Dbg {
         /// The arguments, in order.
-        args: Vec<DbgArg>,
+        args: Vec<DbgArg<Expr>>,
         /// Byte span of the statement.
         span: Range<usize>,
     },
-}
-
-/// A [`Stmt::Dbg`] argument.
-#[derive(Debug, Clone, Serialize)]
-pub enum DbgArg {
-    /// A text literal.
-    Text(String),
-    /// An integer, of any integer type.
-    Int(Expr),
 }
 
 /// Type an event's statements: an assignment's value takes the variable's
@@ -186,15 +179,15 @@ pub(super) fn statements(
                 let mut typed = Vec::with_capacity(args.len());
                 for arg in args {
                     match arg {
-                        rast::DbgArg::Text(t) => typed.push(DbgArg::Text(t.clone())),
-                        rast::DbgArg::Expr(e) => match expr(e, None, &at, errors) {
+                        DbgArg::Text(t) => typed.push(DbgArg::Text(t.clone())),
+                        DbgArg::Expr(e) => match expr(e, None, &at, errors) {
                             Some(e) if e.ty.integer().is_none() => {
                                 let message =
                                     format!("expected an integer, found '{}'", at.show(&e.ty));
                                 at.fail(errors, &message, &e.span);
                                 ok = false;
                             }
-                            Some(e) if constants(&e, &at, errors) => typed.push(DbgArg::Int(e)),
+                            Some(e) if constants(&e, &at, errors) => typed.push(DbgArg::Expr(e)),
                             _ => ok = false,
                         },
                     }

@@ -35,8 +35,8 @@ use serde::Serialize;
 
 use crate::ast::{self, CommKind, IrqKind, Statement, Type};
 use crate::base::{
-    BodyVarId, BodyVarKind, ChanId, Entry, EventDecl, EventId, IdVec, PdId, ProcId, ProcessDecl,
-    TypeRef, VarRef,
+    BodyVarId, BodyVarKind, ChanId, DbgArg, Entry, EventDecl, EventId, IdVec, PdId, ProcId,
+    ProcessDecl, TypeRef, VarRef,
 };
 use crate::error::Diagnostic;
 
@@ -196,19 +196,10 @@ pub enum Stmt {
     /// `dbg(args);`: no argument calls a function.
     Dbg {
         /// The arguments, in order.
-        args: Vec<DbgArg>,
+        args: Vec<DbgArg<Expr>>,
         /// Byte span of the statement.
         span: Range<usize>,
     },
-}
-
-/// A [`Stmt::Dbg`] argument.
-#[derive(Debug, Clone, Serialize)]
-pub enum DbgArg {
-    /// A text literal.
-    Text(String),
-    /// An expression.
-    Expr(Expr),
 }
 
 /// Lower `ast`'s body, its parameters its first body vars.

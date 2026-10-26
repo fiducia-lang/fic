@@ -23,9 +23,9 @@ nic: int;
 
 evt setup: nic = eth.eth_setup(1);
 
-evt nic_up: dbg("eth_outer: virtio-net up on slot ", nic);
+evt nic_up: dbg("virtio-net up on slot ", nic);
 
-evt nic_failed: dbg("eth_outer: FAIL virtio-net init");
+evt nic_failed: dbg("FAIL virtio-net init");
 
 evt handle_irq: eth.eth_clear_irq();
 
@@ -36,7 +36,7 @@ evt poll: {
 
 evt stage_forward: {
     eth.eth_stage_forward();
-    dbg("eth_outer: forward -> o2d");
+    dbg("forward -> o2d");
 }
 
 evt handle_ping:
@@ -44,7 +44,7 @@ evt handle_ping:
 
 evt send_frame.|len: uint16|: {
     eth.eth_send_frame(len);
-    dbg("eth_outer: Packet sent to network len=", len);
+    dbg("Packet sent to network len=", len);
 }
 
 @bind(microkit.init)

@@ -17,15 +17,15 @@ Low Mapping q_eth_tx_f(queue_txvirt_eth_active, 0x2_900_000, "rw", false);
 
 evt setup: {
     impl.init_driver();
-    dbg("driver: signal_request tx_a, rx_f");
+    dbg("signal_request tx_a, rx_f");
 }
 evt drv_tx_provide: notify_vtx = impl.eth_tx_provide();
 evt drv_tx_woken: {
-    dbg("driver woken up by tx_virt");
+    dbg("woken up by tx_virt");
     notify_vtx = impl.eth_tx_provide();
 }
 evt drv_rx_provide: {
-    dbg("driver woken up by rx_virt");
+    dbg("woken up by rx_virt");
     notify_vrx = impl.eth_rx_provide();
 }
 evt drv_tx_return: notify_tx = impl.eth_tx_return();

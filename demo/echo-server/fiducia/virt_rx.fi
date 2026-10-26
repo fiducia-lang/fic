@@ -11,14 +11,14 @@ Low Mapping q_rx_eth_f(queue_rxvirt_eth_free, 0x2_700_000, "rw", false);
 
 evt setup: {
     impl.init_rxvirt();
-    dbg("rxvirt: signal_request eth_f, copy_f");
+    dbg("signal_request eth_f, copy_f");
 }
 evt rxv_return_eth: {
-    dbg("rx_virt woken up by driver");
+    dbg("woken up by driver");
     notify_cpy = impl.rxvirt_return();
 }
 evt rxv_return_copy: {
-    dbg("rx_virt woken up by copy");
+    dbg("woken up by copy");
     notify_cpy = impl.rxvirt_return();
 }
 evt rxv_provide:

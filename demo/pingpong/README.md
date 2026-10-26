@@ -37,8 +37,8 @@ evt tally: {
 }
 ```
 
-`fic` lowers `dbg` to Microkit's debug calls, and the model leaves it out.
-So no C file talks to Microkit: `pingpong.c` includes only `<stdint.h>` and
+`fic` lowers `dbg` to calls into its runtime, `filib`, and the model leaves
+it out. So no C file talks to Microkit: `pingpong.c` includes only `<stdint.h>` and
 the generated data-layer header, and Frama-C, which cannot preprocess
 Microkit's headers, parses it and proves it.
 
@@ -111,7 +111,8 @@ Q5 fails, as in the Pancake twin: the UPPAAL channel translation does not
 force a pending message to be delivered, so `verifyta` finds a path with the
 ball in flight.
 
-and `fire run` prints `ping 0` to `ping 4` before both handlers park.
+and `fire run` prints `ping: ping 0` to `ping: ping 4` (each line after the PD
+that printed it) before both handlers park.
 
 ### Requirements
 

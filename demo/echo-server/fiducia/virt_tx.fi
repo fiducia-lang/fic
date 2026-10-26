@@ -11,14 +11,14 @@ Low Mapping q_eth_tx_f(queue_eth_txvirt_free, 0x2_900_000, "rw", false);
 
 evt setup: {
     impl.init_txvirt();
-    dbg("txvirt: signal_request eth_f, cli_a");
+    dbg("signal_request eth_f, cli_a");
 }
 evt txv_return_client: {
-    dbg("tx_virt woken up by client");
+    dbg("woken up by client");
     notify_cli = impl.txvirt_return();
 }
 evt txv_return_eth: {
-    dbg("tx_virt woken up by driver");
+    dbg("woken up by driver");
     notify_cli = impl.txvirt_return();
 }
 evt txv_provide:

@@ -21,13 +21,13 @@ proc Drain(pkt: Slot) {
      default Skip;
 }
 
-evt ready: dbg("dd: diode transport ready");
+evt ready: dbg("diode transport ready");
 
 evt forward.|pkt: Slot|: {
     chan.dd_forward(pkt);
-    dbg("dd: pass o2d -> d2i");
+    dbg("pass o2d -> d2i");
 }
 
 evt next_msg: chan.o2d_read_next();
 
-evt drop_full: dbg("dd: can't pass buffer (no space for inner)");
+evt drop_full: dbg("can't pass buffer (no space for inner)");

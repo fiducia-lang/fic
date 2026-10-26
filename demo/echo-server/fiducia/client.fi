@@ -11,19 +11,19 @@ Low Mapping q_tx_cli0_f(queue_txvirt_client0_free, 0x2_300_000, "rw", false);
 
 evt setup: {
     impl.init_client();
-    dbg("cli: signal_request txvirt free and copy active queues");
+    dbg("signal_request txvirt free and copy active queues");
 }
 evt cli_process_tx: {
-    dbg("client woken up by tx_virt");
-    dbg("client: client_receive");
+    dbg("woken up by tx_virt");
+    dbg("client_receive");
     notify_tx = impl.client_receive();
-    dbg("client: tx_notified ", notify_tx);
+    dbg("tx_notified ", notify_tx);
 }
 evt cli_process_copy: {
-    dbg("client woken up by copy");
-    dbg("client: client_receive");
+    dbg("woken up by copy");
+    dbg("client_receive");
     notify_tx = impl.client_receive();
-    dbg("client: tx_notified ", notify_tx);
+    dbg("tx_notified ", notify_tx);
 }
 
 @bind(microkit.init)

@@ -80,9 +80,8 @@ pub struct EntryBinding {
 /// import "uart.pnk"  as uart;  // Pancake translation unit
 /// ```
 ///
-/// The alias is the name a program uses at call sites (`eth.send(..)`),
-/// so an import is a declaration like any other: it has a name (the
-/// alias), a span, and an arena of its own in `rast`.
+/// The alias is the name a program uses at call sites (`eth.send(..)`):
+/// it names the file only while the program's calls are resolved.
 ///
 /// The parser records the path as written and decides nothing about the
 /// file: what it is follows from its extension

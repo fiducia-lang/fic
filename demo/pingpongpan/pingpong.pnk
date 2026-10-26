@@ -6,26 +6,6 @@
  */
 #include "gen/types.pnk"
 
-/* Pancake has no string literals: a line is its characters packed into one
- * word, low byte first, for one `microkit_dbg_puts` call. */
-#define CH_p 112
-#define CH_i 105
-#define CH_o 111
-#define CH_n 110
-#define CH_g 103
-#define CH_NL 10
-#define LINE5(a, b, c, d, e) ((a) | ((b) << 8) | ((c) << 16) | ((d) << 24) | ((e) << 32))
-
-export fun 1 say_ping() {
-    @microkit_dbg_puts(0, 0, 0, LINE5(CH_p, CH_i, CH_n, CH_g, CH_NL));
-    return 0;
-}
-
-export fun 1 say_pong() {
-    @microkit_dbg_puts(0, 0, 0, LINE5(CH_p, CH_o, CH_n, CH_g, CH_NL));
-    return 0;
-}
-
 /* Count one bounce. The model asserts the `requires` at every call. */
 export fun 1 tally(1 r) {
     /@ requires 0 <= r && r < ROUNDS @/

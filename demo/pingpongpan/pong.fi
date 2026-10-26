@@ -1,7 +1,3 @@
-import "pingpong.pnk" as io;
-
-evt say_pong: io.say_pong();
-
 // Microkit requires an init entry point; pong has nothing to do at boot.
 @bind(microkit.init)
 proc Init() {
@@ -11,5 +7,5 @@ proc Init() {
 // Return every ball.
 @bind(microkit.notified)
 proc Notified() {
-    ball?x -> say_pong -> ball!0 -> Notified();
+    ball?x -> ball!0 -> Notified();
 }

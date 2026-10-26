@@ -24,13 +24,15 @@ the exports directly.
 | File | Role |
 |---|---|
 | `pingpongpan.fis` | System: the two PDs, the channel, and `const ROUNDS` |
-| `ping.fi` | The serving side: counts with `io.tally`, serves while `io.keep_playing` |
-| `pong.fi` | The returning side: logs and returns every ball |
-| `pingpong.pnk` | Pancake device code — four `export fun`s, two with contracts |
+| `ping.fi` | The serving side: prints and counts each round with `io.tally`, serves while `io.keep_playing` |
+| `pong.fi` | The returning side: returns every ball |
+| `pingpong.pnk` | Pancake device code — two `export fun`s, both with contracts |
 | `pingpongpan.q` | The four `demo/pingpong` properties, now resting on the contracts |
 | `fire.toml` | `fire verify`'s config — `[[verify.code_verifier]]` (`language = "pnk"`) is where `pancake2viper` is configured |
 
-There is no C. `say_ping` and `say_pong` print through `@microkit_dbg_puts`, one of the Microkit debug calls fic's runtime library `filib` provides to every PD that imports Pancake, in one call per line: Pancake has no string literals, so `"ping\n"` is its five characters packed into one word. The image build compiles `filib` and links it in, and its declaration to the verifier is generated.
+There is no C. `ping` prints each round with `dbg`, which `fic` lowers to
+Microkit's debug calls and the model leaves out, so the Pancake only
+computes.
 
 ## How a contract is read
 
@@ -44,9 +46,8 @@ function: every `requires` clause an `assert`, and the `E` of its unique
 
 | Pancake contract | Declared function | Fiducia use site | Call becomes |
 |---|---|---|---|
-| `requires 0 <= r && r < ROUNDS`<br>`ensures retval == r + 1` | `int io_tally(int r) { assert(...); return (r) + (1); }` | `evt tally: rounds = io.tally(rounds);` | `rounds = io_tally(rounds);` |
+| `requires 0 <= r && r < ROUNDS`<br>`ensures retval == r + 1` | `int io_tally(int r) { assert(...); return (r) + (1); }` | `rounds = io.tally(rounds);` in `evt tally` | `rounds = io_tally(rounds);` |
 | `requires 0 <= r`<br>`ensures retval == (r < ROUNDS ? 1 : 0)` | `int io_keep_playing(int r) { ... }` | `[io.keep_playing(rounds)]` | `(io_keep_playing(rounds)) != (0)` |
-| *(none — an FFI call)* | `void io_say_ping() {}` | `evt say_ping: io.say_ping();` | `io_say_ping();` |
 
 `ROUNDS` stays symbolic: a contract may name a `.fis` constant besides the
 function's parameters, and the model declares the constant under the same
@@ -86,15 +87,15 @@ fire build demo/pingpongpan/
 fire run demo/pingpongpan/
 ```
 
-Booted, both PDs initialise and the Pancake code prints the rally through
-`@dbg`, five rounds of it (`ROUNDS`), then goes quiet:
+Booted, both PDs initialise and ping prints the rally with `dbg`, five
+rounds of it (`ROUNDS`), then goes quiet:
 
 ```
 pong: init
 ping: init
-pong
-ping
+ping 0
 …
+ping 4
 ```
 
 The front end reports the table before the model is written, one line per
@@ -102,12 +103,12 @@ language it read contracts from (a project with annotated C gets a `C
 contract(s)` line beside this one):
 
 ```
-  ✓ Read 8 Pancake contract(s)
+  ✓ Read 2 Pancake contract(s)
 ```
 
-and the model declares `io_tally`/`io_keep_playing`/`io_say_ping`/`io_say_pong`
-in each template, calling them from `evt tally`, the serve guard, and the
-console events respectively (`tests/uppaal/pingpongpan/expected.xta`), and
+and the model declares `io_tally`/`io_keep_playing` in ping's template,
+calling them from `evt tally` and the serve guard
+(`tests/uppaal/pingpongpan/expected.xta`), and
 its four queries hold under `verifyta` — which also means none of them ever
 call `tally`/`keep_playing` outside the precondition its `assert` checks.
 

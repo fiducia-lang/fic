@@ -175,7 +175,7 @@ these environment variables (`nix develop` sets all of them but `FIRE_FIC`,
 | `VERIFYTA`      | `verify`                | Fallback when `[verify.model_checker] path` is not set |
 | `PANCAKE2VIPER` | `verify`                | Fallback when the `language = "pnk"` `[[verify.code_verifier]]` entry's `path` is not set — needed only by projects that `import "*.pnk"` |
 | `CAKE_ML`       | `build`, `run`, `verify` | The CakeML compiler (rev 3440 or later) — needed only by projects that `import "*.pnk"`: `build` compiles each PD's Pancake into its image |
-| `RUSTC`         | `build`, `run`          | The Rust compiler that builds `filib` for an image with Pancake imports (default: `rustc` on `PATH`); needs the `aarch64-unknown-none` target |
+| `RUSTC`         | `build`, `run`          | The Rust compiler that builds `filib`, which every image links (default: `rustc` on `PATH`); needs the `aarch64-unknown-none` target |
 | `PANCAKE2VIPER_CAKE` | `verify` | The CakeML compiler `pancake2viper` parses with — rev 2960, the transpiler's own pin. It cannot read 3440's output, and `verify` fails, naming the functions it never saw, if given one it cannot read |
 | `FRAMAC`        | `build` / `run` / `verify` | The `frama-c` binary, for reading and proving ACSL. Fallback when the `language = "c"` `[[verify.code_verifier]]` entry's `path` is not set — needed only by projects whose imported C carries ACSL |
 | `FIC_ACSL_PLUGIN` | `build` / `run` / `verify` | A built but uninstalled `fic_acsl.cmxs` (see [`fic-acsl/`](fic-acsl/)); `fic` passes it to Frama-C with `-load-module`. Unset once the plugin is installed into Frama-C's plugins site |

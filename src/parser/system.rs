@@ -210,13 +210,12 @@ fn sync_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
 /// ```text
 /// [Async] Chan name = pdA <-> pdB;                    // bidirectional, signal only
 /// [Async] Chan name = pdA --> pdB;                    // unidirectional, signal only
-/// [Async] Chan name = pdA --> pdB via buf;            // with raw buffer
-/// [Async] Chan name = pdA --> pdB via buf<Type>;      // with typed buffer
+/// [Async] Chan name = pdA --> pdB via buf<Type>;      // with a buffer
 /// ```
 ///
 /// The `Async` keyword is optional — `Chan` without `Sync` is always async.
 /// The `via` clause is optional; when present it names the backing [`MemoryRegion`]
-/// and optionally a slot type that partitions the region into typed slots.
+/// and the slot type, which every buffer names.
 /// The trailing `;` is optional.
 fn async_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
     let (mut decl, span) = seq! {
@@ -245,12 +244,15 @@ fn async_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
             _: ws,
             buffer: opt(preceded(
                 (reserved(keyword::VIA), ws),
-                seq!(ChannelBuffer {
+                cut_err(seq!(ChannelBuffer {
                     region: identifier.map(str::to_string),
-                    payload: opt(delimited(('<', ws), parse_type, (ws, '>'))),
-                }),
+                    payload: delimited(('<', ws), parse_type, (ws, '>')),
+                }))
+                .context(StrContext::Expected(StrContextValue::Description(
+                    "a buffer and its payload type: `via region<T>`",
+                ))),
             ))
-                .context(StrContext::Label("channel buffer with optional payload type")),
+                .context(StrContext::Label("channel buffer")),
             _: opt((";", ws)),
             span: "".value(0..0usize),
         }
@@ -552,17 +554,10 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_async_channel_raw_buffer() {
+    fn a_buffer_without_a_type_is_rejected() {
         let input = "Chan c = pd1 --> pd2 via buf;";
         let mut remaining = LocatingSlice::new(input);
-        let r = async_channel_decl(&mut remaining).unwrap();
-        assert_eq!(
-            r.buffer,
-            Some(ChannelBuffer {
-                region: "buf".to_string(),
-                payload: None
-            })
-        );
+        assert!(async_channel_decl(&mut remaining).is_err());
     }
 
     #[test]
@@ -574,7 +569,7 @@ mod tests {
             r.buffer,
             Some(ChannelBuffer {
                 region: "buf".to_string(),
-                payload: Some(Type::Primitive(PrimitiveType::UInt32)),
+                payload: Type::Primitive(PrimitiveType::UInt32),
             })
         );
     }
@@ -588,7 +583,7 @@ mod tests {
             r.buffer,
             Some(ChannelBuffer {
                 region: "ring_buf".to_string(),
-                payload: Some(Type::Struct("Packet".to_string())),
+                payload: Type::Struct("Packet".to_string()),
             })
         );
     }
@@ -603,7 +598,7 @@ mod tests {
             r.buffer,
             Some(ChannelBuffer {
                 region: "buf".to_string(),
-                payload: Some(Type::Struct("Packet".to_string())),
+                payload: Type::Struct("Packet".to_string()),
             })
         );
     }
@@ -620,16 +615,12 @@ mod tests {
         assert_eq!(*remaining, "<uint32>"); // left unconsumed, not silently swallowed
     }
 
-    // Guard: `via` without a following identifier must backtrack cleanly — the whole
-    // `via <Type>` sequence is left unconsumed rather than partially consumed or
-    // mistakenly producing `payload = Some`.
+    // `via` commits to a buffer: one with no region is an error.
     #[test]
-    fn test_via_without_identifier_backtracks() {
+    fn a_buffer_without_a_region_is_rejected() {
         let input = "Chan c = pd1 --> pd2 via <uint32>";
         let mut remaining = LocatingSlice::new(input);
-        let r = async_channel_decl(&mut remaining).unwrap();
-        assert_eq!(r.buffer, None);
-        assert_eq!(*remaining, "via <uint32>"); // backtracked fully, nothing consumed
+        assert!(async_channel_decl(&mut remaining).is_err());
     }
 
     // --- Data (struct / const) ---

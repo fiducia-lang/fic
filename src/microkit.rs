@@ -622,7 +622,7 @@ mod tests {
             "MemoryRegion ring(0x1000);\n\
              ProtectionDomain a(10);\n\
              ProtectionDomain b(20);\n\
-             Chan c = a --> b via ring;",
+             Chan c = a --> b via ring<byte>;",
             &[],
         )
         .expect("builds")

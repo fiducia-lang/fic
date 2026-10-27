@@ -367,7 +367,7 @@ mod tests {
             "MemoryRegion ring(0x1000);\n\
              ProtectionDomain a(10);\n\
              ProtectionDomain b(20);\n\
-             Chan c = a --> b via ring;",
+             Chan c = a --> b via ring<byte>;",
             &[],
         )
         .unwrap();
@@ -393,7 +393,7 @@ mod tests {
              MemoryRegion scratch(0x1000);\n\
              ProtectionDomain a(10);\n\
              ProtectionDomain b(20);\n\
-             Chan c = a --> b via ring;",
+             Chan c = a --> b via ring<byte>;",
             &[("a", &fi)],
         )
         .unwrap();

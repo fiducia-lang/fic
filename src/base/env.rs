@@ -40,8 +40,8 @@ pub enum Endpoint {
 pub struct Buffer {
     /// The memory region backing it.
     pub region: MrId,
-    /// The payload type, if declared.
-    pub payload: Option<TypeRef>,
+    /// The payload type, `Σ(c)`.
+    pub payload: TypeRef,
     /// Its mapping in the sender's protection domain.
     pub sender: MappingId,
     /// Its mapping in the receiver's protection domain.

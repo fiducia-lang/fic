@@ -9,16 +9,14 @@ use std::ops::Range;
 
 use super::types::Type;
 
-/// Backing memory buffer for an async channel (`via buf` / `via buf<Type>`).
+/// Backing memory buffer for an async channel (`via buf<Type>`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ChannelBuffer {
     /// Name of the `MemoryRegion` that backs this channel.
     pub region: String,
-    /// Optional slot type (`via buf<Type>`).
-    ///
-    /// `Some(T)` — the region is partitioned into slots of `sizeof(T)`.
-    /// `None` — raw buffer; one untyped slot.
-    pub payload: Option<Type>,
+    /// The slot type, `Σ(c)`: what the channel carries. Every buffer
+    /// names one; a raw buffer is `via buf<byte>`.
+    pub payload: Type,
 }
 
 /// Channel declaration connecting two protection domains.

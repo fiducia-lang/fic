@@ -83,7 +83,7 @@ pub(super) fn channel(ch: &ast::ChannelDecl, chan: &Channel, env: &Env) -> Vec<F
         ));
     }
     if let Some(Buffer {
-        payload: Some(TypeRef::Array { .. }),
+        payload: TypeRef::Array { .. },
         ..
     }) = &chan.buffer
     {
@@ -318,7 +318,7 @@ mod tests {
     #[test]
     fn a_buffer_region_backs_one_channel_and_is_not_mapped() {
         let fis = "MemoryRegion ring(0x1000);\nProtectionDomain a(10);\nProtectionDomain b(20);\n\
-                   Chan c = a <-> b via ring;";
+                   Chan c = a <-> b via ring<byte>;";
         let e = errors(fis, &[("a", "Mapping m(ring, \"rw\");")]);
         assert!(
             e.contains(
@@ -326,7 +326,7 @@ mod tests {
             ),
             "{e}"
         );
-        let e = errors(&format!("{fis}\nChan d = a <-> b via ring;"), &[]);
+        let e = errors(&format!("{fis}\nChan d = a <-> b via ring<byte>;"), &[]);
         assert!(
             e.contains("memory region 'ring' backs more than one channel"),
             "{e}"
@@ -340,9 +340,9 @@ mod tests {
     #[test]
     fn the_region_rules_report_by_stage() {
         let fis = "MemoryRegion ring(0x1000);\nProtectionDomain a(10);\nProtectionDomain b(20);\n\
-                   Chan c = a <-> b via ring;";
+                   Chan c = a <-> b via ring<byte>;";
         let mapped = [("a", "Mapping m(ring, \"rw\");")];
-        let shared = format!("{fis}\nChan d = a <-> b via ring;");
+        let shared = format!("{fis}\nChan d = a <-> b via ring<byte>;");
         let errors = built(&shared, &mapped).expect_err("rejected");
         assert_eq!(errors.0.len(), 1, "{errors}");
         let d = &errors.0[0];

@@ -294,7 +294,7 @@ impl From<BinaryOp> for BinOp {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use crate::ast::Fiducia;
+    use crate::ast::RawAst;
     use crate::ccfg::build as build_ccfg;
     use crate::foreign::contract::ContractTable;
     use crate::foreign::extract;
@@ -308,7 +308,7 @@ mod tests {
 
     /// A system with one written program, that of `pd`; the other
     /// protection domains run nothing.
-    fn project(fis: &str, pd: &str, fi: &str) -> Fiducia {
+    fn project(fis: &str, pd: &str, fi: &str) -> RawAst {
         ast_of(fis, &[(pd, fi)])
     }
 
@@ -364,11 +364,11 @@ export fun 1 keep_playing(1 r) {
     /// The `Ping` template of a program importing `pingpong.pnk`, transpiled
     /// with its contracts or with none.
     fn ping_template(fi: &str, with_contracts: bool) -> Template {
-        let fiducia = project(PING_FIS, "ping", fi);
+        let rawast = project(PING_FIS, "ping", fi);
         let mut foreign = pancake_module();
-        foreign.bind(&fiducia);
-        let (env, tenv) = data_layer(&fiducia).expect("data layer");
-        let front = front_end(&fiducia, &mut foreign, env, tenv).expect("front end");
+        foreign.bind(&rawast);
+        let (env, tenv) = data_layer(&rawast).expect("data layer");
+        let front = front_end(&rawast, &mut foreign, env, tenv).expect("front end");
         let contracts = if with_contracts {
             extract(&front, &foreign).unwrap()
         } else {

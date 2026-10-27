@@ -1,5 +1,5 @@
 use criterion::{criterion_group, criterion_main, Criterion};
-use fic::ast::Fiducia;
+use fic::ast::RawAst;
 use fic::ccfg::{build as build_ccfg, System as CcfgSystem};
 use fic::foreign::{export, extract, load, ForeignModules};
 use fic::frontend::parse_sources;
@@ -94,25 +94,25 @@ fn demo_dir(demo: &str) -> PathBuf {
 }
 
 /// The demo parsed as the front end parses it.
-fn parse_project(demo: &str) -> Fiducia {
+fn parse_project(demo: &str) -> RawAst {
     parse_sources(&demo_dir(demo)).expect("parses")
 }
 
 /// The demo's include directory, its data-layer headers (`include/gen/`)
 /// written first, as the front end writes them before reading the imports.
 fn include_dir(demo: &str) -> PathBuf {
-    let fiducia = parse_project(demo);
-    let (env, _) = fic::rast::build_data(&fiducia).expect("resolves");
+    let rawast = parse_project(demo);
+    let (env, _) = fic::rast::build_data(&rawast).expect("resolves");
     let (tenv, _) = fic::tast::build_data(&env).expect("types");
-    export(&demo_dir(demo), &fiducia, &tenv).expect("exports")
+    export(&demo_dir(demo), &rawast, &tenv).expect("exports")
 }
 
 /// The loaded-modules store, built outside the timed loops: the checkpoints
 /// after `load` exercise the foreign paths without libclang's time.
 fn load_foreign(demo: &str) -> ForeignModules {
     let include = include_dir(demo);
-    let fiducia = parse_project(demo);
-    load(&demo_dir(demo), &include, &fiducia).expect("libclang")
+    let rawast = parse_project(demo);
+    load(&demo_dir(demo), &include, &rawast).expect("libclang")
 }
 
 /// Checkpoint `load`: `foreign::load` over the parsed programs, as the
@@ -122,12 +122,12 @@ fn load_foreign(demo: &str) -> ForeignModules {
 fn bench_checkpoint_load(c: &mut Criterion) {
     let dir = demo_dir(DEMO);
     let include = include_dir(DEMO);
-    let fiducia = parse_project(DEMO);
-    let (_, peak) = measure_memory(|| load(&dir, &include, &fiducia).expect("libclang"));
+    let rawast = parse_project(DEMO);
+    let (_, peak) = measure_memory(|| load(&dir, &include, &rawast).expect("libclang"));
     print_peak("load", peak);
 
     c.bench_function(&format!("checkpoint: load ({DEMO})"), |b| {
-        b.iter(|| load(&dir, &include, black_box(&fiducia)).expect("libclang"));
+        b.iter(|| load(&dir, &include, black_box(&rawast)).expect("libclang"));
     });
 }
 
@@ -173,18 +173,18 @@ fn bench_checkpoint_ast(c: &mut Criterion) {
     });
 }
 
-/// The resolved AST of `ast`: its data layer, then the system and the
+/// The resolved AST of `rawast`: its data layer, then the system and the
 /// programs on it.
-fn resolved(ast: &Fiducia, foreign: &mut ForeignModules) -> Rast {
-    let (env, _) = build_data(ast).unwrap();
-    build_rast(ast, env, foreign).unwrap().0
+fn resolved(rawast: &RawAst, foreign: &mut ForeignModules) -> Rast {
+    let (env, _) = build_data(rawast).unwrap();
+    build_rast(rawast, env, foreign).unwrap().0
 }
 
-/// The typed AST of `ast`, every stage of both layers.
-fn typed_ast(ast: &Fiducia, foreign: &mut ForeignModules) -> Tast {
-    let (env, _) = build_data(ast).unwrap();
+/// The typed AST of `rawast`, every stage of both layers.
+fn typed_ast(rawast: &RawAst, foreign: &mut ForeignModules) -> Tast {
+    let (env, _) = build_data(rawast).unwrap();
     let (tenv, _) = build_tast_data(&env).unwrap();
-    let (rast, _) = build_rast(ast, env, foreign).unwrap();
+    let (rast, _) = build_rast(rawast, env, foreign).unwrap();
     build_tast(rast, tenv).unwrap().0
 }
 
@@ -192,15 +192,15 @@ fn typed_ast(ast: &Fiducia, foreign: &mut ForeignModules) -> Tast {
 fn bench_checkpoint_rast(c: &mut Criterion) {
     let mut foreign = load_foreign(DEMO);
     let ((), peak) = measure_memory(|| {
-        let fiducia = parse_project(DEMO);
-        resolved(&fiducia, &mut foreign);
+        let rawast = parse_project(DEMO);
+        resolved(&rawast, &mut foreign);
     });
     print_peak("rast", peak);
 
     c.bench_function(&format!("checkpoint: rast ({DEMO})"), |b| {
         b.iter(|| {
-            let fiducia = parse_project(DEMO);
-            black_box(resolved(&fiducia, &mut foreign));
+            let rawast = parse_project(DEMO);
+            black_box(resolved(&rawast, &mut foreign));
         });
     });
 }
@@ -210,15 +210,15 @@ fn bench_checkpoint_rast(c: &mut Criterion) {
 fn bench_checkpoint_tast(c: &mut Criterion) {
     let mut foreign = load_foreign(DEMO);
     let ((), peak) = measure_memory(|| {
-        let fiducia = parse_project(DEMO);
-        typed_ast(&fiducia, &mut foreign);
+        let rawast = parse_project(DEMO);
+        typed_ast(&rawast, &mut foreign);
     });
     print_peak("tast", peak);
 
     c.bench_function(&format!("checkpoint: tast ({DEMO})"), |b| {
         b.iter(|| {
-            let fiducia = parse_project(DEMO);
-            black_box(typed_ast(&fiducia, &mut foreign));
+            let rawast = parse_project(DEMO);
+            black_box(typed_ast(&rawast, &mut foreign));
         });
     });
 }
@@ -226,8 +226,8 @@ fn bench_checkpoint_tast(c: &mut Criterion) {
 /// The front end, then the Ccfg built from the typed AST, with no
 /// backend after it.
 fn front_end_and_ccfg(foreign: &mut ForeignModules) -> CcfgSystem {
-    let fiducia = parse_project(DEMO);
-    let tast = typed_ast(&fiducia, foreign);
+    let rawast = parse_project(DEMO);
+    let tast = typed_ast(&rawast, foreign);
     infoflow(&tast.tenv).unwrap();
     build_ccfg(&tast).unwrap()
 }

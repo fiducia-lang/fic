@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use anyhow::{bail, Context, Result};
 
 use super::{c, pnk};
-use crate::ast::Fiducia;
+use crate::ast::RawAst;
 use crate::tast::{Const, Struct, TyEnv};
 
 /// The include directory, relative to the project.
@@ -33,8 +33,8 @@ pub trait Header {
     /// Its file name under `include/gen/`.
     fn file(&self) -> &'static str;
 
-    /// Whether `fiducia` needs it.
-    fn needed(&self, fiducia: &Fiducia) -> bool;
+    /// Whether `rawast` needs it.
+    fn needed(&self, rawast: &RawAst) -> bool;
 
     /// The include-guard macro.
     fn guard(&self) -> &'static str;
@@ -55,15 +55,15 @@ pub trait Header {
 /// Every language's header.
 const HEADERS: [&dyn Header; 2] = [&c::C, &pnk::Pancake];
 
-/// Write each header `fiducia` needs, from its data layer `tenv` (typed by
+/// Write each header `rawast` needs, from its data layer `tenv` (typed by
 /// `tast::build_data`). Returns `<project>/include`.
 ///
 /// # Errors
 ///
 /// An I/O failure, or a file there that fic did not write ([`MARKER`]).
-pub fn export(project: &Path, fiducia: &Fiducia, tenv: &TyEnv) -> Result<PathBuf> {
+pub fn export(project: &Path, rawast: &RawAst, tenv: &TyEnv) -> Result<PathBuf> {
     let include = project.join(DIR);
-    let needed: Vec<&dyn Header> = HEADERS.into_iter().filter(|h| h.needed(fiducia)).collect();
+    let needed: Vec<&dyn Header> = HEADERS.into_iter().filter(|h| h.needed(rawast)).collect();
     if !needed.is_empty() {
         let gen = include.join("gen");
         fs::create_dir_all(&gen).with_context(|| format!("failed to create {}", gen.display()))?;
@@ -139,13 +139,13 @@ mod tests {
 
     /// [`export`] of the `.fis` `fis` into `dir`, from its data layer.
     fn exported(dir: &Path, fis: &str) -> Result<PathBuf> {
-        let fiducia = Fiducia {
+        let rawast = RawAst {
             system: parse_system(fis).unwrap(),
             programs: Vec::new(),
         };
-        let (env, _) = rast::build_data(&fiducia).unwrap();
+        let (env, _) = rast::build_data(&rawast).unwrap();
         let (tenv, _) = tast::build_data(&env).unwrap();
-        export(dir, &fiducia, &tenv)
+        export(dir, &rawast, &tenv)
     }
 
     fn temp_project(name: &str) -> PathBuf {

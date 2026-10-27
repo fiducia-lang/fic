@@ -1,6 +1,6 @@
 //! The AST: the nodes the parsers produce for a `.fis` (the system
 //! description) and a `.fi` (a protection domain's program), one file per
-//! node family, flat-re-exported here, and [`Fiducia`], the project: the
+//! node family, flat-re-exported here, and [`RawAst`], the project: the
 //! one node over both, so neither file imports the other. `parser/`
 //! depends on this module, never the reverse.
 
@@ -37,7 +37,7 @@ pub use types::{
 /// Produced by [`crate::frontend::parse_sources`], which binds each PD to
 /// its `.fi` (`eth_outer.fi` implements the PD `eth_outer`).
 #[derive(Debug, Clone, Serialize)]
-pub struct Fiducia {
+pub struct RawAst {
     /// The system description AST.
     pub system: System,
     /// Each protection domain's program, `programs[i]` implementing

@@ -492,10 +492,10 @@ mod tests {
 
     #[test]
     fn a_call_resolves_to_the_read_function_or_is_reported() {
-        let ast = ast_of(FIS, &[("a", A)]);
-        let mut foreign = store(&ast, &[("x.pnk", X_PNK)]);
-        let (env, _) = build_data(&ast).expect("builds the data layer");
-        let (Rast { env, bodies }, _) = build(&ast, env, &mut foreign).expect("builds");
+        let rawast = ast_of(FIS, &[("a", A)]);
+        let mut foreign = store(&rawast, &[("x.pnk", X_PNK)]);
+        let (env, _) = build_data(&rawast).expect("builds the data layer");
+        let (Rast { env, bodies }, _) = build(&rawast, env, &mut foreign).expect("builds");
         let b = &bodies[PdId::new(0)];
         let Stmt::Call(call) = &b.events[EventId::new(0)].body[0] else {
             panic!("x.f(p)");

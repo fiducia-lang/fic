@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use fic::ast::Fiducia;
+use fic::ast::RawAst;
 use fic::base::FfnId;
 use fic::foreign::contract::Term;
 use fic::foreign::extract;
@@ -36,11 +36,11 @@ fn temp(name: &str) -> PathBuf {
 /// Parse the demo the way the CLI does (`parse_sources`: the `.fis`, then
 /// each PD's `.fi`), each import read into the store under the path it is
 /// written with.
-fn project() -> (Fiducia, ForeignModules) {
+fn project() -> (RawAst, ForeignModules) {
     let dir = demo_dir();
-    let fiducia = parse_sources(&dir).expect("parses");
+    let rawast = parse_sources(&dir).expect("parses");
     let mut foreign = ForeignModules::new();
-    for program in &fiducia.programs {
+    for program in &rawast.programs {
         for import in &program.imports {
             let written = import.path.clone();
             if foreign.module(&written).is_none() {
@@ -53,8 +53,8 @@ fn project() -> (Fiducia, ForeignModules) {
             }
         }
     }
-    foreign.bind(&fiducia);
-    (fiducia, foreign)
+    foreign.bind(&rawast);
+    (rawast, foreign)
 }
 
 /// The front end accepts a project with Pancake imports and checks its call
@@ -81,9 +81,9 @@ fn test_pingpongpan_front_end_needs_no_toolchain() {
 /// the source alone.
 #[test]
 fn test_pingpongpan_contracts() {
-    let (fiducia, mut foreign) = project();
-    let (env, tenv) = data_layer(&fiducia).expect("data layer");
-    let front = front_end(&fiducia, &mut foreign, env, tenv).expect("front end");
+    let (rawast, mut foreign) = project();
+    let (env, tenv) = data_layer(&rawast).expect("data layer");
+    let front = front_end(&rawast, &mut foreign, env, tenv).expect("front end");
     let contracts = extract(&front, &foreign).expect("contracts build");
 
     // Ping imports `pingpong.pnk`: one file, two called functions, two

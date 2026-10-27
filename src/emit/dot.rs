@@ -56,7 +56,7 @@ pub fn render(tenv: &TyEnv) -> Result<String> {
         .map(|mr| (mr.name.as_str(), mr.size.value()))
         .collect();
 
-    writeln!(out, "digraph fiducia {{")?;
+    writeln!(out, "digraph rawast {{")?;
     writeln!(out, "    rankdir=LR;")?;
     writeln!(
         out,

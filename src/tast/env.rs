@@ -445,11 +445,11 @@ pub(crate) fn built_with(
 ) -> Result<(Tast, Diagnostics), Diagnostics> {
     use crate::rast::env::{ast_of, store};
 
-    let ast = ast_of(fis, programs);
-    let mut foreign = store(&ast, &[(path, source)]);
-    let (env, _) = rast::build_data(&ast)?;
+    let rawast = ast_of(fis, programs);
+    let mut foreign = store(&rawast, &[(path, source)]);
+    let (env, _) = rast::build_data(&rawast)?;
     let (tenv, _) = build_data(&env)?;
-    build(rast::build(&ast, env, &mut foreign)?.0, tenv)
+    build(rast::build(&rawast, env, &mut foreign)?.0, tenv)
 }
 
 #[cfg(test)]

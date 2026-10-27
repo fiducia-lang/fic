@@ -298,8 +298,8 @@ mod tests {
     use crate::base::{Idx, PdId, VarRef};
     use crate::ccfg::build;
     use crate::frontend::{front_end, parse};
-    use crate::rast::env::built;
-    use crate::tast::{self, Comm, Event, ProgramView, Tast};
+    use crate::tast::env::built;
+    use crate::tast::{Comm, Event, ProgramView, Tast};
 
     const FIS: &str = "ProtectionDomain pd(100);\n\
                        ProtectionDomain peer(101);\n\
@@ -317,9 +317,7 @@ mod tests {
 
     /// The typed project of `pd`'s program `src`.
     fn typed(src: &str) -> Tast {
-        let (rast, _) = built(FIS, &[("pd", src)]).expect("builds");
-        let (tenv, _) = tast::build_data(&rast.env).expect("types the data layer");
-        tast::build(rast, tenv).expect("types").0
+        built(FIS, &[("pd", src)]).expect("types").0
     }
 
     /// `notified`'s graph of `fi`, its first process bound as `notified`
@@ -601,13 +599,11 @@ mod tests {
     #[test]
     fn an_empty_program_is_rejected() {
         // A PD with nothing to run is still a Microkit PD: it binds both.
-        let (rast, _) = built(
+        let (tast, _) = built(
             "ProtectionDomain mapping_only(50);",
             &[("mapping_only", "")],
         )
-        .expect("builds");
-        let (tenv, _) = tast::build_data(&rast.env).expect("types the data layer");
-        let (tast, _) = tast::build(rast, tenv).expect("types");
+        .expect("types");
         let err = build(&tast).expect_err("binds nothing").to_string();
         assert!(
             err.contains("`mapping_only` is missing mandatory kernel entry point(s)"),
@@ -635,8 +631,8 @@ mod tests {
             let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("demo")
                 .join(demo);
-            let (ast, mut foreign, env, tenv) = parse(&dir).expect("demo parses");
-            let front = front_end(&ast, &mut foreign, env, tenv).expect("demo checks");
+            let (rawast, mut foreign, env, tenv) = parse(&dir).expect("demo parses");
+            let front = front_end(&rawast, &mut foreign, env, tenv).expect("demo checks");
             let ccfg = build(&front).expect("demo builds");
             assert!(!ccfg.programs.is_empty(), "{demo}");
             for (id, pd) in ccfg.programs.iter_enumerated() {

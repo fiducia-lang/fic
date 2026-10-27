@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use super::{has_pancake_imports, Pancake, MICROKIT_FFI};
-use crate::ast::Fiducia;
+use crate::ast::RawAst;
 use crate::foreign::Header;
 use crate::tast::{Const, TyEnv};
 
@@ -13,8 +13,8 @@ impl Header for Pancake {
         "types.pnk"
     }
 
-    fn needed(&self, fiducia: &Fiducia) -> bool {
-        has_pancake_imports(fiducia)
+    fn needed(&self, rawast: &RawAst) -> bool {
+        has_pancake_imports(rawast)
     }
 
     fn guard(&self) -> &'static str {

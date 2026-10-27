@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, Result};
 
 use super::{c, pnk, ForeignKind, ForeignLang, ForeignModule, ForeignModules};
-use crate::ast::Fiducia;
+use crate::ast::RawAst;
 use crate::error::{format_errors, Diagnostic};
 
 /// One foreign language's reader.
@@ -57,7 +57,7 @@ pub fn parse(
     reader(lang, &c::Libclang::default()).read(src, file, path, includes)
 }
 
-/// Load every import of `fiducia`'s programs, one libclang for all its C
+/// Load every import of `rawast`'s programs, one libclang for all its C
 /// files, then record each program's files ([`ForeignModules::bind`]). A C
 /// file is read with the include path the image build compiles it with: the
 /// project directory `dir`, then `include`.
@@ -66,12 +66,12 @@ pub fn parse(
 ///
 /// A missing or unreadable file, or one its reader rejects, reported at the
 /// `import` that names it.
-pub fn load(dir: &Path, include: &Path, fiducia: &Fiducia) -> Result<ForeignModules> {
+pub fn load(dir: &Path, include: &Path, rawast: &RawAst) -> Result<ForeignModules> {
     let includes = [dir.to_path_buf(), include.to_path_buf()];
     let c = c::Libclang::default();
     let mut modules = ForeignModules::new();
-    let pds = fiducia.system.protection_domains.iter();
-    for (pd, program) in pds.zip(&fiducia.programs) {
+    let pds = rawast.system.protection_domains.iter();
+    for (pd, program) in pds.zip(&rawast.programs) {
         let file = pd.fi.display().to_string();
         for import in &program.imports {
             let written = import.path.clone();
@@ -110,7 +110,7 @@ pub fn load(dir: &Path, include: &Path, fiducia: &Fiducia) -> Result<ForeignModu
             modules.record(written, id);
         }
     }
-    modules.bind(fiducia);
+    modules.bind(rawast);
     Ok(modules)
 }
 

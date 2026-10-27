@@ -32,10 +32,10 @@ const HEX_AND_COMPLEMENT: &str = "
 /// to its decimal value and `~x` to `-x - 1`.
 #[test]
 fn hex_and_complement_transpile_to_what_uppaal_reads() {
-    let fiducia = project(FIS, "pd", HEX_AND_COMPLEMENT);
-    let (env, _) = build_data(&fiducia).expect("data layer resolves");
+    let rawast = project(FIS, "pd", HEX_AND_COMPLEMENT);
+    let (env, _) = build_data(&rawast).expect("data layer resolves");
     let (tenv, _) = type_data(&env).expect("data layer types");
-    let (rast, _) = build_rast(&fiducia, env, &mut ForeignModules::new()).expect("rast builds");
+    let (rast, _) = build_rast(&rawast, env, &mut ForeignModules::new()).expect("rast builds");
     let (tast, _) = build_tast(rast, tenv).expect("tast builds");
     let ccfg = build_ccfg(&tast).expect("builds the ccfg");
     let nta = transpile(&tast, &ccfg, &ContractTable::default());

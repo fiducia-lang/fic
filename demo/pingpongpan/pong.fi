@@ -7,5 +7,5 @@ proc Init() {
 // Return every ball.
 @bind(microkit.notified)
 proc Notified() {
-    ball?x -> ball!0 -> Notified();
+    ball? -> ball! -> Notified();
 }

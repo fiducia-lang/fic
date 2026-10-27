@@ -3,4 +3,4 @@
 proc Init() { Skip; }
 
 @bind(microkit.notified)
-proc Notified() { sync_ba?x -> Notified(); }
+proc Notified() { sync_ba? -> Notified(); }

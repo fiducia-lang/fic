@@ -9,11 +9,11 @@ evt tally: return = return + 1;
 
 @bind(microkit.init)
 proc Init() {
-    ball!0 -> Skip;
+    ball! -> Skip;
 }
 
 @bind(microkit.notified)
 proc Notified() {
     count: int;
-    ball?x -> tally -> ball!x -> Notified();
+    ball? -> tally -> ball! -> Notified();
 }

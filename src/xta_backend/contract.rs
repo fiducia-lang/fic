@@ -299,7 +299,7 @@ mod tests {
     use crate::foreign::contract::ContractTable;
     use crate::foreign::extract;
     use crate::foreign::{ForeignLang, ForeignModules};
-    use crate::frontend::front_end;
+    use crate::frontend::{front_end, DataLayer};
     use crate::parser::parse_foreign;
     use crate::rast::env::ast_of;
     use crate::xta_backend::model::transpile;
@@ -367,7 +367,8 @@ export fun 1 keep_playing(1 r) {
         let fiducia = project(PING_FIS, "ping", fi);
         let mut foreign = pancake_module();
         foreign.bind(&fiducia);
-        let front = front_end(&fiducia, &mut foreign).expect("front end");
+        let data = DataLayer::build(&fiducia).expect("data layer");
+        let front = front_end(&fiducia, &mut foreign, data).expect("front end");
         let contracts = if with_contracts {
             extract(&front, &foreign).unwrap()
         } else {

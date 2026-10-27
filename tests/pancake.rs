@@ -16,7 +16,7 @@ use fic::base::FfnId;
 use fic::foreign::contract::Term;
 use fic::foreign::extract;
 use fic::foreign::{ForeignLang, ForeignModules};
-use fic::frontend::{front_end, parse_sources};
+use fic::frontend::{front_end, parse_sources, DataLayer};
 use fic::parser::parse_foreign;
 use fic::tast::TyEnv;
 
@@ -82,7 +82,8 @@ fn test_pingpongpan_front_end_needs_no_toolchain() {
 #[test]
 fn test_pingpongpan_contracts() {
     let (fiducia, mut foreign) = project();
-    let front = front_end(&fiducia, &mut foreign).expect("front end");
+    let data = DataLayer::build(&fiducia).expect("data layer");
+    let front = front_end(&fiducia, &mut foreign, data).expect("front end");
     let contracts = extract(&front, &foreign).expect("contracts build");
 
     // Ping imports `pingpong.pnk`: one file, two called functions, two

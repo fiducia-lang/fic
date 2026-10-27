@@ -101,7 +101,10 @@ fn parse_project(demo: &str) -> Fiducia {
 /// The demo's include directory, its data-layer headers (`include/gen/`)
 /// written first, as the front end writes them before reading the imports.
 fn include_dir(demo: &str) -> PathBuf {
-    export(&demo_dir(demo), &parse_project(demo)).expect("exports")
+    let fiducia = parse_project(demo);
+    let (env, _) = fic::rast::build_data(&fiducia).expect("resolves");
+    let (tenv, _) = fic::tast::build_data(&env).expect("types");
+    export(&demo_dir(demo), &fiducia, &tenv).expect("exports")
 }
 
 /// The loaded-modules store, built outside the timed loops: the checkpoints

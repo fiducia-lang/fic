@@ -24,7 +24,9 @@ use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{ArraySize, ChannelKind, Fiducia, MemoryRegionDecl, ProtectionDomainDecl, Type};
+use crate::ast::{
+    self, ArraySize, ChannelKind, Fiducia, MemoryRegionDecl, ProtectionDomainDecl, Type,
+};
 use crate::base::{
     ArrayLen, Buffer, ChanId, ChannelEnd, Composition, ConstId, FfnId, IdVec, Idx, LocalVarId,
     Mapping, MappingId, MrId, PdId, StructId, TypeRef,
@@ -32,7 +34,7 @@ use crate::base::{
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::ForeignModules;
 
-use super::{mkids, program, system, vaddr, validation};
+use super::{data, mkids, program, system, vaddr, validation};
 use super::{Bodies, Expr};
 
 /// The resolved AST: the environment and the bodies.
@@ -167,9 +169,8 @@ pub type LocalVars = IdVec<LocalVarId, LocalVar>;
 /// Returns the declarations, the bodies, and the warnings (a body variable
 /// shadowing a local, a mapping or a const).
 ///
-/// Two steps: the data layer ([`build_data_layer`]), then the programs on
-/// it; the vaddrs are laid out and the region rule checked once every
-/// mapping is in.
+/// Two steps: the data layer ([`build_data`]), then the system and the
+/// programs on it ([`build_on`]).
 ///
 /// # Errors
 ///
@@ -189,43 +190,67 @@ pub fn build<'s>(
     fiducia: &'s Fiducia,
     foreign: &mut ForeignModules,
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
+    let (env, mut warnings) = build_data(fiducia)?;
+    let (rast, more) = build_on(fiducia, env, foreign)?;
+    warnings.0.extend(more.0);
+    Ok((rast, warnings))
+}
+
+/// Build the environment's data layer, [`build`]'s first step: the
+/// structs and consts resolved, each struct validated, in an environment
+/// with no system or program yet. Returns it and its warnings.
+///
+/// # Errors
+///
+/// A struct or const declared twice or that does not resolve, a struct's
+/// field repeated, a struct containing itself.
+pub fn build_data(fiducia: &Fiducia) -> Result<(Env, Diagnostics), Diagnostics> {
+    let mut errors = Vec::new();
+    data_names(&fiducia.system, &mut errors);
+    let names = Names::new(fiducia);
+    let mut env = Env {
+        file: fiducia.system.filename.clone(),
+        mrs: IdVec::new(),
+        pds: IdVec::new(),
+        chans: IdVec::new(),
+        structs: IdVec::new(),
+        consts: IdVec::new(),
+        composition: None,
+        irq_ids: IdVec::new(),
+        locals: IdVec::new(),
+        mappings: IdVec::new(),
+        ffis: IdVec::new(),
+    };
+    data::resolve_data(&fiducia.system, &names, &mut env, &mut errors);
+    let warnings = Diagnostics::warnings(&mut errors);
+    Diagnostics::finish(errors, (env, warnings))
+}
+
+/// Build the resolved AST on `env`, which holds the data layer
+/// ([`build_data`]): [`build`]'s second step, the system's objects and
+/// each program resolved, the vaddrs laid out, the region rule checked.
+///
+/// # Errors
+///
+/// As [`build`], less the data layer's.
+pub fn build_on(
+    fiducia: &Fiducia,
+    mut env: Env,
+    foreign: &mut ForeignModules,
+) -> Result<(Rast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     // A store already resolved against keeps its files and links, never
     // an earlier build's called functions.
     foreign.ffis = IdVec::new();
-    let names = Names::new(fiducia, &mut errors);
-    let mut env = data_layer(fiducia, &names, &mut errors);
+    system_names(&fiducia.system, &mut errors);
+    let names = Names::new(fiducia);
+    let ids = mkids::allocate(fiducia, &names, &mut errors);
+    system::resolve_system(&fiducia.system, &names, &ids, &mut env, &mut errors);
     let bodies = programs(fiducia, &names, &mut env, foreign, &mut errors);
     vaddr::allocate(&mut env, &mut errors);
     validation::regions(&env, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
     Diagnostics::finish(errors, (Rast { env, bodies }, warnings))
-}
-
-/// Build the data layer alone, [`build`]'s first step: the `.fis`
-/// resolved, its programs not yet read (`foreign::export` types the
-/// headers the programs import from it).
-///
-/// # Errors
-///
-/// As [`build`], for the `.fis`'s declarations.
-pub fn build_data_layer(fiducia: &Fiducia) -> Result<(Rast, Diagnostics), Diagnostics> {
-    let mut errors = Vec::new();
-    let names = Names::new(fiducia, &mut errors);
-    let env = data_layer(fiducia, &names, &mut errors);
-    let rast = Rast {
-        env,
-        bodies: Bodies::default(),
-    };
-    let warnings = Diagnostics::warnings(&mut errors);
-    Diagnostics::finish(errors, (rast, warnings))
-}
-
-/// The `.fis` resolved into the environment, each declaration checked as
-/// it resolves: its ids, its declarations, its structs acyclic.
-fn data_layer(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) -> Env {
-    let ids = mkids::allocate(fiducia, names, errors);
-    system::resolve_system(&fiducia.system, names, &ids, errors)
 }
 
 /// Each PD's program resolved into `env`: its body, its locals and its
@@ -278,50 +303,8 @@ pub(super) struct Names<'s> {
 }
 
 impl<'s> Names<'s> {
-    fn new(fiducia: &'s Fiducia, errors: &mut Vec<Diagnostic>) -> Self {
+    fn new(fiducia: &'s Fiducia) -> Self {
         let system = &fiducia.system;
-        let file = system.filename.as_str();
-        let mrs = system
-            .memory_regions
-            .iter()
-            .map(|m| (m.name.as_str(), &m.span));
-        reject_duplicates("memory region", mrs, file, errors);
-        let pds = system
-            .protection_domains
-            .iter()
-            .map(|p| (p.name.as_str(), &p.span));
-        reject_duplicates("protection domain", pds, file, errors);
-        // A PD's id is its position, and there are only `PdId::MAX + 1`.
-        if let Some(decl) = system.protection_domains.get(PdId::MAX.index() + 1) {
-            errors.push(Diagnostic::at(
-                format!(
-                    "protection domain '{}' is one too many: at most {} protection domains",
-                    decl.name,
-                    PdId::MAX.index() + 1
-                ),
-                decl.span.clone(),
-                file,
-            ));
-        }
-        let chans = system.channels.iter().map(|c| (c.name.as_str(), &c.span));
-        reject_duplicates("channel", chans, file, errors);
-        let structs = system.structs.iter().map(|s| (s.name.as_str(), &s.span));
-        reject_duplicates("struct", structs, file, errors);
-        let consts = system.consts.iter().map(|c| (c.name.as_str(), &c.span));
-        reject_duplicates("constant", consts, file, errors);
-        for c in &system.consts {
-            if c.name.chars().any(|ch| ch.is_ascii_lowercase()) {
-                errors.push(Diagnostic::warn_at(
-                    format!(
-                        "constant '{}' should have an upper-case name: '{}'",
-                        c.name,
-                        c.name.to_ascii_uppercase()
-                    ),
-                    c.span.clone(),
-                    file,
-                ));
-            }
-        }
         Self {
             mrs: index(system.memory_regions.iter().map(|m| m.name.as_str())),
             pds: index(system.protection_domains.iter().map(|p| p.name.as_str())),
@@ -330,6 +313,59 @@ impl<'s> Names<'s> {
             consts: index(system.consts.iter().map(|c| c.name.as_str())),
         }
     }
+}
+
+/// The data layer's naming faults: a struct or const declared twice, and
+/// a const whose name is not upper case (a warning).
+fn data_names(system: &ast::System, errors: &mut Vec<Diagnostic>) {
+    let file = system.filename.as_str();
+    let structs = system.structs.iter().map(|s| (s.name.as_str(), &s.span));
+    reject_duplicates("struct", structs, file, errors);
+    let consts = system.consts.iter().map(|c| (c.name.as_str(), &c.span));
+    reject_duplicates("constant", consts, file, errors);
+    for c in &system.consts {
+        if c.name.chars().any(|ch| ch.is_ascii_lowercase()) {
+            errors.push(Diagnostic::warn_at(
+                format!(
+                    "constant '{}' should have an upper-case name: '{}'",
+                    c.name,
+                    c.name.to_ascii_uppercase()
+                ),
+                c.span.clone(),
+                file,
+            ));
+        }
+    }
+}
+
+/// The system's naming faults: a memory region, protection domain or
+/// channel declared twice, and more protection domains than ids.
+fn system_names(system: &ast::System, errors: &mut Vec<Diagnostic>) {
+    let file = system.filename.as_str();
+    let mrs = system
+        .memory_regions
+        .iter()
+        .map(|m| (m.name.as_str(), &m.span));
+    reject_duplicates("memory region", mrs, file, errors);
+    let pds = system
+        .protection_domains
+        .iter()
+        .map(|p| (p.name.as_str(), &p.span));
+    reject_duplicates("protection domain", pds, file, errors);
+    // A PD's id is its position, and there are only `PdId::MAX + 1`.
+    if let Some(decl) = system.protection_domains.get(PdId::MAX.index() + 1) {
+        errors.push(Diagnostic::at(
+            format!(
+                "protection domain '{}' is one too many: at most {} protection domains",
+                decl.name,
+                PdId::MAX.index() + 1
+            ),
+            decl.span.clone(),
+            file,
+        ));
+    }
+    let chans = system.channels.iter().map(|c| (c.name.as_str(), &c.span));
+    reject_duplicates("channel", chans, file, errors);
 }
 
 /// Report each declaration of a name already declared, of the same kind,

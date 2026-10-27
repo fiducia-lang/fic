@@ -167,8 +167,9 @@ pub type LocalVars = IdVec<LocalVarId, LocalVar>;
 /// Returns the declarations, the bodies, and the warnings (a body variable
 /// shadowing a local, a mapping or a const).
 ///
-/// A project with no program at all is the `.fis` alone, as
-/// [`build_data_layer`] builds it for the data layer.
+/// Two steps: the data layer ([`build_data_layer`]), then the programs on
+/// it; the vaddrs are laid out and the region rule checked once every
+/// mapping is in.
 ///
 /// # Errors
 ///
@@ -188,43 +189,59 @@ pub fn build<'s>(
     fiducia: &'s Fiducia,
     foreign: &mut ForeignModules,
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
-    resolve(fiducia, foreign, true)
-}
-
-/// Build the resolved AST of the `.fis` alone, for the data layer
-/// (`foreign::export`): its programs set aside, and only the rules the
-/// data layer needs checked. The system rules wait for [`build`], which
-/// checks them with the programs' mappings.
-///
-/// # Errors
-///
-/// As [`build`], less the system rules.
-pub fn build_data_layer(fiducia: &Fiducia) -> Result<(Rast, Diagnostics), Diagnostics> {
-    let system = Fiducia {
-        system: fiducia.system.clone(),
-        programs: Vec::new(),
-    };
-    resolve(&system, &mut ForeignModules::new(), false)
-}
-
-/// [`build`], the system rules checked when `system_rules`.
-fn resolve(
-    fiducia: &Fiducia,
-    foreign: &mut ForeignModules,
-    system_rules: bool,
-) -> Result<(Rast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     // A store already resolved against keeps its files and links, never
     // an earlier build's called functions.
     foreign.ffis = IdVec::new();
     let names = Names::new(fiducia, &mut errors);
-    let ids = mkids::allocate(fiducia, &names, &mut errors);
-    let mut env = system::resolve_system(&fiducia.system, &names, &ids, &mut errors);
+    let mut env = data_layer(fiducia, &names, &mut errors);
+    let bodies = programs(fiducia, &names, &mut env, foreign, &mut errors);
+    vaddr::allocate(&mut env, &mut errors);
+    check::regions(&env, &mut errors);
+    let warnings = Diagnostics::warnings(&mut errors);
+    Diagnostics::finish(errors, (Rast { env, bodies }, warnings))
+}
+
+/// Build the data layer alone, [`build`]'s first step: the `.fis`
+/// resolved, its programs not yet read (`foreign::export` types the
+/// headers the programs import from it).
+///
+/// # Errors
+///
+/// As [`build`], for the `.fis`'s declarations.
+pub fn build_data_layer(fiducia: &Fiducia) -> Result<(Rast, Diagnostics), Diagnostics> {
+    let mut errors = Vec::new();
+    let names = Names::new(fiducia, &mut errors);
+    let env = data_layer(fiducia, &names, &mut errors);
+    let rast = Rast {
+        env,
+        bodies: Bodies::default(),
+    };
+    let warnings = Diagnostics::warnings(&mut errors);
+    Diagnostics::finish(errors, (rast, warnings))
+}
+
+/// The `.fis` resolved into the environment, each declaration checked as
+/// it resolves: its ids, its declarations, its structs acyclic.
+fn data_layer(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) -> Env {
+    let ids = mkids::allocate(fiducia, names, errors);
+    system::resolve_system(&fiducia.system, names, &ids, errors)
+}
+
+/// Each PD's program resolved into `env`: its body, its locals and its
+/// mappings.
+fn programs(
+    fiducia: &Fiducia,
+    names: &Names<'_>,
+    env: &mut Env,
+    foreign: &mut ForeignModules,
+    errors: &mut Vec<Diagnostic>,
+) -> Bodies {
     let mut bodies = Bodies::default();
     let pds = &fiducia.system.protection_domains;
-    // A project with no program at all is the `.fis` alone, what the data
-    // layer is typed from; with programs, the front end binds one per PD,
-    // and only a hand-built project can be out of step.
+    // A project with no program at all is the `.fis` alone; with programs,
+    // the front end binds one per PD, and only a hand-built project can be
+    // out of step.
     if !fiducia.programs.is_empty() && fiducia.programs.len() != pds.len() {
         errors.push(Diagnostic::at(
             format!(
@@ -243,16 +260,11 @@ fn resolve(
             // name's first declaration has the program.
             continue;
         }
-        let body = program::resolve_program(pd, program, &mut env, &names, foreign, &mut errors);
-        bodies.push(body);
+        bodies.push(program::resolve_program(
+            pd, program, env, names, foreign, errors,
+        ));
     }
-    vaddr::allocate(&mut env, &mut errors);
-    check::data_layer(fiducia, &names, &mut errors);
-    if system_rules {
-        check::system(fiducia, &names, &env, &mut errors);
-    }
-    let warnings = Diagnostics::warnings(&mut errors);
-    Diagnostics::finish(errors, (Rast { env, bodies }, warnings))
+    bodies
 }
 
 /// The system's names, each to its id: a declaration's position in the

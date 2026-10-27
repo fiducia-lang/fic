@@ -12,7 +12,7 @@ use fic::ccfg::build as build_ccfg;
 use fic::emit::c::write as write_c;
 use fic::emit::dot::write_dot;
 use fic::emit::xta as emit_xta;
-use fic::frontend::{contracts, front_end, parse, resolve};
+use fic::frontend::{contracts, front_end, parse, parse_sources, resolve};
 use fic::image::Image;
 use fic::microkit::to_sdf;
 use fic::platform::require_supported;
@@ -164,8 +164,8 @@ fn main() -> Result<()> {
 
     // --check: front-end only, no artifact.
     if cli.check {
-        let (fiducia, mut foreign) = parse(input)?;
-        let front = front_end(&fiducia, &mut foreign)?;
+        let (fiducia, mut foreign, data) = parse(input)?;
+        let front = front_end(&fiducia, &mut foreign, data)?;
         contracts(&front, &foreign)?;
         run_infoflow(&front.tenv)?;
         maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles)?;
@@ -180,7 +180,7 @@ fn main() -> Result<()> {
         Some("rawast") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
             // Pre-resolve: dumps exactly what was parsed, no validation at all.
-            let (fiducia, _) = parse(input)?;
+            let fiducia = parse_sources(input)?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
         Some("ast") => {
@@ -188,46 +188,46 @@ fn main() -> Result<()> {
             // The front end still runs (so out-of-space/overlap/misaligned
             // vaddrs are caught here too), but writes nothing back onto the
             // AST: the dumped JSON shows exactly the vaddrs the user wrote.
-            let (fiducia, mut foreign) = parse(input)?;
-            let _front = front_end(&fiducia, &mut foreign)?;
+            let (fiducia, mut foreign, data) = parse(input)?;
+            let _front = front_end(&fiducia, &mut foreign, data)?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
         Some("rast") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
-            let (fiducia, mut foreign) = parse(input)?;
-            let resolved = resolve(&fiducia, &mut foreign)?;
+            let (fiducia, mut foreign, data) = parse(input)?;
+            let resolved = resolve(&fiducia, &mut foreign, data)?;
             emit_ast_json(&resolved, cli.output.as_ref())?;
         }
         Some("tast") => {
-            let (fiducia, mut foreign) = parse(input)?;
-            let front = front_end(&fiducia, &mut foreign)?;
+            let (fiducia, mut foreign, data) = parse(input)?;
+            let front = front_end(&fiducia, &mut foreign, data)?;
             emit_ast_json(&front, cli.output.as_ref())?;
         }
         Some("ccfg") => {
-            let (fiducia, mut foreign) = parse(input)?;
-            let front = front_end(&fiducia, &mut foreign)?;
+            let (fiducia, mut foreign, data) = parse(input)?;
+            let front = front_end(&fiducia, &mut foreign, data)?;
             let ccfg = build_ccfg(&front)?;
             emit_ast_json(&ccfg, cli.output.as_ref())?;
         }
         Some("c") => {
-            let (fiducia, mut foreign) = parse(input)?;
-            let front = front_end(&fiducia, &mut foreign)?;
+            let (fiducia, mut foreign, data) = parse(input)?;
+            let front = front_end(&fiducia, &mut foreign, data)?;
             run_infoflow(&front.tenv)?;
             let ccfg = build_ccfg(&front)?;
             write_c(input, &front, &ccfg, &foreign, cli.output.as_ref())?;
         }
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
-            let (fiducia, mut foreign) = parse(input)?;
-            let front = front_end(&fiducia, &mut foreign)?;
+            let (fiducia, mut foreign, data) = parse(input)?;
+            let front = front_end(&fiducia, &mut foreign, data)?;
             run_infoflow(&front.tenv)?;
             let out = output_path(input, "dot", cli.output.as_ref());
             write_dot(&front.tenv, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
         Some("xta") => {
-            let (fiducia, mut foreign) = parse(input)?;
-            let front = front_end(&fiducia, &mut foreign)?;
+            let (fiducia, mut foreign, data) = parse(input)?;
+            let front = front_end(&fiducia, &mut foreign, data)?;
             let contracts = contracts(&front, &foreign)?;
             run_infoflow(&front.tenv)?;
             let ccfg = build_ccfg(&front)?;
@@ -254,8 +254,8 @@ fn main() -> Result<()> {
 
             let out = output_path(input, "img", cli.output.as_ref());
             let image = Image::configure(input, board, build_profile, out)?;
-            let (fiducia, mut foreign) = parse(input)?;
-            let front = front_end(&fiducia, &mut foreign)?;
+            let (fiducia, mut foreign, data) = parse(input)?;
+            let front = front_end(&fiducia, &mut foreign, data)?;
             run_infoflow(&front.tenv)?;
             maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles)?;
 

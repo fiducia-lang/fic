@@ -14,6 +14,7 @@
 //! the AST can be dropped once it is built.
 
 pub mod body;
+mod data;
 pub mod env;
 pub mod expr;
 mod mkids;
@@ -25,7 +26,7 @@ mod validation;
 
 pub use body::{Bodies, Body, BodyVar, Comm, Event, EventBody, Proc, ProcBody, Stmt};
 pub use env::{
-    build, build_data_layer, Channel, Const, Env, Field, ForeignFn, LocalVar, LocalVars, Rast,
+    build, build_data, build_on, Channel, Const, Env, Field, ForeignFn, LocalVar, LocalVars, Rast,
     Struct,
 };
 pub use expr::{Expr, ExprKind};

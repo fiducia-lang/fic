@@ -16,43 +16,31 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use crate::ast::{self, Type};
-use crate::base::{
-    Buffer, ChannelEnd, Composition, FfnId, IdVec, Idx, Mapping, MappingId, PdId, TypeRef, VarRef,
-};
+use crate::ast;
+use crate::base::{Buffer, ChannelEnd, Composition, Idx, Mapping, PdId};
 #[cfg(test)]
-use crate::base::{ChanId, ConstId, Endpoint, MrId, StructId};
+use crate::base::{ChanId, ConstId, Endpoint, MrId, StructId, TypeRef, VarRef};
 use crate::error::Diagnostic;
 
 use super::env::{type_ref, Names};
-use super::expr::{lower, Scope};
 use super::mkids::Ids;
 use super::validation;
-use super::{Channel, Const, Env, Field, Struct};
+use super::{Channel, Env};
 
-/// Build the system half of the tree; `locals` is left empty.
+/// Resolve the system's objects into `env`, which holds the data layer
+/// already: its memory regions, protection domains (their IRQ ids),
+/// channels and composition, each validated as it resolves.
 pub(super) fn resolve_system(
     system: &ast::System,
     names: &Names<'_>,
     ids: &Ids,
+    env: &mut Env,
     errors: &mut Vec<Diagnostic>,
-) -> Env {
+) {
     let file = system.filename.as_str();
-    let mut env = Env {
-        file: file.to_owned(),
-        mrs: IdVec::new(),
-        pds: IdVec::new(),
-        chans: IdVec::new(),
-        structs: IdVec::new(),
-        consts: IdVec::new(),
-        composition: None,
-        irq_ids: (0..system.protection_domains.len())
-            .map(|pd| ids.irqs.get(&PdId::new(pd)).copied())
-            .collect(),
-        locals: IdVec::new(),
-        mappings: IdVec::new(),
-        ffis: IdVec::new(),
-    };
+    env.irq_ids = (0..system.protection_domains.len())
+        .map(|pd| ids.irqs.get(&PdId::new(pd)).copied())
+        .collect();
     for mr in &system.memory_regions {
         env.mrs.push(mr.clone());
     }
@@ -61,43 +49,12 @@ pub(super) fn resolve_system(
         report(validation::irq(pd, &mut irqs), file, errors);
         env.pds.push(pd.clone());
     }
-    for s in &system.structs {
-        report(validation::distinct_fields(s), file, errors);
-        match structure(s, names) {
-            Ok(s) => {
-                env.structs.push(s);
-            }
-            Err(faults) => report(faults, file, errors),
-        }
-    }
-    // A struct that did not resolve leaves the arena short of its ids.
-    if env.structs.len() == system.structs.len() {
-        validation::recursive_structs(&env, errors);
-    }
-    for c in &system.consts {
-        let ty = type_ref(&c.ty, names);
-        let value = lower(&c.value, &ConstScope(names, file), errors);
-        match (ty, value) {
-            (Ok(ty), Some(value)) => {
-                env.consts.push(Const {
-                    name: c.name.clone(),
-                    ty,
-                    value,
-                    span: c.span.clone(),
-                });
-            }
-            (Err(message), _) => {
-                errors.push(Diagnostic::at(message, c.span.clone(), file));
-            }
-            (Ok(_), None) => {}
-        }
-    }
     for (index, ch) in system.channels.iter().enumerate() {
         // An end with no id overflowed its PD, which `mkids.rs` reported.
         let ends = ids.ends.get(&index).copied().unwrap_or_default();
-        match channel(ch, names, ends, &mut env) {
+        match channel(ch, names, ends, env) {
             Ok(chan) => {
-                report(validation::channel(ch, &chan, &env), file, errors);
+                report(validation::channel(ch, &chan, env), file, errors);
                 env.chans.push(chan);
             }
             Err(faults) => report(faults, file, errors),
@@ -122,43 +79,16 @@ pub(super) fn resolve_system(
             );
         }
     }
-    env
 }
 
 /// A message and the span it is reported at.
 pub(super) type Fault = (String, Range<usize>);
 
 /// Report each fault in `file`.
-fn report(faults: Vec<Fault>, file: &str, errors: &mut Vec<Diagnostic>) {
+pub(super) fn report(faults: Vec<Fault>, file: &str, errors: &mut Vec<Diagnostic>) {
     for (message, span) in faults {
         errors.push(Diagnostic::at(message, span, file));
     }
-}
-
-/// A struct; each field whose type does not resolve is reported at the
-/// field.
-fn structure(s: &ast::StructDecl, names: &Names<'_>) -> Result<Struct, Vec<Fault>> {
-    let fields: Vec<_> = s
-        .fields
-        .iter()
-        .map(|f| {
-            let ty = type_ref(&f.ty, names).map_err(|m| (m, f.span.clone()))?;
-            Ok(Field {
-                name: f.name.clone(),
-                ty,
-                span: f.span.clone(),
-            })
-        })
-        .collect();
-    if fields.iter().any(Result::is_err) {
-        return Err(fields.into_iter().filter_map(Result::err).collect());
-    }
-    let fields = fields.into_iter().flatten().collect();
-    Ok(Struct {
-        name: s.name.clone(),
-        fields,
-        span: s.span.clone(),
-    })
 }
 
 /// A channel, its ends resolved and its buffer, if it has one, mapped at
@@ -238,30 +168,6 @@ fn pd(name: &str, names: &Names<'_>) -> Result<PdId, String> {
         .ok_or_else(|| format!("protection domain '{name}' is not declared"))
 }
 
-/// A const's value sees the system consts and nothing else.
-struct ConstScope<'a, 's>(&'a Names<'s>, &'a str);
-
-impl Scope for ConstScope<'_, '_> {
-    fn var(&self, name: &str) -> Option<VarRef> {
-        self.0.consts.get(name).map(|&c| VarRef::Const(c))
-    }
-    fn mapping(&self, _: &str) -> Option<MappingId> {
-        None
-    }
-    fn callee(&self, alias: &str, name: &str) -> Result<FfnId, String> {
-        Err(format!("a constant cannot call '{alias}.{name}'"))
-    }
-    fn type_ref(&self, ty: &Type) -> Result<TypeRef, String> {
-        type_ref(ty, self.0)
-    }
-    fn file(&self) -> &str {
-        self.1
-    }
-    fn context(&self) -> &'static str {
-        ""
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -320,7 +226,25 @@ mod tests {
 
     #[test]
     fn an_undeclared_name_is_reported_where_it_is_written() {
-        let fis = "struct S { a: Ghost; b: Phantom[2]; }
+        // The data layer's faults stop the build before the system's.
+        let fis = "struct S { a: Ghost; b: Phantom[2]; }";
+        let err = built(fis, &[]).expect_err("rejected");
+        let at: Vec<(&str, &str)> = err
+            .0
+            .iter()
+            .map(|d| (d.message(), fis[d.span().start..].trim_start()))
+            .collect();
+        for (message, written) in [
+            ("struct 'Ghost' is not declared", "a: Ghost"),
+            ("struct 'Phantom' is not declared", "b: Phantom"),
+        ] {
+            assert!(
+                at.iter()
+                    .any(|(m, s)| m.contains(message) && s.starts_with(written)),
+                "`{message}` not at `{written}` in {at:#?}"
+            );
+        }
+        let fis = "struct S { a: uint8; }
             MemoryRegion ring(0x1000);
             ProtectionDomain a(1);
             Chan c = a --> nobody;
@@ -333,8 +257,6 @@ mod tests {
             .map(|d| (d.message(), fis[d.span().start..].trim_start()))
             .collect();
         for (message, written) in [
-            ("struct 'Ghost' is not declared", "a: Ghost"),
-            ("struct 'Phantom' is not declared", "b: Phantom"),
             ("protection domain 'nobody' is not declared", "nobody"),
             ("protection domain 'ghost' is not declared", "ghost"),
             ("memory region 'nowhere' is not declared", "Chan d"),

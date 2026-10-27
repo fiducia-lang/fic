@@ -446,7 +446,7 @@ mod tests {
     use super::*;
     use crate::ast::Fiducia;
     use crate::base::{ChanId, Idx, PdId};
-    use crate::frontend::front_end;
+    use crate::frontend::{front_end, DataLayer};
     use crate::rast::build;
     use crate::rast::env::ast_of;
     use crate::tast::build as build_tast;
@@ -567,7 +567,8 @@ mod tests {
                 "ProtectionDomain pd1(100, 32, 1000, 100000);\nLow MemoryRegion mr1(0x1000);",
                 &[("pd1", &program)],
             );
-            let front = front_end(&fiducia, &mut ForeignModules::new()).unwrap();
+            let data = DataLayer::build(&fiducia).unwrap();
+            let front = front_end(&fiducia, &mut ForeignModules::new(), data).unwrap();
             to_sdf(&config, &front.tenv).unwrap()
         };
         // Microkit keeps `SysSetVarKind` private: read the kind's Debug form.

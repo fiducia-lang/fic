@@ -181,27 +181,71 @@ pub(super) struct Typed {
 ///
 /// Returns the typed AST and the warnings.
 ///
-/// The declarations are typed first, then every program's variables, then
-/// the bodies: a body's diagnostics follow the declarations' fixes, and a
-/// reference checks its arguments against another body's parameters.
+/// Two steps: the data layer ([`build_data`]), then the system and every
+/// program on it ([`build_on`]): a body's diagnostics follow the
+/// declarations' fixes, and a reference checks its arguments against
+/// another body's parameters.
+///
+/// # Errors
+///
+/// As [`build_data`], then as [`build_on`].
+pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
+    let (data, mut warnings) = build_data(&rast.env)?;
+    let (tast, more) = build_on(rast, data)?;
+    warnings.0.extend(more.0);
+    Ok((tast, warnings))
+}
+
+/// Type the data layer of `env`, [`build`]'s first step: its consts
+/// folded, its structs laid out, in a typed environment with no system or
+/// program yet (what the headers are written from). Returns it and its
+/// warnings.
 ///
 /// # Errors
 ///
 /// A const that does not fold or fit its declared type, a struct with no
-/// fixed size, a declared type whose array length does not fold; then a
-/// variable
-/// whose type does not lower; then an expression or statement that does
-/// not type.
-pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
+/// fixed size, a declared type whose array length does not fold.
+pub fn build_data(env: &Env) -> Result<(TyEnv, Diagnostics), Diagnostics> {
+    let mut errors = Vec::new();
+    let layouts = Layouts::new(env);
+    let consts = system::type_consts(env, &layouts, &mut errors);
+    let values: Values = consts.iter().map(|c| c.as_ref().map(|c| c.value)).collect();
+    let structs = layouts.lay_out(&values, &mut errors);
+    let warnings = Diagnostics::warnings(&mut errors);
+    if !errors.is_empty() {
+        return Err(failed(errors));
+    }
+    let tenv = TyEnv {
+        file: env.file.clone(),
+        mrs: IdVec::new(),
+        pds: IdVec::new(),
+        chans: IdVec::new(),
+        structs: complete(&structs),
+        consts: complete(&consts),
+        composition: None,
+        irq_ids: IdVec::new(),
+        locals: IdVec::new(),
+        mappings: IdVec::new(),
+        ffis: IdVec::new(),
+    };
+    Ok((tenv, warnings))
+}
+
+/// Type `rast` on its data layer typed by [`build_data`], taking both
+/// over: [`build`]'s second step, the system's channels, every program's
+/// variables, then the bodies.
+///
+/// # Errors
+///
+/// A channel payload or a variable whose type does not lower; then an
+/// expression or statement that does not type.
+pub fn build_on(rast: Rast, data: TyEnv) -> Result<(Tast, Diagnostics), Diagnostics> {
     let Rast {
         env,
         bodies: mut rast,
     } = rast;
     let mut errors = Vec::new();
-    let layouts = Layouts::new(&env);
-    let consts = system::type_consts(&env, &layouts, &mut errors);
-    let values: Values = consts.iter().map(|c| c.as_ref().map(|c| c.value)).collect();
-    let structs = layouts.lay_out(&values, &mut errors);
+    let values: Values = data.consts.iter().map(|c| Some(c.value)).collect();
     let chans = system::type_channels(&env, &values, &mut errors);
     let locals: Vec<Option<LocalVars>> = env
         .locals
@@ -213,8 +257,8 @@ pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
         return Err(failed(errors));
     }
     let typed = Typed {
-        consts: complete(&consts),
-        structs: complete(&structs),
+        consts: data.consts,
+        structs: data.structs,
         chans: complete(&chans),
         locals: locals.into_iter().map(|l| l.expect("typed")).collect(),
         ffis: program::type_ffis(&env, &values),
@@ -422,17 +466,26 @@ mod tests {
         assert_eq!(json["structs"][0]["size"], 1);
     }
 
+    /// Every data layer error is reported together, and stops the build
+    /// before a program's variables are typed on it; those are reported
+    /// once the data layer types.
     #[test]
-    fn every_declaration_error_is_reported_before_the_build_fails() {
+    fn every_data_layer_error_is_reported_before_the_build_fails() {
         let err = built(
             "const A: int = B;\nconst B: int = 2;\nstruct S { n: int; }\nProtectionDomain a(1);",
             &[("a", "x: byte[A];")],
         )
         .expect_err("rejected");
         let messages: Vec<&str> = err.0.iter().map(Diagnostic::message).collect();
-        assert_eq!(messages.len(), 3, "{messages:?}");
+        assert_eq!(messages.len(), 2, "{messages:?}");
         assert!(messages[0].starts_with("constant 'A':"), "{messages:?}");
         assert!(messages[1].starts_with("struct 'S':"), "{messages:?}");
-        assert!(messages[2].starts_with("variable 'x':"), "{messages:?}");
+        let err = built(
+            "const A: bool = true;\nProtectionDomain a(1);",
+            &[("a", "x: byte[A];")],
+        )
+        .expect_err("rejected");
+        let messages: Vec<&str> = err.0.iter().map(Diagnostic::message).collect();
+        assert!(messages[0].starts_with("variable 'x':"), "{messages:?}");
     }
 }

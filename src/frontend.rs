@@ -24,9 +24,9 @@ use crate::foreign::{
 };
 use crate::microkit::EntryPoints;
 use crate::parser::{format_errors, parse_program, parse_system};
-use crate::rast::{build as build_rast, Rast};
+use crate::rast::{self, Env, Rast};
 use crate::tast::check::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec};
-use crate::tast::{build as build_tast, Tast};
+use crate::tast::{self, Tast, TyEnv};
 
 /// The one `.fis` of `dir`, and the stems of the `.fi` files beside it
 /// (seen in the same listing, kept for the stray warning).
@@ -169,11 +169,40 @@ pub fn check_imports(program: &Program, text: &str) -> Result<(), Vec<Diagnostic
     }
 }
 
+/// A project's data layer, its structs and consts, built once: the
+/// environment holding it (`rast::build_data`) and the same typed
+/// (`tast::build_data`). The headers are written from it, and the system
+/// and the programs are built on it.
+#[derive(Debug)]
+pub struct DataLayer {
+    env: Env,
+    tenv: TyEnv,
+}
+
+impl DataLayer {
+    /// Build `fiducia`'s data layer, printing its warnings.
+    ///
+    /// # Errors
+    ///
+    /// A struct or const that does not resolve or type.
+    pub fn build(fiducia: &Fiducia) -> Result<Self> {
+        let (env, mut warnings) = rast::build_data(fiducia)?;
+        let (tenv, more) = tast::build_data(&env)?;
+        warnings.0.extend(more.0);
+        if !warnings.is_empty() {
+            eprintln!("{warnings}");
+        }
+        Ok(Self { env, tenv })
+    }
+}
+
 /// Parse a Fiducia directory and load what its programs import:
-/// [`parse_sources`], the data-layer headers written, then the imports read.
-pub fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules)> {
+/// [`parse_sources`], the data layer built and its headers written, then
+/// the imports read.
+pub fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules, DataLayer)> {
     let fiducia = parse_sources(dir)?;
-    let include = write_include(dir, &fiducia)?;
+    let data = DataLayer::build(&fiducia)?;
+    let include = write_include(dir, &fiducia, &data.tenv)?;
     let foreign = load_foreign(dir, &include, &fiducia)?;
 
     eprintln!(
@@ -182,12 +211,13 @@ pub fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules)> {
         foreign.len()
     );
 
-    Ok((fiducia, foreign))
+    Ok((fiducia, foreign, data))
 }
 
-/// Write `include/gen/` ([`crate::foreign::export`]); return `<project>/include`.
-fn write_include(dir: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
-    let include = export(dir, fiducia)?;
+/// Write `include/gen/` from the typed data layer `tenv`
+/// ([`crate::foreign::export`]); return `<project>/include`.
+fn write_include(dir: &Path, fiducia: &Fiducia, tenv: &TyEnv) -> Result<PathBuf> {
+    let include = export(dir, fiducia, tenv)?;
     if include.join("gen").is_dir() {
         eprintln!(
             "  \u{2713} Wrote the data-layer headers to {}",
@@ -197,10 +227,15 @@ fn write_include(dir: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
     Ok(include)
 }
 
-/// Build the resolved AST: declare, resolve, lay out vaddrs, check the
-/// system rules.
-pub fn resolve(fiducia: &Fiducia, foreign: &mut ForeignModules) -> Result<Rast> {
-    let (rast, warnings) = build_rast(fiducia, foreign)?;
+/// Build the resolved AST on `data`: the system and the programs
+/// resolved, the vaddrs laid out, the system validated.
+pub fn resolve(fiducia: &Fiducia, foreign: &mut ForeignModules, data: DataLayer) -> Result<Rast> {
+    resolved(fiducia, foreign, data.env)
+}
+
+/// [`resolve`] on the environment holding the data layer.
+fn resolved(fiducia: &Fiducia, foreign: &mut ForeignModules, env: Env) -> Result<Rast> {
+    let (rast, warnings) = rast::build_on(fiducia, env, foreign)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");
     }
@@ -210,11 +245,12 @@ pub fn resolve(fiducia: &Fiducia, foreign: &mut ForeignModules) -> Result<Rast> 
     Ok(rast)
 }
 
-/// Run the passes in order: [`resolve`], typing (the environment taken
-/// over: constants folded, structs laid out, every declaration and body
-/// typed), then the process bodies' shape checks.
-pub fn front_end(fiducia: &Fiducia, foreign: &mut ForeignModules) -> Result<Tast> {
-    let (tast, warnings) = build_tast(resolve(fiducia, foreign)?)?;
+/// Run the passes in order on `data`: [`resolve`], typing (the system and
+/// every program on the typed data layer), then the process bodies' shape
+/// checks.
+pub fn front_end(fiducia: &Fiducia, foreign: &mut ForeignModules, data: DataLayer) -> Result<Tast> {
+    let rast = resolved(fiducia, foreign, data.env)?;
+    let (tast, warnings) = tast::build_on(rast, data.tenv)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");
     }

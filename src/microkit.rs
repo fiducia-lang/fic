@@ -567,8 +567,8 @@ mod tests {
                 "ProtectionDomain pd1(100, 32, 1000, 100000);\nLow MemoryRegion mr1(0x1000);",
                 &[("pd1", &program)],
             );
-            let data = Common::build(&fiducia).unwrap();
-            let front = front_end(&fiducia, &mut ForeignModules::new(), data).unwrap();
+            let common = Common::build(&fiducia).unwrap();
+            let front = front_end(&fiducia, &mut ForeignModules::new(), common).unwrap();
             to_sdf(&config, &front.tenv).unwrap()
         };
         // Microkit keeps `SysSetVarKind` private: read the kind's Debug form.

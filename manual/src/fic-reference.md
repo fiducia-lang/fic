@@ -22,7 +22,7 @@ setvars, and packs the loader, seL4 kernel, and PD ELFs into
 `<project>.img`. This requires `--board` / `--build-profile` and the
 `MICROKIT_SDK` / `GCC` / `LD` environment.
 
-With `--check`, `fic` stops after the front-end — parse, data-layer
+With `--check`, `fic` stops after the front-end — parse, common
 resolution, name resolution, vaddr materialization, information-flow
 typecheck, WF2 acyclicity — and reports diagnostics without writing
 any output (the `cargo check` of Fiducia):
@@ -30,7 +30,7 @@ any output (the `cargo check` of Fiducia):
 ```console
 $ fic demo/datadiode/ --check
   ✓ Parsed 1 system + 3 program files
-  ✓ Resolved data layer (2 structs, 1 consts)
+  ✓ Resolved the common (2 structs, 1 consts)
   ✓ Resolved names
   ✓ Resolved mapping vaddrs
   ✓ Type-checked information flow
@@ -46,7 +46,7 @@ representation:
 |--------|----------------------|-------------|
 | `rawast` | stdout / `-o` | Parsed AST as JSON, before validation. |
 | `ast` | stdout / `-o` | Validated AST as JSON (vaddrs allocated, names resolved). |
-| `c` | `<project>/build/gen/` | Generated per-PD C state machines plus `<pd>_types.h`; they include the data layer from `<project>/include/gen/types.h`, written on every run. No image is built. |
+| `c` | `<project>/build/gen/` | Generated per-PD C state machines plus `<pd>_types.h`; they include the common from `<project>/include/gen/types.h`, written on every run. No image is built. |
 | `sdf` | `<project>.system` | SDF IR as XML — debug bridge for Microkit developers. |
 | `dot` | `<project>.dot` | Graphviz topology graph. Render with `dot -Tpng <project>.dot -o topology.png`. |
 | `xta` | `<project>.xml` | UPPAAL XTA model. Queries are user-authored — see [`fire verify`](fire-verify.md#writing-queries). |

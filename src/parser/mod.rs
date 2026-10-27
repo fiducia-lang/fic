@@ -7,13 +7,13 @@
 //! # Module Organization
 //!
 //! - [`allocator`]: Virtual address and channel ID allocation
-//! - `data`: Data-layer grammar (struct/const declarations), shared by the
+//! - `common`: the common's grammar (struct/const declarations), shared by the
 //!   `.fis` and `.fi` surfaces
 //! - [`expr`]: Expression grammar
 //! - [`lexer`]: Shared lexer primitives (keywords, tokens, identifiers, comments)
 //! - [`program`]: Grammar rules for `.fi` files
 //! - [`statement`]: Statement grammar (variable declarations, assignments, calls)
-//! - [`system`]: Grammar rules for `.fis` files, including channel and data-layer
+//! - [`system`]: Grammar rules for `.fis` files, including channel and common
 //!   (struct/const) declarations — all top-level `.fis` items
 //! - [`types`]: Type expression grammar and information flow security label keywords
 //! - [`crate::ast`]: AST node type definitions
@@ -41,7 +41,7 @@ pub mod expr;
 pub mod statement;
 pub mod types;
 
-mod data;
+mod common;
 mod recovery;
 
 pub mod event;

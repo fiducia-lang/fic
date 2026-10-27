@@ -39,7 +39,7 @@ evt tally: {
 
 `fic` lowers `dbg` to Microkit's debug calls, and the model leaves it out.
 So no C file talks to Microkit: `pingpong.c` includes only `<stdint.h>` and
-the generated data-layer header, and Frama-C, which cannot preprocess
+the common's generated header, and Frama-C, which cannot preprocess
 Microkit's headers, parses it and proves it.
 
 ### Where the round bound lives

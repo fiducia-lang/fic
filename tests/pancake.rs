@@ -82,8 +82,8 @@ fn test_pingpongpan_front_end_needs_no_toolchain() {
 #[test]
 fn test_pingpongpan_contracts() {
     let (fiducia, mut foreign) = project();
-    let data = Common::build(&fiducia).expect("data layer");
-    let front = front_end(&fiducia, &mut foreign, data).expect("front end");
+    let common = Common::build(&fiducia).expect("common");
+    let front = front_end(&fiducia, &mut foreign, common).expect("front end");
     let contracts = extract(&front, &foreign).expect("contracts build");
 
     // Ping imports `pingpong.pnk`: one file, two called functions, two

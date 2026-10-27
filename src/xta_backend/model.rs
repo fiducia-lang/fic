@@ -1,7 +1,7 @@
 //! Fiducia → UPPAAL NTA transpilation.
 //!
 //! Three passes over `tast`, beside the Ccfg:
-//! 1. data-layer constants → global declarations;
+//! 1. common constants → global declarations;
 //! 2. channels → global declarations (async ones relayed by the
 //!    `ChannelAutogen` template);
 //! 3. each PD → one template: its `Orchestration` (one graph per entry
@@ -59,7 +59,7 @@ pub fn transpile(tast: &Tast, ccfg: &System, contracts: &ContractTable) -> Nta {
     let mut ch_template = transpile_channel_template();
     let ch_instance = "ChannelAutogen".to_owned();
 
-    // Pass 0: data-layer constants → global declarations, folded to
+    // Pass 0: common constants → global declarations, folded to
     // their values (guard expressions reference them by name).
     for c in tenv.consts.iter() {
         nta.global_declarations.push(const_decl(&c.name, &c.value));
@@ -150,7 +150,7 @@ fn self_loop(id: &str, guard: Option<String>, sync: String, update: String) -> T
     }
 }
 
-/// `const int N = 5;` — a folded data-layer constant.
+/// `const int N = 5;` — a folded common constant.
 fn const_decl(name: &str, value: &ConstValue) -> GlobalDecl {
     // The model's integers are UPPAAL's (`Expr::Int`); a fic value of any
     // width is one of them.

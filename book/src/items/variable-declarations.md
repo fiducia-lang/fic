@@ -65,7 +65,7 @@ declared variable has a concrete, storable type.
 ## Struct types and arrays
 
 ```text
-pkt: Slot           // user-defined struct — declared in the .fis data layer
+pkt: Slot           // user-defined struct — declared in the .fis's common
 buf: uint8[16]       // fixed-size array — length is a literal or const name
 ```
 

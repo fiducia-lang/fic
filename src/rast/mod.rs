@@ -14,7 +14,6 @@
 //! the AST can be dropped once it is built.
 
 pub mod body;
-mod check;
 pub mod env;
 pub mod expr;
 mod mkids;
@@ -22,6 +21,7 @@ pub mod program;
 pub mod scope;
 pub mod system;
 mod vaddr;
+mod validation;
 
 pub use body::{Bodies, Body, BodyVar, Comm, Event, EventBody, Proc, ProcBody, Stmt};
 pub use env::{

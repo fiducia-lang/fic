@@ -169,55 +169,45 @@ pub fn check_imports(program: &Program, text: &str) -> Result<(), Vec<Diagnostic
     }
 }
 
-/// A project's common, its structs and consts, built once: the
-/// environment holding it (`rast::build_common`) and the same typed
-/// (`tast::build_common`). The headers are written from it, and the system
-/// and the programs are built on it.
-#[derive(Debug)]
-pub struct Common {
-    env: Env,
-    tenv: TyEnv,
-}
-
-impl Common {
-    /// Build `fiducia`'s common, printing its warnings.
-    ///
-    /// # Errors
-    ///
-    /// A struct or const that does not resolve or type.
-    pub fn build(fiducia: &Fiducia) -> Result<Self> {
-        let (env, mut warnings) = rast::build_common(fiducia)?;
-        let (tenv, more) = tast::build_common(&env)?;
-        warnings.0.extend(more.0);
-        if !warnings.is_empty() {
-            eprintln!("{warnings}");
-        }
-        Ok(Self { env, tenv })
+/// Build `ast`'s common, printing its warnings: the environment holding
+/// it (`rast::build_common`) and the same typed (`tast::build_common`),
+/// what the system and the programs are built on.
+///
+/// # Errors
+///
+/// A struct or const that does not resolve or type.
+pub fn common(ast: &Fiducia) -> Result<(Env, TyEnv)> {
+    let (env, mut warnings) = rast::build_common(ast)?;
+    let (tenv, more) = tast::build_common(&env)?;
+    warnings.0.extend(more.0);
+    if !warnings.is_empty() {
+        eprintln!("{warnings}");
     }
+    Ok((env, tenv))
 }
 
 /// Parse a Fiducia directory and load what its programs import:
-/// [`parse_sources`], the common built and its headers
-/// written, then the imports read.
-pub fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules, Common)> {
-    let fiducia = parse_sources(dir)?;
-    let common = Common::build(&fiducia)?;
-    let include = write_include(dir, &fiducia, &common.tenv)?;
-    let foreign = load_foreign(dir, &include, &fiducia)?;
+/// [`parse_sources`], its [`common`] built and its headers written, then
+/// the imports read. Returns the AST, the imports and the common.
+pub fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules, Env, TyEnv)> {
+    let ast = parse_sources(dir)?;
+    let (env, tenv) = common(&ast)?;
+    let include = write_include(dir, &ast, &tenv)?;
+    let foreign = load_foreign(dir, &include, &ast)?;
 
     eprintln!(
         "  \u{2713} Parsed 1 system + {} program files + {} foreign module(s)",
-        fiducia.programs.len(),
+        ast.programs.len(),
         foreign.len()
     );
 
-    Ok((fiducia, foreign, common))
+    Ok((ast, foreign, env, tenv))
 }
 
 /// Write `include/gen/` from the typed common `tenv`
 /// ([`crate::foreign::export`]); return `<project>/include`.
-fn write_include(dir: &Path, fiducia: &Fiducia, tenv: &TyEnv) -> Result<PathBuf> {
-    let include = export(dir, fiducia, tenv)?;
+fn write_include(dir: &Path, ast: &Fiducia, tenv: &TyEnv) -> Result<PathBuf> {
+    let include = export(dir, ast, tenv)?;
     if include.join("gen").is_dir() {
         eprintln!(
             "  \u{2713} Wrote the common's headers to {}",
@@ -227,24 +217,22 @@ fn write_include(dir: &Path, fiducia: &Fiducia, tenv: &TyEnv) -> Result<PathBuf>
     Ok(include)
 }
 
-/// Build the resolved AST on the common: the system,
-/// then the programs, each stage's faults reported before the next.
-pub fn resolve(fiducia: &Fiducia, foreign: &mut ForeignModules, common: Common) -> Result<Rast> {
-    Ok(resolved(fiducia, foreign, common)?.0)
-}
-
-/// [`resolve`], returning beside the resolved AST the system typed on the
-/// common, for typing the programs.
-fn resolved(
-    fiducia: &Fiducia,
+/// Build the resolved AST on the common, `env` and `tenv` typed: the
+/// system (resolved and typed), the programs, then the vaddrs, each stage's
+/// faults reported before the next. Returns it and the system typed, for
+/// typing the programs.
+pub fn resolve(
+    ast: &Fiducia,
     foreign: &mut ForeignModules,
-    common: Common,
+    env: Env,
+    tenv: TyEnv,
 ) -> Result<(Rast, TyEnv)> {
-    let (env, mut warnings) = rast::build_system(fiducia, common.env)?;
-    let (tenv, more) = tast::build_system(&env, common.tenv)?;
+    let (env, mut warnings) = rast::build_system(ast, env)?;
+    let (tenv, more) = tast::build_system(&env, tenv)?;
     warnings.0.extend(more.0);
-    let (rast, more) = rast::build_programs(fiducia, env, foreign)?;
+    let (rast, more) = rast::build_programs(ast, env, foreign)?;
     warnings.0.extend(more.0);
+    let rast = rast::lay_out(rast)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");
     }
@@ -254,11 +242,15 @@ fn resolved(
     Ok((rast, tenv))
 }
 
-/// Run the passes in order on the common: [`resolve`],
-/// typing (every program on the typed system), then the process bodies'
-/// shape checks.
-pub fn front_end(fiducia: &Fiducia, foreign: &mut ForeignModules, common: Common) -> Result<Tast> {
-    let (rast, tenv) = resolved(fiducia, foreign, common)?;
+/// Run the passes in order on the common: [`resolve`], typing (every
+/// program on the typed system), then the process bodies' shape checks.
+pub fn front_end(
+    ast: &Fiducia,
+    foreign: &mut ForeignModules,
+    env: Env,
+    tenv: TyEnv,
+) -> Result<Tast> {
+    let (rast, tenv) = resolve(ast, foreign, env, tenv)?;
     let (tast, warnings) = tast::build_programs(rast, tenv)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");
@@ -315,13 +307,13 @@ mod tests {
             "order",
             &[("sys.fis", FIS), ("b.fi", "x: int;"), ("a.fi", "")],
         );
-        let fiducia = parse_sources(&dir).expect("parses");
-        let pds = &fiducia.system.protection_domains;
-        assert_eq!(fiducia.programs.len(), 2);
+        let ast = parse_sources(&dir).expect("parses");
+        let pds = &ast.system.protection_domains;
+        assert_eq!(ast.programs.len(), 2);
         assert_eq!(pds[0].fi, dir.join("a.fi"));
         assert_eq!(pds[1].fi, dir.join("b.fi"));
-        assert!(fiducia.programs[0].vars.is_empty());
-        assert_eq!(fiducia.programs[1].vars.len(), 1);
+        assert!(ast.programs[0].vars.is_empty());
+        assert_eq!(ast.programs[1].vars.len(), 1);
     }
 
     #[test]
@@ -364,8 +356,8 @@ mod tests {
                 ("scratch.fi", "this is not a program {{{"),
             ],
         );
-        let fiducia = parse_sources(&dir).expect("the stray is not parsed");
-        assert_eq!(fiducia.programs.len(), 2);
+        let ast = parse_sources(&dir).expect("the stray is not parsed");
+        assert_eq!(ast.programs.len(), 2);
     }
 
     #[test]
@@ -399,8 +391,8 @@ mod tests {
                 ),
             ],
         );
-        let fiducia = parse_sources(&dir).expect("parses");
-        let kinds: Vec<_> = fiducia.programs[0]
+        let ast = parse_sources(&dir).expect("parses");
+        let kinds: Vec<_> = ast.programs[0]
             .imports
             .iter()
             .map(|i| ForeignKind::of(&i.path))

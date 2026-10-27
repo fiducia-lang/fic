@@ -493,6 +493,7 @@ mod tests {
     use crate::ast::Fiducia;
     use crate::ccfg::build as build_ccfg;
     use crate::foreign::{ForeignLang, ForeignModules};
+    use crate::frontend::common;
     use crate::parser::parse_foreign;
     use crate::rast::build as build_rast;
     use crate::rast::env::ast_of;
@@ -507,8 +508,9 @@ mod tests {
     /// The front end over `foreign`, then the C files.
     fn generated(fiducia: &Fiducia, mut foreign: ForeignModules) -> Result<Vec<CFile>> {
         foreign.bind(fiducia);
-        let (rast, _) = build_rast(fiducia, &mut foreign).expect("resolved AST");
-        let (tast, _) = build_tast(rast).map_err(|e| anyhow!("{e}"))?;
+        let (env, tenv) = common(fiducia).expect("common");
+        let (rast, _) = build_rast(fiducia, env, &mut foreign).expect("resolved AST");
+        let (tast, _) = build_tast(rast, tenv).map_err(|e| anyhow!("{e}"))?;
         let ccfg = build_ccfg(&tast)?;
         generate(&tast, &ccfg, &foreign)
     }

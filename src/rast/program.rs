@@ -330,7 +330,7 @@ mod tests {
         BodyVarId, BodyVarKind, EventId, FfnId, LocalVarId, ModuleId, MrId, PdId, StructId,
     };
     use crate::error::Diagnostics;
-    use crate::rast::env::{ast_of, build, built, built_with, store};
+    use crate::rast::env::{ast_of, build, build_common, built, built_with, store};
     use crate::rast::{ExprKind, Rast, Stmt};
 
     const FIS: &str = "struct Slot { seq: uint16; }
@@ -492,9 +492,10 @@ mod tests {
 
     #[test]
     fn a_call_resolves_to_the_read_function_or_is_reported() {
-        let fiducia = ast_of(FIS, &[("a", A)]);
-        let mut foreign = store(&fiducia, &[("x.pnk", X_PNK)]);
-        let (Rast { env, bodies }, _) = build(&fiducia, &mut foreign).expect("builds");
+        let ast = ast_of(FIS, &[("a", A)]);
+        let mut foreign = store(&ast, &[("x.pnk", X_PNK)]);
+        let (env, _) = build_common(&ast).expect("builds the common");
+        let (Rast { env, bodies }, _) = build(&ast, env, &mut foreign).expect("builds");
         let b = &bodies[PdId::new(0)];
         let Stmt::Call(call) = &b.events[EventId::new(0)].body[0] else {
             panic!("x.f(p)");

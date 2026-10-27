@@ -32,7 +32,11 @@ use crate::base::{
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::ForeignModules;
 
-use super::{common, mkids, program, system, vaddr, validation};
+use super::common::resolve_common;
+use super::program::resolve_program;
+use super::system::resolve_system;
+use super::validation::{mapped_buffers, shared_buffers};
+use super::{mkids, vaddr};
 use super::{Bodies, Expr};
 
 /// The resolved AST: the environment and the bodies.
@@ -160,16 +164,17 @@ pub struct LocalVar {
 /// A program's local variables, in source order.
 pub type LocalVars = IdVec<LocalVarId, LocalVar>;
 
-/// Build the resolved AST of a project the front end has checked, over
-/// the store of the files its imports loaded, recording in it where each
-/// called function is (`ffis`).
+/// Build the resolved AST of a project the front end has checked on `env`,
+/// which holds its common ([`build_common`]), over the store of the files
+/// its imports loaded, recording in it where each called function is
+/// (`ffis`).
 ///
 /// Returns the declarations, the bodies, and the warnings (a body variable
 /// shadowing a local, a mapping or a const).
 ///
-/// Three stages, each reporting its faults before the next starts: the
-/// common ([`build_common`]), the system ([`build_system`]), the programs
-/// ([`build_programs`]).
+/// The system ([`build_system`]), the programs ([`build_programs`]), then
+/// the vaddrs ([`lay_out`]), each stage reporting its faults before the
+/// next starts.
 ///
 /// # Errors
 ///
@@ -185,15 +190,15 @@ pub type LocalVars = IdVec<LocalVarId, LocalVar>;
 /// - a body variable redeclared in scope;
 /// - an assignment to a carrier or a const;
 /// - an entry point with parameters.
-pub fn build<'s>(
-    fiducia: &'s Fiducia,
+pub fn build(
+    ast: &Fiducia,
+    env: Env,
     foreign: &mut ForeignModules,
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
-    let (env, mut warnings) = build_common(fiducia)?;
-    let (env, more) = build_system(fiducia, env)?;
+    let (env, mut warnings) = build_system(ast, env)?;
+    let (rast, more) = build_programs(ast, env, foreign)?;
     warnings.0.extend(more.0);
-    let (rast, more) = build_programs(fiducia, env, foreign)?;
-    warnings.0.extend(more.0);
+    let rast = lay_out(rast)?;
     Ok((rast, warnings))
 }
 
@@ -205,17 +210,17 @@ pub fn build<'s>(
 ///
 /// A struct or const declared twice or that does not resolve, a struct's
 /// field repeated, a struct containing itself.
-pub fn build_common(fiducia: &Fiducia) -> Result<(Env, Diagnostics), Diagnostics> {
+pub fn build_common(ast: &Fiducia) -> Result<(Env, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
-    let system = &fiducia.system;
+    let system = &ast.system;
     let file = system.filename.as_str();
     let structs = system.structs.iter().map(|s| (s.name.as_str(), &s.span));
     reject_duplicates("struct", structs, file, &mut errors);
     let consts = system.consts.iter().map(|c| (c.name.as_str(), &c.span));
     reject_duplicates("constant", consts, file, &mut errors);
-    let names = Names::new(fiducia);
+    let names = Names::new(ast);
     let mut env = Env {
-        file: fiducia.system.filename.clone(),
+        file: ast.system.filename.clone(),
         mrs: IdVec::new(),
         pds: IdVec::new(),
         chans: IdVec::new(),
@@ -227,7 +232,7 @@ pub fn build_common(fiducia: &Fiducia) -> Result<(Env, Diagnostics), Diagnostics
         mappings: IdVec::new(),
         ffis: IdVec::new(),
     };
-    common::resolve_common(&fiducia.system, &names, &mut env, &mut errors);
+    resolve_common(&ast.system, &names, &mut env, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
     Diagnostics::finish(errors, (env, warnings))
 }
@@ -243,9 +248,9 @@ pub fn build_common(fiducia: &Fiducia) -> Result<(Env, Diagnostics), Diagnostics
 /// protection domains than ids or a PD's channels than its ids, a name
 /// that does not resolve, an IRQ claimed twice, a channel rule broken, a
 /// buffer region backing two channels.
-pub fn build_system(fiducia: &Fiducia, mut env: Env) -> Result<(Env, Diagnostics), Diagnostics> {
+pub fn build_system(ast: &Fiducia, mut env: Env) -> Result<(Env, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
-    let system = &fiducia.system;
+    let system = &ast.system;
     let file = system.filename.as_str();
     let mrs = system.memory_regions.iter();
     reject_duplicates(
@@ -263,24 +268,24 @@ pub fn build_system(fiducia: &Fiducia, mut env: Env) -> Result<(Env, Diagnostics
     );
     let chans = system.channels.iter().map(|c| (c.name.as_str(), &c.span));
     reject_duplicates("channel", chans, file, &mut errors);
-    let names = Names::new(fiducia);
-    let ids = mkids::allocate(fiducia, &names, &mut errors);
-    system::resolve_system(&fiducia.system, &names, &ids, &mut env, &mut errors);
-    validation::shared_buffers(&env, &mut errors);
+    let names = Names::new(ast);
+    let ids = mkids::allocate(ast, &names, &mut errors);
+    resolve_system(&ast.system, &names, &ids, &mut env, &mut errors);
+    shared_buffers(&env, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
     Diagnostics::finish(errors, (env, warnings))
 }
 
 /// Build the resolved AST on `env`, which holds the common and the system
-/// ([`build_system`]): [`build`]'s last stage, each program resolved, the
-/// vaddrs laid out, the buffers' regions checked against the programs'
-/// mappings.
+/// ([`build_system`]): each program resolved, then the buffers' regions
+/// checked against the programs' mappings. Its vaddrs are laid out after
+/// ([`lay_out`]).
 ///
 /// # Errors
 ///
 /// As [`build`], for the programs.
 pub fn build_programs(
-    fiducia: &Fiducia,
+    ast: &Fiducia,
     mut env: Env,
     foreign: &mut ForeignModules,
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
@@ -288,49 +293,60 @@ pub fn build_programs(
     // A store already resolved against keeps its files and links, never
     // an earlier build's called functions.
     foreign.ffis = IdVec::new();
-    let names = Names::new(fiducia);
-    let bodies = programs(fiducia, &names, &mut env, foreign, &mut errors);
-    vaddr::allocate(&mut env, &mut errors);
-    validation::mapped_buffers(&env, &mut errors);
+    let names = Names::new(ast);
+    let bodies = resolve_programs(ast, &names, &mut env, foreign, &mut errors);
+    mapped_buffers(&env, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
     Diagnostics::finish(errors, (Rast { env, bodies }, warnings))
 }
 
+/// Lay out the vaddrs of `rast`'s mappings, the system's buffers and the
+/// programs' own, once [`build_programs`] has them all: each pinned one
+/// checked, the rest allocated, none overlapping in its protection domain.
+///
+/// # Errors
+///
+/// A pinned vaddr misaligned or out of range, a protection domain out of
+/// address space, two mappings overlapping.
+pub fn lay_out(mut rast: Rast) -> Result<Rast, Diagnostics> {
+    let mut errors = Vec::new();
+    vaddr::allocate(&mut rast.env, &mut errors);
+    Diagnostics::finish(errors, rast)
+}
+
 /// Each PD's program resolved into `env`: its body, its locals and its
 /// mappings.
-fn programs(
-    fiducia: &Fiducia,
+fn resolve_programs(
+    ast: &Fiducia,
     names: &Names<'_>,
     env: &mut Env,
     foreign: &mut ForeignModules,
     errors: &mut Vec<Diagnostic>,
 ) -> Bodies {
     let mut bodies = Bodies::default();
-    let pds = &fiducia.system.protection_domains;
+    let pds = &ast.system.protection_domains;
     // A project with no program at all is the `.fis` alone; with programs,
     // the front end binds one per PD, and only a hand-built project can be
     // out of step.
-    if !fiducia.programs.is_empty() && fiducia.programs.len() != pds.len() {
+    if !ast.programs.is_empty() && ast.programs.len() != pds.len() {
         errors.push(Diagnostic::at(
             format!(
                 "{} programs for {} protection domains",
-                fiducia.programs.len(),
+                ast.programs.len(),
                 pds.len()
             ),
             0..0,
-            fiducia.system.filename.clone(),
+            ast.system.filename.clone(),
         ));
     }
-    for (index, (decl, program)) in pds.iter().zip(&fiducia.programs).enumerate() {
+    for (index, (decl, program)) in pds.iter().zip(&ast.programs).enumerate() {
         let pd = PdId::new(index);
         if names.pds.get(decl.name.as_str()) != Some(&pd) {
             // A duplicate declaration, which `Names::new` reported: the
             // name's first declaration has the program.
             continue;
         }
-        bodies.push(program::resolve_program(
-            pd, program, env, names, foreign, errors,
-        ));
+        bodies.push(resolve_program(pd, program, env, names, foreign, errors));
     }
     bodies
 }
@@ -346,8 +362,8 @@ pub(super) struct Names<'s> {
 }
 
 impl<'s> Names<'s> {
-    fn new(fiducia: &'s Fiducia) -> Self {
-        let system = &fiducia.system;
+    fn new(ast: &'s Fiducia) -> Self {
+        let system = &ast.system;
         Self {
             mrs: index(system.memory_regions.iter().map(|m| m.name.as_str())),
             pds: index(system.protection_domains.iter().map(|p| p.name.as_str())),
@@ -427,15 +443,18 @@ pub(crate) fn built_with(
     programs: &[(&str, &str)],
     modules: &[(&str, &str)],
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
-    let fiducia = ast_of(fis, programs);
-    build(&fiducia, &mut store(&fiducia, modules))
+    let ast = ast_of(fis, programs);
+    let (env, mut warnings) = build_common(&ast)?;
+    let (rast, more) = build(&ast, env, &mut store(&ast, modules))?;
+    warnings.0.extend(more.0);
+    Ok((rast, warnings))
 }
 
 /// Test support: each of `modules` read as the imported file `path` from
-/// `source`, as [`built_with`] reads them, `fiducia`'s programs linked to
+/// `source`, as [`built_with`] reads them, `ast`'s programs linked to
 /// them.
 #[cfg(test)]
-pub(crate) fn store(fiducia: &Fiducia, modules: &[(&str, &str)]) -> ForeignModules {
+pub(crate) fn store(ast: &Fiducia, modules: &[(&str, &str)]) -> ForeignModules {
     use std::path::Path;
 
     use crate::foreign::{parse as parse_foreign, ForeignLang};
@@ -451,7 +470,7 @@ pub(crate) fn store(fiducia: &Fiducia, modules: &[(&str, &str)]) -> ForeignModul
             .unwrap_or_else(|e| panic!("failed to read {path} (a .h needs libclang): {e}"));
         foreign.insert(module);
     }
-    foreign.bind(fiducia);
+    foreign.bind(ast);
     foreign
 }
 
@@ -665,12 +684,13 @@ mod tests {
     fn a_project_out_of_step_with_its_pds_is_rejected() {
         // The front end binds one program per PD; a hand-built project
         // with fewer is an error.
-        let mut fiducia = ast_of(
+        let mut ast = ast_of(
             "ProtectionDomain a(1);\nProtectionDomain b(2);",
             &[("a", ""), ("b", "")],
         );
-        fiducia.programs.pop();
-        let err = build(&fiducia, &mut ForeignModules::new()).expect_err("one program short");
+        ast.programs.pop();
+        let (env, _) = build_common(&ast).expect("builds the common");
+        let err = build(&ast, env, &mut ForeignModules::new()).expect_err("one program short");
         assert!(
             err.to_string()
                 .contains("1 programs for 2 protection domains"),

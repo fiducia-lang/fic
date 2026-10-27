@@ -390,11 +390,11 @@ rounds: uint;
 evt say_ping: io.say_ping();
 evt tally:    rounds = io.tally(rounds);
 @bind(microkit.init)
-proc Init() { ball!0 -> Skip; }
+proc Init() { ball! -> Skip; }
 @bind(microkit.notified)
 proc Notified() {
-    ball?x -> say_ping -> tally -> Skip;
-    [io.keep_playing(rounds) != 0] ball!0 -> Notified()
+    ball? -> say_ping -> tally -> Skip;
+    [io.keep_playing(rounds) != 0] ball! -> Notified()
  default Skip;
 }
 "#;
@@ -447,7 +447,7 @@ evt bump: io.tally(1);
 @bind(microkit.init)
 proc Init() { Skip; }
 @bind(microkit.notified)
-proc Notified() { ball?x -> bump -> Skip; }
+proc Notified() { ball? -> bump -> Skip; }
 "#,
             true,
         );
@@ -471,7 +471,7 @@ evt tally: { dbg("ping ", rounds); rounds = io.tally(rounds); }
 @bind(microkit.init)
 proc Init() { Skip; }
 @bind(microkit.notified)
-proc Notified() { ball?x -> tally -> Skip; }
+proc Notified() { ball? -> tally -> Skip; }
 "#,
             true,
         );

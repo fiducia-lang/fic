@@ -704,11 +704,11 @@ mod tests {
             rounds: int;
             evt tally: rounds = rounds + 1;
             @bind(microkit.init)
-            proc Init() { ball!0 -> Skip; }
+            proc Init() { ball! -> Skip; }
             @bind(microkit.notified)
             proc Notified() {
-                ball?x -> tally -> Skip;
-                [rounds < ROUNDS] ball!0 -> Notified()
+                ball? -> tally -> Skip;
+                [rounds < ROUNDS] ball! -> Notified()
              default Skip;
             }
             ",

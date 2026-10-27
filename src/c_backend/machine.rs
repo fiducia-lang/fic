@@ -8,9 +8,9 @@
 //! | the `init` graph | `init()`: runs it to its exit, then on into the `notified` head |
 //! | the `notified` graph | `fic_run(at)`: `for (;;) switch (at)`, one `case` per location |
 //! | an edge `(ℓ, g, e, ℓ')`, `e` non-blocking | `if (g) { action; at = ℓ'; continue; }` |
-//! | a blocking edge (`c?x`, `irq?N`) | ℓ is a *resume point*: `fic_run` parks (`fic_loc = ℓ; return;`), `notified(ch)` dispatches on `ch` and resumes at ℓ' |
+//! | a blocking edge (`c?x` or `c?`, `irq?N`) | ℓ is a *resume point*: `fic_run` parks (`fic_loc = ℓ; return;`), `notified(ch)` dispatches on `ch` and resumes at ℓ' |
 //! | an exit | `at = head; continue;` — MK-Restart, a fresh invocation of `notified` |
-//! | `c!e` | `microkit_notify(c)` inline (an async send never blocks) |
+//! | `c!e` or `c!` | `microkit_notify(c)` inline (an async send never blocks) |
 //! | `irq!N` | `microkit_irq_ack(irq)` inline |
 //! | `evt` | call to the generated `evt_<name>()` |
 //! | `hang` (`Div`) | `fic_hang()` — diagnostic print, then spin (Ω) |
@@ -136,7 +136,11 @@ pub(super) fn binders<'a>(names: CView<'a>, ccfg: &Ccfg) -> Vec<(&'a str, &'a Bo
     ccfg.edges
         .iter()
         .filter_map(|e| match &e.label {
-            Some(Label::Event(Event::Comm(Comm::Recv { chan, binder, .. }))) => Some((
+            Some(Label::Event(Event::Comm(Comm::Recv {
+                chan,
+                binder: Some(binder),
+                ..
+            }))) => Some((
                 names.view.chan(*chan).name.as_str(),
                 &names.view.body().processes[e.process].body_vars[*binder],
             )),
@@ -240,12 +244,14 @@ fn action(names: CView<'_>, process: ProcId, event: &Event) -> String {
         }
         Event::Comm(Comm::Send { chan, expr, .. }) => {
             let channel = names.c_chan(*chan);
-            // A scalar channel traces the sent value; a struct payload
+            // A scalar payload traces the sent value; a struct payload
             // is not copied into the ring and cannot be traced as a scalar.
-            let val = if is_scalar(&names.view.chan(*chan).payload) {
-                format!("(uint64_t)({})", edge_expr(names, process, expr))
-            } else {
-                "0".to_string()
+            let payload = names.view.chan(*chan).payload.as_ref();
+            let val = match expr {
+                Some(e) if payload.is_some_and(is_scalar) => {
+                    format!("(uint64_t)({})", edge_expr(names, process, e))
+                }
+                _ => "0".to_string(),
             };
             format!(
                 "fic_trace(FIC_EV_SEND, {channel}, {val});\n\
@@ -308,20 +314,18 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
             let (test, bind) = match edge.label.as_ref().expect("a blocking edge has a label") {
                 Label::Event(Event::Comm(Comm::Recv { chan, binder, .. })) => {
                     let channel = names.c_chan(*chan);
-                    let var = names
-                        .c_body_var(&names.view.body().processes[edge.process].body_vars[*binder]);
-                    let bind = if is_scalar(&names.view.chan(*chan).payload) {
-                        format!(
-                            "{var} = 0; /* unbuffered channel: no payload */\n\
-                             fic_trace(FIC_EV_RECV, {channel}, {var});\n"
-                        )
-                    } else {
-                        // The binder is a struct living in the shared region,
-                        // not copied out of the ring. Trace the event only.
-                        format!(
-                            "/* payload transport pending: {var} aliases the shared {channel} payload */\n\
-                             fic_trace(FIC_EV_RECV, {channel}, 0);\n"
-                        )
+                    let trace = format!("fic_trace(FIC_EV_RECV, {channel}, 0);\n");
+                    // A binder is not yet read from its channel's buffer.
+                    let bind = match binder {
+                        Some(b) => {
+                            let var = names.c_body_var(
+                                &names.view.body().processes[edge.process].body_vars[*b],
+                            );
+                            format!(
+                                "/* payload transport pending: {var} is not read from {channel}'s buffer */\n{trace}"
+                            )
+                        }
+                        None => trace,
                     };
                     (format!("ch == (microkit_channel){channel}"), bind)
                 }

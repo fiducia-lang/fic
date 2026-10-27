@@ -11,10 +11,9 @@
 //! - The `init` graph must not receive (Lean's `initRecvFree`). The
 //!   `notified` graph is receive-headed (`tast::check::welltyped::check_recv_headed`),
 //!   which keeps `fic_run` from spinning at the head.
-//! - Unbuffered `Chan` carries no payload at runtime (Microkit notify is a
-//!   bare signal); receive binders are bound to `0`, matching the XTA
-//!   backend so differential testing over `Σ_c` stays aligned. Payload
-//!   transport arrives with buffered channels.
+//! - An unbuffered `Chan` carries no value (Microkit notify is a bare
+//!   signal): its events are `c!` and `c?`. A buffered channel's receive
+//!   binder is not yet read from its buffer; payload transport is pending.
 //! - Imported C files are textually `#include`d into the generated unit, so
 //!   driver signatures are checked against the real definitions. A fic
 //!   name C or the unit already has is renamed (`names.rs`).
@@ -554,12 +553,12 @@ mod tests {
          proc Init() { Skip; }\n\
          @bind(microkit.notified)\n\
          proc Notified() {\n\
-             o2d?pkt -> Handle(pkt);\n\
+             o2d? -> Handle();\n\
              Notified();\n\
          }\n\
-         proc Handle(pkt: uint8) {\n\
+         proc Handle() {\n\
              hello -> bump -> Skip;\n\
-             [io.more(x) != 0] d2i!pkt -> Skip\n\
+             [io.more(x) != 0] d2i! -> Skip\n\
           default Skip;\n\
          }";
 
@@ -576,7 +575,7 @@ mod tests {
                  @bind(microkit.init)\n\
                  proc Init() { Skip; }\n\
                  @bind(microkit.notified)\n\
-                 proc Notified() { c?v -> bump.n -> Notified(); }",
+                 proc Notified() { c? -> bump.n -> Notified(); }",
             )],
         );
         let files = emit_with_pancake(
@@ -665,10 +664,20 @@ mod tests {
                                  Chan o2d = a <-> dd;\n\
                                  Chan d2i = dd <-> b;";
 
+    /// [`FORWARDER_FIS`] with both channels buffered, each carrying a
+    /// `uint8`.
+    const BUFFERED_FORWARDER_FIS: &str = "MemoryRegion ring_a(0x1000);\n\
+                                          MemoryRegion ring_b(0x1000);\n\
+                                          ProtectionDomain a(10);\n\
+                                          ProtectionDomain b(20);\n\
+                                          ProtectionDomain dd(30);\n\
+                                          Chan o2d = a <-> dd via ring_a<uint8>;\n\
+                                          Chan d2i = dd <-> b via ring_b<uint8>;";
+
     #[test]
     fn forwarder_machine() {
         let files = emit(&project(
-            FORWARDER_FIS,
+            BUFFERED_FORWARDER_FIS,
             &[(
                 "dd",
                 "@bind(microkit.init)\n\
@@ -694,7 +703,7 @@ mod tests {
         let l2 = run_case_of(c, "FIC_LOC_2");
         assert!(l2.contains("microkit_notify((microkit_channel)d2i);"));
         assert!(l2.contains("at = FIC_LOC_1; continue;"));
-        // Σ(o2d) is a byte for a bare notification.
+        // Σ(o2d) is its buffer's type.
         assert!(c.contains("static uint8_t pkt; /* receive binder on o2d */"));
         // init runs its graph.
         assert!(c.contains("void init(void)"));
@@ -713,7 +722,7 @@ mod tests {
                 "@bind(microkit.init)\n\
                  proc Init() { Skip; }\n\
                  @bind(microkit.notified)\n\
-                 proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
+                 proc Notified() { o2d? -> d2i! -> Notified(); }",
             )],
         ))
         .unwrap();
@@ -766,8 +775,9 @@ mod tests {
                    ProtectionDomain b(20);\n\
                    ProtectionDomain dd(30);\n\
                    MemoryRegion ring_a(0x1000);\n\
+                   MemoryRegion ring_b(0x1000);\n\
                    Chan o2d = a <-> dd via ring_a<Slot>;\n\
-                   Chan d2i = dd <-> b;";
+                   Chan d2i = dd <-> b via ring_b<uint8>;";
         let err = emit(&project(
             fis,
             &[(
@@ -803,7 +813,7 @@ mod tests {
         let on_x = "@bind(microkit.init)\n\
                     proc Init() { Skip; }\n\
                     @bind(microkit.notified)\n\
-                    proc Notified() { x?y -> Notified(); }";
+                    proc Notified() { x? -> Notified(); }";
         let files = emit(&project(
             fis,
             &[("a", on_o2d), ("dd", on_o2d), ("other", on_x)],
@@ -847,7 +857,7 @@ mod tests {
                  @bind(microkit.init)\n\
                  proc Init() { Skip; }\n\
                  @bind(microkit.notified)\n\
-                 proc Notified() { o2d?p -> a -> Notified(); }",
+                 proc Notified() { o2d? -> a -> Notified(); }",
             )],
         ))
         .unwrap();
@@ -869,7 +879,7 @@ mod tests {
                  @bind(microkit.init)\n\
                  proc Init() {{ Skip; }}\n\
                  @bind(microkit.notified)\n\
-                 proc Notified() {{ o2d?p -> a -> Notified(); }}"
+                 proc Notified() {{ o2d? -> a -> Notified(); }}"
             )
         };
         let files = emit(&project(&fis, &[("dd", &fi("x = m.paddr"))])).unwrap();
@@ -894,12 +904,12 @@ mod tests {
                  proc Init() { Skip; }\n\
                  @bind(microkit.notified)\n\
                  proc Notified() {\n\
-                     o2d?pkt -> Handle(pkt);\n\
+                     o2d? -> Handle();\n\
                      Notified();\n\
                  }\n\
-                 proc Handle(pkt: uint8) {\n\
+                 proc Handle() {\n\
                      probe -> Skip;\n\
-                     [rx] d2i!pkt -> Skip\n\
+                     [rx] d2i! -> Skip\n\
                   [] [!rx] Div\n\
                   default Skip;\n\
                  }",
@@ -937,7 +947,7 @@ mod tests {
                 "@bind(microkit.init)\n\
                  proc Init() { Skip; }\n\
                  @bind(microkit.notified)\n\
-                 proc Notified() { o2d?x -> Div; }",
+                 proc Notified() { o2d? -> Div; }",
             )],
         ))
         .unwrap();
@@ -957,10 +967,10 @@ mod tests {
                  @bind(microkit.init)\n\
                  proc Init() { Skip; }\n\
                  @bind(microkit.notified)\n\
-                 proc Notified() { o2d?pkt -> Drain(pkt); Notified(); }\n\
-                 proc Drain(pkt: uint8) {\n\
+                 proc Notified() { o2d? -> Drain(); Notified(); }\n\
+                 proc Drain() {\n\
                      [done] Skip\n\
-                  default (d2i!pkt -> Drain(pkt));\n\
+                  default (d2i! -> Drain());\n\
                  }",
             )],
         ))
@@ -984,8 +994,8 @@ mod tests {
                  @bind(microkit.init)\n\
                  proc Init() { Skip; }\n\
                  @bind(microkit.notified)\n\
-                 proc Notified() { o2d?x -> Step(x); Notified(); }\n\
-                 proc Step(x: uint8) { a -> Skip [] [b] d2i!x -> Skip default Skip; }",
+                 proc Notified() { o2d? -> Step(); Notified(); }\n\
+                 proc Step() { a -> Skip [] [b] d2i! -> Skip default Skip; }",
             )],
         ))
         .unwrap();
@@ -1012,7 +1022,7 @@ mod tests {
                  proc Init() { Skip; }\n\
                  @bind(microkit.notified)\n\
                  proc Notified() { Loop(); }\n\
-                 proc Loop() { [g] o2d?x -> Loop() [] [!g] a -> Loop(); }",
+                 proc Loop() { [g] o2d? -> Loop() [] [!g] a -> Loop(); }",
             )],
         ))
         .unwrap();
@@ -1032,7 +1042,7 @@ mod tests {
     #[test]
     fn blocking_choice_dispatches_both_channels() {
         let files = emit(&project(
-            FORWARDER_FIS,
+            BUFFERED_FORWARDER_FIS,
             &[(
                 "dd",
                 "@bind(microkit.init)\n\
@@ -1067,8 +1077,8 @@ mod tests {
                 "@bind(microkit.init)\n\
                  proc Init() { Skip; }\n\
                  @bind(microkit.notified)\n\
-                 proc Notified() { Wait(); d2i!0 -> Skip; }\n\
-                 proc Wait() { o2d?x -> Skip; }",
+                 proc Notified() { Wait(); d2i! -> Skip; }\n\
+                 proc Wait() { o2d? -> Skip; }",
             )],
         ))
         .unwrap();
@@ -1086,9 +1096,9 @@ mod tests {
             &[(
                 "dd",
                 "@bind(microkit.init)\n\
-                 proc Init() { o2d?x -> Skip; }\n\
+                 proc Init() { o2d? -> Skip; }\n\
                  @bind(microkit.notified)\n\
-                 proc Notified() { o2d?x -> Notified(); }",
+                 proc Notified() { o2d? -> Notified(); }",
             )],
         ))
         .unwrap_err()
@@ -1110,7 +1120,7 @@ mod tests {
                  @bind(microkit.init)\n\
                  proc Init() { Skip; }\n\
                  @bind(microkit.notified)\n\
-                 proc Notified() { o2d?x -> bump.total -> Notified(); }",
+                 proc Notified() { o2d? -> bump.total -> Notified(); }",
             )],
         ))
         .unwrap();
@@ -1153,7 +1163,7 @@ mod tests {
                 "@bind(microkit.init)\n\
                  proc Init() { Skip; }\n\
                  @bind(microkit.notified)\n\
-                 proc Notified() { o2d?x -> Notified(); }",
+                 proc Notified() { o2d? -> Notified(); }",
             )],
         );
         rawast.system.filename = "proj/dd.fis".into();
@@ -1170,7 +1180,7 @@ mod tests {
         // is declared second and named `Handler`; `Other` is never
         // referenced, so nothing of it is generated.
         let files = emit(&project(
-            FORWARDER_FIS,
+            BUFFERED_FORWARDER_FIS,
             &[(
                 "dd",
                 "@bind(microkit.init)\n\
@@ -1201,7 +1211,7 @@ mod tests {
                 "@bind(microkit.init)\n\
                  proc Init() { Skip; }\n\
                  @bind(microkit.notified)\n\
-                 proc Notified() { irq?42 -> o2d!1 -> irq!42 -> Notified(); }",
+                 proc Notified() { irq?42 -> o2d! -> irq!42 -> Notified(); }",
             )],
         ))
         .unwrap();
@@ -1222,9 +1232,9 @@ mod tests {
             &[(
                 "dd",
                 "@bind(microkit.init)\n\
-                 proc Init() { d2i!0 -> Skip; }\n\
+                 proc Init() { d2i! -> Skip; }\n\
                  @bind(microkit.notified)\n\
-                 proc Notified() { o2d?x -> Notified(); }",
+                 proc Notified() { o2d? -> Notified(); }",
             )],
         ))
         .unwrap();

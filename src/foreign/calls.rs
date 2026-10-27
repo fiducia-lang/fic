@@ -83,7 +83,10 @@ fn sites_in_expr(e: &Expr, usage: Usage, out: &mut Vec<Site>) {
 fn sites_in_proc(p: &Proc, out: &mut Vec<Site>) {
     match p {
         Proc::Prefix(event, rest) => {
-            if let Event::Comm(Comm::Send { expr, .. }) = event {
+            if let Event::Comm(Comm::Send {
+                expr: Some(expr), ..
+            }) = event
+            {
                 sites_in_expr(expr, Usage::Value, out);
             }
             sites_in_proc(rest, out);
@@ -152,8 +155,9 @@ proc Notified() {
 
     #[test]
     fn finds_calls_with_their_usage() {
-        let fis = "ProtectionDomain ping(100); ProtectionDomain pong(101);\n\
-                   Chan ball = ping <-> pong;";
+        let fis = "MemoryRegion court(0x1000);\n\
+                   ProtectionDomain ping(100); ProtectionDomain pong(101);\n\
+                   Chan ball = ping <-> pong via court<uint8>;";
         let (tast, _) = built_with(fis, &[("ping", PROGRAM)], "pingpong.pnk", PNK).expect("builds");
         let body = &tast.bodies[PdId::new(0)];
         let summary: Vec<(&str, Usage)> = call_sites(body)

@@ -489,7 +489,8 @@ fn least_program(system: &crate::ast::System, pd: &ProtectionDomainDecl) -> Stri
     } else if let Some(ch) = system.channels.iter().find(|c| {
         c.receiver == pd.name || (c.kind == crate::ast::ChannelKind::AsyncBi && c.sender == pd.name)
     }) {
-        format!("{}?x -> Notified()", ch.name)
+        let binder = if ch.buffer.is_some() { "x" } else { "" };
+        format!("{}?{binder} -> Notified()", ch.name)
     } else {
         "Skip".to_owned()
     };

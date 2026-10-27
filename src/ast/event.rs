@@ -9,7 +9,8 @@
 //!   `.fi` file and referenced from a process by `name` or `name.x.y`
 //!   (carriers).
 //! - **Channel event** ([`Event::CMEvent`]): inline PD-to-PD I/O — `c?x`
-//!   (receive) or `c!e` (send).
+//!   (receive) or `c!e` (send) on a buffered channel, `c?` or `c!` on an
+//!   unbuffered one, which carries no value.
 //! - **Hardware interrupt** ([`Event::IEVENT`]): inline atom on the
 //!   reserved `irq` channel — `irq?N` (await) or `irq!N` (ack), with
 //!   an integer IRQ number.
@@ -38,7 +39,7 @@ pub enum Event {
         /// Byte span of the use site, for diagnostics.
         span: Range<usize>,
     },
-    /// PD-to-PD channel I/O: `c?x` or `c!e`.
+    /// PD-to-PD channel I/O: `c?x` or `c!e`, `c?` or `c!`.
     CMEvent {
         /// Channel name (resolved against `.fis` declarations).
         channel: String,
@@ -60,15 +61,15 @@ pub enum Event {
 /// Direction of a [`Event::CMEvent`].
 #[derive(Debug, Clone, Serialize)]
 pub enum CommKind {
-    /// `c?x` — receive, binding the value to `x`.
+    /// `c?x` — receive, binding the value to `x`; `c?` receives none.
     Recv {
-        /// Local variable receiving the value.
-        var: String,
+        /// Local variable receiving the value, if any.
+        var: Option<String>,
     },
-    /// `c!e` — send.
+    /// `c!e` — send; `c!` sends none.
     Send {
-        /// Payload expression.
-        expr: Expr,
+        /// Payload expression, if any.
+        expr: Option<Expr>,
     },
 }
 

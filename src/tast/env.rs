@@ -92,9 +92,9 @@ pub struct Channel {
     pub sender: ChannelEnd,
     /// The receiving end.
     pub receiver: ChannelEnd,
-    /// `Σ(c)`: what is sent and received; a `byte` (`uint8`) when no
-    /// payload is declared.
-    pub payload: Ty,
+    /// `Σ(c)`: what is sent and received, its buffer's type; `None` for an
+    /// unbuffered channel, which carries no value.
+    pub payload: Option<Ty>,
     /// The shared buffer: its region and its two mappings.
     pub buffer: Option<Buffer>,
     /// Byte span in the `.fis`.

@@ -224,11 +224,11 @@ rounds: uint;
 evt say_ping: io.say_ping();
 evt tally:    rounds = io.tally(rounds);
 @bind(microkit.init)
-proc Init() { ball!0 -> Skip; }
+proc Init() { ball! -> Skip; }
 @bind(microkit.notified)
 proc Notified() {
-    ball?x -> say_ping -> tally -> Skip;
-    [io.keep_playing(rounds) != 0] ball!0 -> Notified()
+    ball? -> say_ping -> tally -> Skip;
+    [io.keep_playing(rounds) != 0] ball! -> Notified()
  default Skip;
 }
 "#,
@@ -278,7 +278,7 @@ proc Notified() {
         let err = load(
             r#"import "pingpong.pnk" as io;
 @bind(microkit.init) proc Init() { Skip; }
-@bind(microkit.notified) proc N() { [io.say_ping() != 0] ball!0 -> Skip default Skip; }"#,
+@bind(microkit.notified) proc N() { [io.say_ping() != 0] ball! -> Skip default Skip; }"#,
         )
         .unwrap_err()
         .to_string();
@@ -288,7 +288,7 @@ proc Notified() {
         let err = load(
             r#"import "pingpong.pnk" as io; r: uint;
 @bind(microkit.init) proc Init() { Skip; }
-@bind(microkit.notified) proc N() { [io.logged(r) != 0] ball!0 -> Skip default Skip; }"#,
+@bind(microkit.notified) proc N() { [io.logged(r) != 0] ball! -> Skip default Skip; }"#,
         )
         .unwrap_err()
         .to_string();
@@ -302,7 +302,7 @@ proc Notified() {
         load(
             r#"import "pingpong.pnk" as io; r: uint;
 @bind(microkit.init) proc Init() { Skip; }
-@bind(microkit.notified) proc N() { [io.keep_playing(r) != 0] ball!0 -> Skip default Skip; }"#,
+@bind(microkit.notified) proc N() { [io.keep_playing(r) != 0] ball! -> Skip default Skip; }"#,
         )
         .unwrap();
     }

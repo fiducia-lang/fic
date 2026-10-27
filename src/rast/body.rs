@@ -157,21 +157,21 @@ pub enum Event {
 /// A channel event.
 #[derive(Debug, Clone, Serialize)]
 pub enum Comm {
-    /// `c!e`.
+    /// `c!e`, or `c!`.
     Send {
         /// The channel.
         chan: ChanId,
-        /// The payload.
-        expr: Expr,
+        /// The payload, if any.
+        expr: Option<Expr>,
         /// Byte span of the use.
         span: Range<usize>,
     },
-    /// `c?x`.
+    /// `c?x`, or `c?`.
     Recv {
         /// The channel.
         chan: ChanId,
-        /// The binder, an entry of the process's `body_vars`.
-        binder: BodyVarId,
+        /// The binder, an entry of the process's `body_vars`, if any.
+        binder: Option<BodyVarId>,
         /// Byte span of the use.
         span: Range<usize>,
     },
@@ -498,12 +498,17 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                 Event::Comm(match kind {
                     CommKind::Send { expr } => Comm::Send {
                         chan,
-                        expr: self.expr(expr)?,
+                        expr: match expr {
+                            Some(e) => Some(self.expr(e)?),
+                            None => None,
+                        },
                         span: span.clone(),
                     },
                     CommKind::Recv { var } => Comm::Recv {
                         chan,
-                        binder: self.declare(var, None, BodyVarKind::Binder { chan }, span),
+                        binder: var
+                            .as_ref()
+                            .map(|v| self.declare(v, None, BodyVarKind::Binder { chan }, span)),
                         span: span.clone(),
                     },
                 })
@@ -655,7 +660,7 @@ mod tests {
         let Proc::Prefix(Event::Comm(Comm::Recv { binder, .. }), rest) = &p.body else {
             panic!("c?v -> ...: {:?}", p.body);
         };
-        assert_eq!(*binder, v);
+        assert_eq!(*binder, Some(v));
         assert!(matches!(&**rest, Proc::Ref { args, .. } if args == &[VarRef::Body(v)]));
         let helper = proc(&bodies, "Helper");
         let Proc::Prefix(Event::Comp { carriers, .. }, _) = &helper.body else {

@@ -94,21 +94,22 @@ pub enum Event {
 /// A channel event, at an end of the channel this program holds.
 #[derive(Debug, Clone, Serialize)]
 pub enum Comm {
-    /// `c!e`, the payload of `Σ(c)`.
+    /// `c!e`, the payload of `Σ(c)`; `c!` on an unbuffered channel.
     Send {
         /// The channel.
         chan: ChanId,
-        /// The payload.
-        expr: Expr,
+        /// The payload, if the channel carries one.
+        expr: Option<Expr>,
         /// Byte span of the use.
         span: Range<usize>,
     },
-    /// `c?x`, the binder of `Σ(c)`.
+    /// `c?x`, the binder of `Σ(c)`; `c?` on an unbuffered channel.
     Recv {
         /// The channel.
         chan: ChanId,
-        /// The binder, an entry of the process's `body_vars`.
-        binder: BodyVarId,
+        /// The binder, an entry of the process's `body_vars`, if the
+        /// channel carries a value.
+        binder: Option<BodyVarId>,
         /// Byte span of the use.
         span: Range<usize>,
     },
@@ -206,10 +207,11 @@ pub(super) fn statements(
 }
 
 /// Type a process term: a guard is `bool`; a send is at an end of the
-/// channel that may send, its payload of the channel's type; a receive at
-/// an end that may receive; a computation event's carriers and a process
-/// reference's arguments of the declared types. `None` when one does not
-/// type.
+/// channel that may send, with a payload of the channel's type iff the
+/// channel is buffered; a receive at an end that may receive, with a
+/// binder iff the channel is buffered; a computation event's carriers and
+/// a process reference's arguments of the declared types. `None` when one
+/// does not type.
 pub(super) fn process(
     p: &rast::Proc,
     cx: &Scope<'_>,
@@ -323,9 +325,25 @@ fn event(evt: &rast::Event, cx: &Scope<'_>, errors: &mut Vec<Diagnostic>) -> Opt
             span,
         }) => {
             let ch = endpoint(*chan, Endpoint::Sender, span, cx, errors)?;
-            let payload = &cx.typed().chans[*chan].payload;
-            let at = cx.at(&format!("send on '{ch}': "));
-            let e = expr(e, Some(payload), &at, errors).filter(|e| constants(e, &at, errors))?;
+            let payload = cx.typed().chans[*chan].payload.as_ref();
+            let e = match (e, payload) {
+                (Some(e), Some(payload)) => {
+                    let at = cx.at(&format!("send on '{ch}': "));
+                    Some(
+                        expr(e, Some(payload), &at, errors)
+                            .filter(|e| constants(e, &at, errors))?,
+                    )
+                }
+                (None, None) => None,
+                (Some(_), None) => {
+                    cx.fail(errors, &no_value(ch, "!"), span);
+                    return None;
+                }
+                (None, Some(t)) => {
+                    cx.fail(errors, &carries(ch, &cx.show(t), "!e"), span);
+                    return None;
+                }
+            };
             Event::Comm(Comm::Send {
                 chan: *chan,
                 expr: e,
@@ -333,7 +351,12 @@ fn event(evt: &rast::Event, cx: &Scope<'_>, errors: &mut Vec<Diagnostic>) -> Opt
             })
         }
         rast::Event::Comm(rast::Comm::Recv { chan, binder, span }) => {
-            endpoint(*chan, Endpoint::Receiver, span, cx, errors)?;
+            let ch = endpoint(*chan, Endpoint::Receiver, span, cx, errors)?;
+            // A binder on an unbuffered channel is its body var's error.
+            if let (None, Some(t)) = (binder, &cx.typed().chans[*chan].payload) {
+                cx.fail(errors, &carries(ch, &cx.show(t), "?x"), span);
+                return None;
+            }
             Event::Comm(Comm::Recv {
                 chan: *chan,
                 binder: *binder,
@@ -341,6 +364,17 @@ fn event(evt: &rast::Event, cx: &Scope<'_>, errors: &mut Vec<Diagnostic>) -> Opt
             })
         }
     })
+}
+
+/// A value or binder on an unbuffered channel, which carries none; `form`
+/// is the event to write instead (`!` or `?`).
+pub(super) fn no_value(ch: &str, form: &str) -> String {
+    format!("channel '{ch}' has no buffer, so it carries no value: write `{ch}{form}`")
+}
+
+/// A send or receive without the value its buffered channel carries.
+fn carries(ch: &str, ty: &str, form: &str) -> String {
+    format!("channel '{ch}' carries a '{ty}': write `{ch}{form}`")
 }
 
 /// Check this program may use `chan` as `want` (send at a sending end,
@@ -431,12 +465,14 @@ mod tests {
 
     const FIS: &str = "struct Slot { len: uint16; }
         MemoryRegion ring(0x1000);
+        MemoryRegion ring2(0x1000);
         ProtectionDomain a(1);
         ProtectionDomain b(2);
         ProtectionDomain c(3);
         Chan uni = a --> b via ring<Slot>;
         Chan bi = a <-> b;
-        Chan far = b --> c;";
+        Chan far = b --> c;
+        Chan bbuf = a <-> b via ring2<uint8>;";
 
     /// The diagnostics of program `pd`'s `rest`, around the entry points.
     fn errors(pd: &str, rest: &str) -> Vec<String> {
@@ -474,11 +510,11 @@ mod tests {
     fn a_guard_is_a_bool() {
         types(
             "a",
-            "n: int; proc P() { [n < 3] bi!1 -> Skip default Skip; }",
+            "n: int; proc P() { [n < 3] bi! -> Skip default Skip; }",
         );
         rejects(
             "a",
-            "n: int; proc P() { [n] bi!1 -> Skip default Skip; }",
+            "n: int; proc P() { [n] bi! -> Skip default Skip; }",
             "process 'P': guard: expected 'bool', found 'int64'",
         );
     }
@@ -486,7 +522,7 @@ mod tests {
     #[test]
     fn a_send_carries_the_channels_payload() {
         types("a", "s: Slot; proc P() { uni!s -> Skip; }");
-        types("a", "proc P() { bi!7 -> Skip; }");
+        types("a", "proc P() { bbuf!7 -> Skip; }");
         rejects(
             "a",
             "proc P() { uni!0 -> Skip; }",
@@ -494,7 +530,7 @@ mod tests {
         );
         rejects(
             "a",
-            "proc P() { bi!300 -> Skip; }",
+            "proc P() { bbuf!300 -> Skip; }",
             "out of range for uint8",
         );
     }
@@ -502,7 +538,7 @@ mod tests {
     #[test]
     fn a_channel_is_used_only_at_its_ends_and_in_its_direction() {
         // A one-way channel: its sender sends, its receiver receives.
-        types("b", "proc P() { uni?s -> far!1 -> Skip; }");
+        types("b", "proc P() { uni?s -> far! -> Skip; }");
         rejects(
             "b",
             "s: Slot; proc P() { uni!s -> Skip; }",
@@ -514,10 +550,10 @@ mod tests {
             "process 'P': channel 'uni': 'a' is its sender and may not receive",
         );
         // A two-way channel: both ends do both.
-        types("b", "proc P() { bi?x -> bi!x -> Skip; }");
+        types("b", "proc P() { bi? -> bi! -> Skip; }");
         rejects(
             "a",
-            "proc P() { far!1 -> Skip; }",
+            "proc P() { far! -> Skip; }",
             "process 'P': channel 'far' does not connect protection domain 'a'",
         );
     }
@@ -530,13 +566,13 @@ mod tests {
         );
         rejects(
             "b",
-            "evt e.|n: int|: y: int; proc P() { bi?x -> e.x -> Skip; }",
+            "evt e.|n: int|: y: int; proc P() { bbuf?x -> e.x -> Skip; }",
             "process 'P': carrier 'x' of 'e': expected 'int64', found 'uint8'",
         );
         types("b", "proc Q(s: Slot) { Skip; } proc P() { uni?m -> Q(m); }");
         rejects(
             "b",
-            "proc Q(n: int) { Skip; } proc P() { bi?x -> Q(x); }",
+            "proc Q(n: int) { Skip; } proc P() { bbuf?x -> Q(x); }",
             "process 'P': argument 'x' of 'Q': expected 'int64', found 'uint8'",
         );
     }
@@ -545,9 +581,40 @@ mod tests {
     fn binders_of_one_name_share_a_type() {
         rejects(
             "b",
-            "proc P() { uni?m -> Skip; } proc Q() { bi?m -> Skip; }",
-            "receive binder 'm' is bound on 'uni' as 'Slot' but on 'bi' as 'uint8'",
+            "proc P() { uni?m -> Skip; } proc Q() { bbuf?m -> Skip; }",
+            "receive binder 'm' is bound on 'uni' as 'Slot' but on 'bbuf' as 'uint8'",
         );
-        types("b", "proc P() { bi?m -> Skip; } proc Q() { bi?m -> Skip; }");
+        types(
+            "b",
+            "proc P() { bbuf?m -> Skip; } proc Q() { bbuf?m -> Skip; }",
+        );
+    }
+
+    #[test]
+    fn only_a_buffered_channel_carries_a_value() {
+        rejects(
+            "a",
+            "proc P() { bi!1 -> Skip; }",
+            "process 'P': channel 'bi' has no buffer, so it carries no value: write `bi!`",
+        );
+        rejects(
+            "b",
+            "proc P() { bi?x -> Skip; }",
+            "process 'P', receive binder 'x': channel 'bi' has no buffer, so it carries no value: write `bi?`",
+        );
+    }
+
+    #[test]
+    fn a_buffered_channel_always_carries_its_value() {
+        rejects(
+            "a",
+            "proc P() { uni! -> Skip; }",
+            "process 'P': channel 'uni' carries a 'Slot': write `uni!e`",
+        );
+        rejects(
+            "b",
+            "proc P() { uni? -> Skip; }",
+            "process 'P': channel 'uni' carries a 'Slot': write `uni?x`",
+        );
     }
 }

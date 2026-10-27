@@ -4,10 +4,10 @@ use fic::ccfg::{build as build_ccfg, System as CcfgSystem};
 use fic::foreign::{export, extract, load, ForeignModules};
 use fic::frontend::parse_sources;
 use fic::parser::{parse_program, parse_system};
-use fic::rast::{build as build_rast, build_common, Rast};
+use fic::rast::{build as build_rast, build_data, Rast};
 use fic::tast::check::infoflow::infoflow;
 use fic::tast::Tast;
-use fic::tast::{build as build_tast, build_common as build_tast_common};
+use fic::tast::{build as build_tast, build_data as build_tast_data};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::env;
 use std::fs;
@@ -98,12 +98,12 @@ fn parse_project(demo: &str) -> Fiducia {
     parse_sources(&demo_dir(demo)).expect("parses")
 }
 
-/// The demo's include directory, its common's headers (`include/gen/`)
+/// The demo's include directory, its data-layer headers (`include/gen/`)
 /// written first, as the front end writes them before reading the imports.
 fn include_dir(demo: &str) -> PathBuf {
     let fiducia = parse_project(demo);
-    let (env, _) = fic::rast::build_common(&fiducia).expect("resolves");
-    let (tenv, _) = fic::tast::build_common(&env).expect("types");
+    let (env, _) = fic::rast::build_data(&fiducia).expect("resolves");
+    let (tenv, _) = fic::tast::build_data(&env).expect("types");
     export(&demo_dir(demo), &fiducia, &tenv).expect("exports")
 }
 
@@ -173,17 +173,17 @@ fn bench_checkpoint_ast(c: &mut Criterion) {
     });
 }
 
-/// The resolved AST of `ast`: its common, then the system and the
+/// The resolved AST of `ast`: its data layer, then the system and the
 /// programs on it.
 fn resolved(ast: &Fiducia, foreign: &mut ForeignModules) -> Rast {
-    let (env, _) = build_common(ast).unwrap();
+    let (env, _) = build_data(ast).unwrap();
     build_rast(ast, env, foreign).unwrap().0
 }
 
 /// The typed AST of `ast`, every stage of both layers.
 fn typed_ast(ast: &Fiducia, foreign: &mut ForeignModules) -> Tast {
-    let (env, _) = build_common(ast).unwrap();
-    let (tenv, _) = build_tast_common(&env).unwrap();
+    let (env, _) = build_data(ast).unwrap();
+    let (tenv, _) = build_tast_data(&env).unwrap();
     let (rast, _) = build_rast(ast, env, foreign).unwrap();
     build_tast(rast, tenv).unwrap().0
 }

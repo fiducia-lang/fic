@@ -93,11 +93,11 @@ fn program_duplicates_are_all_reported() {
     }
 }
 
-/// Duplicate structs and constants fail the common, typed before any
+/// Duplicate structs and constants fail the data layer, typed before any
 /// import is read: each is reported, and nothing is resolved after it.
 #[test]
-fn struct_and_const_duplicates_fail_the_common() {
-    let out = check("tests/declarations/duplicates-common");
+fn struct_and_const_duplicates_fail_the_data_layer() {
+    let out = check("tests/declarations/duplicates-data");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "expected the check to fail");
     for expected in [
@@ -116,7 +116,7 @@ fn struct_and_const_duplicates_fail_the_common() {
     );
     assert!(
         !stderr.contains("Parsed 1 system"),
-        "the common fails before the imports load:\n{stderr}"
+        "the data layer fails before the imports load:\n{stderr}"
     );
 }
 

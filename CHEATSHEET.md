@@ -146,7 +146,7 @@ under `__FRAMAC__` (a `#define` would reach the model as its value). See
 
 ### Generated headers: `include/gen/`
 
-`fic` writes the `.fis`'s common to `include/gen/types.h` (C) and
+`fic` writes the `.fis` data layer to `include/gen/types.h` (C) and
 `include/gen/types.pnk` (Pancake) on every run, before reading any import;
 code includes them as `"gen/types.h"` / `"gen/types.pnk"`, and every tool
 gets `<project>/include` on its include path. `include/gen/` is fic's —
@@ -231,7 +231,7 @@ dot -Tpng path/to/project/project.dot -o topology.png
 
 # Emit the generated C state machines (one per PD) without building
 # an image — written to
-# <project>/build/gen/; the common is <project>/include/gen/types.h
+# <project>/build/gen/; the data layer is <project>/include/gen/types.h
 fic path/to/project/ --emit=c
 
 # Emit a UPPAAL timed-automata model (.xta, the text verifyta reads); write

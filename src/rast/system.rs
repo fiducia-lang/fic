@@ -27,7 +27,7 @@ use super::mkids::Ids;
 use super::validation;
 use super::{Channel, Env};
 
-/// Resolve the system's objects into `env`, which holds the common
+/// Resolve the system's objects into `env`, which holds the data layer
 /// already: its memory regions, protection domains (their IRQ ids),
 /// channels and composition, each validated as it resolves.
 pub(super) fn resolve_system(
@@ -238,7 +238,7 @@ mod tests {
 
     #[test]
     fn an_undeclared_name_is_reported_where_it_is_written() {
-        // The common's faults stop the build before the system's.
+        // The data layer's faults stop the build before the system's.
         let fis = "struct S { a: Ghost; b: Phantom[2]; }";
         let err = built(fis, &[]).expect_err("rejected");
         let at: Vec<(&str, &str)> = err

@@ -47,7 +47,7 @@ fire run   [PROJECT_DIR] [-o <IMG>]   # build, then launch
 $ fire run demo/datadiode/
 fire: building datadiode for qemu_virt_aarch64 (debug)
   ✓ Parsed 1 system + 3 program files
-  ✓ Resolved the common (2 structs, 1 consts)
+  ✓ Resolved data layer (2 structs, 1 consts)
   ✓ Resolved names
   ✓ Resolved mapping vaddrs
   ✓ Type-checked information flow

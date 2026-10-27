@@ -7,7 +7,7 @@
 use serde::Serialize;
 
 pub mod channel;
-pub mod common;
+pub mod data;
 pub mod event;
 pub mod expr;
 pub mod infoflow;
@@ -18,7 +18,7 @@ pub mod system;
 pub mod types;
 
 pub use channel::{ChannelBuffer, ChannelDecl, ChannelKind};
-pub use common::{CommonDecl, ConstDecl, StructDecl, StructField};
+pub use data::{ConstDecl, DataDecl, StructDecl, StructField};
 pub use event::{CommKind, Event, EvtDecl, IrqKind};
 pub use expr::{BinaryOp, CExpr, Expr, ExprKind, Lit, UnaryOp};
 pub use infoflow::SecurityLabel;

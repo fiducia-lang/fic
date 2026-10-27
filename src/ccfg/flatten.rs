@@ -318,7 +318,7 @@ mod tests {
     /// The typed project of `pd`'s program `src`.
     fn typed(src: &str) -> Tast {
         let (rast, _) = built(FIS, &[("pd", src)]).expect("builds");
-        let (tenv, _) = tast::build_common(&rast.env).expect("types the common");
+        let (tenv, _) = tast::build_data(&rast.env).expect("types the data layer");
         tast::build(rast, tenv).expect("types").0
     }
 
@@ -606,7 +606,7 @@ mod tests {
             &[("mapping_only", "")],
         )
         .expect("builds");
-        let (tenv, _) = tast::build_common(&rast.env).expect("types the common");
+        let (tenv, _) = tast::build_data(&rast.env).expect("types the data layer");
         let (tast, _) = tast::build(rast, tenv).expect("types");
         let err = build(&tast).expect_err("binds nothing").to_string();
         assert!(

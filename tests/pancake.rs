@@ -16,7 +16,7 @@ use fic::base::FfnId;
 use fic::foreign::contract::Term;
 use fic::foreign::extract;
 use fic::foreign::{ForeignLang, ForeignModules};
-use fic::frontend::{common, front_end, parse_sources};
+use fic::frontend::{data_layer, front_end, parse_sources};
 use fic::parser::parse_foreign;
 use fic::tast::TyEnv;
 
@@ -82,7 +82,7 @@ fn test_pingpongpan_front_end_needs_no_toolchain() {
 #[test]
 fn test_pingpongpan_contracts() {
     let (fiducia, mut foreign) = project();
-    let (env, tenv) = common(&fiducia).expect("common");
+    let (env, tenv) = data_layer(&fiducia).expect("data layer");
     let front = front_end(&fiducia, &mut foreign, env, tenv).expect("front end");
     let contracts = extract(&front, &foreign).expect("contracts build");
 

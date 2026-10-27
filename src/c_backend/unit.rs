@@ -101,7 +101,7 @@ pub fn generate(tast: &Tast, ccfg: &System, foreign: &ForeignModules) -> Result<
     Ok(files)
 }
 
-/// How C includes the common ([`crate::foreign::export`] writes it).
+/// How C includes the data layer ([`crate::foreign::export`] writes it).
 pub const DATA_HEADER: &str = "gen/types.h";
 
 /// One program's unit, over its graphs.
@@ -493,7 +493,7 @@ mod tests {
     use crate::ast::Fiducia;
     use crate::ccfg::build as build_ccfg;
     use crate::foreign::{ForeignLang, ForeignModules};
-    use crate::frontend::common;
+    use crate::frontend::data_layer;
     use crate::parser::parse_foreign;
     use crate::rast::build as build_rast;
     use crate::rast::env::ast_of;
@@ -508,7 +508,7 @@ mod tests {
     /// The front end over `foreign`, then the C files.
     fn generated(fiducia: &Fiducia, mut foreign: ForeignModules) -> Result<Vec<CFile>> {
         foreign.bind(fiducia);
-        let (env, tenv) = common(fiducia).expect("common");
+        let (env, tenv) = data_layer(fiducia).expect("data layer");
         let (rast, _) = build_rast(fiducia, env, &mut foreign).expect("resolved AST");
         let (tast, _) = build_tast(rast, tenv).map_err(|e| anyhow!("{e}"))?;
         let ccfg = build_ccfg(&tast)?;
@@ -1122,7 +1122,7 @@ mod tests {
     }
 
     #[test]
-    fn units_include_the_common() {
+    fn units_include_the_data_layer() {
         let fiducia = project(
             "struct Rbd { flags: uint16; length: uint16; addr: uint32; }\n\
              const RBD_COUNT: uint = 64;\n\
@@ -1134,7 +1134,7 @@ mod tests {
             )],
         );
         let files = emit(&fiducia).unwrap();
-        // Units include the common; it is not one of their files.
+        // Units include the data layer; it is not one of their files.
         assert!(unit(&files, "a.c").contains("#include \"gen/types.h\""));
         assert!(files
             .iter()

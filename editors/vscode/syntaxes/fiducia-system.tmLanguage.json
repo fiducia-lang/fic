@@ -61,7 +61,7 @@
       ]
     },
     "struct-declaration": {
-      "comment": "struct Rbd { flags: uint16; ... } — common (#69)",
+      "comment": "struct Rbd { flags: uint16; ... } — data layer (#69)",
       "match": "\\b(struct)\\s+([a-zA-Z_]\\w*)",
       "captures": {
         "1": { "name": "fiducia.keyword.declaration" },
@@ -69,7 +69,7 @@
       }
     },
     "const-declaration": {
-      "comment": "const RBD_COUNT: int = 64; — common (#69)",
+      "comment": "const RBD_COUNT: int = 64; — data layer (#69)",
       "match": "\\b(const)\\s+([a-zA-Z_]\\w*)",
       "captures": {
         "1": { "name": "fiducia.keyword.declaration" },

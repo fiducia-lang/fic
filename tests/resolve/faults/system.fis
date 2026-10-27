@@ -1,9 +1,0 @@
-// Every rule `rast` checks, broken once, all reported in one run: q claims
-// p's IRQ, `loop` connects p to itself, `call` runs high-to-low; p.fi's
-// process bodies hold the body faults. Nothing here is a duplicate.
-ProtectionDomain p(200, 33);
-ProtectionDomain q(10, 33);
-Chan ball = p <-> q;
-Chan loop = p <-> p;
-Sync Chan call = p --> q;
-System = p ||| q;

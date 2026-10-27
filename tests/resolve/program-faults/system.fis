@@ -1,0 +1,5 @@
+// The system p.fi's body faults are written in; nothing here is wrong.
+ProtectionDomain p(10);
+ProtectionDomain q(200);
+Chan ball = p <-> q;
+System = p ||| q;

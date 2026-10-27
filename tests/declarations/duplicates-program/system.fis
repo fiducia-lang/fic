@@ -1,0 +1,10 @@
+// The system the programs' duplicates are declared in; nothing in this
+// file is wrong.
+MemoryRegion buf(0x1000);
+
+ProtectionDomain a(100);
+ProtectionDomain b(102);
+
+Chan link = a --> b;
+
+System = a ||| b;

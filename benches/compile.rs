@@ -102,8 +102,8 @@ fn parse_project(demo: &str) -> Fiducia {
 /// written first, as the front end writes them before reading the imports.
 fn include_dir(demo: &str) -> PathBuf {
     let fiducia = parse_project(demo);
-    let (env, _) = fic::rast::build_data(&fiducia).expect("resolves");
-    let (tenv, _) = fic::tast::build_data(&env).expect("types");
+    let (env, _) = fic::rast::build_common(&fiducia).expect("resolves");
+    let (tenv, _) = fic::tast::build_common(&env).expect("types");
     export(&demo_dir(demo), &fiducia, &tenv).expect("exports")
 }
 

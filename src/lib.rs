@@ -77,7 +77,7 @@
 //!      @bind(microkit.notified) proc Notified() { irq?7 -> Notified(); }",
 //! ).unwrap()];
 //! let fiducia = fic::ast::Fiducia { system, programs };
-//! let data = fic::frontend::DataLayer::build(&fiducia).unwrap();
+//! let data = fic::frontend::Common::build(&fiducia).unwrap();
 //! let front = fic::frontend::front_end(&fiducia, &mut fic::foreign::ForeignModules::new(), data).unwrap();
 //! let args = microkit_tool::argparse::Args {
 //!   sdf_path: std::path::Path::new("").to_path_buf(),

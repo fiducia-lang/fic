@@ -181,31 +181,34 @@ pub(super) struct Typed {
 ///
 /// Returns the typed AST and the warnings.
 ///
-/// Two steps: the data layer ([`build_data`]), then the system and every
-/// program on it ([`build_on`]): a body's diagnostics follow the
-/// declarations' fixes, and a reference checks its arguments against
-/// another body's parameters.
+/// Three stages, each reporting its faults before the next starts: the
+/// common types and consts ([`build_common`]), the system
+/// ([`build_system`]), every program ([`build_programs`]): a body's
+/// diagnostics follow the declarations' fixes, and a reference checks its
+/// arguments against another body's parameters.
 ///
 /// # Errors
 ///
-/// As [`build_data`], then as [`build_on`].
+/// As [`build_common`], then [`build_system`], then [`build_programs`].
 pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
-    let (data, mut warnings) = build_data(&rast.env)?;
-    let (tast, more) = build_on(rast, data)?;
+    let (common, mut warnings) = build_common(&rast.env)?;
+    let (system, more) = build_system(&rast.env, common)?;
+    warnings.0.extend(more.0);
+    let (tast, more) = build_programs(rast, system)?;
     warnings.0.extend(more.0);
     Ok((tast, warnings))
 }
 
-/// Type the data layer of `env`, [`build`]'s first step: its consts
-/// folded, its structs laid out, in a typed environment with no system or
-/// program yet (what the headers are written from). Returns it and its
-/// warnings.
+/// Type the common types and consts of `env`, [`build`]'s first stage:
+/// its consts folded, its structs laid out, in a typed environment with no
+/// system or program yet (what the headers are written from). Returns it
+/// and its warnings.
 ///
 /// # Errors
 ///
 /// A const that does not fold or fit its declared type, a struct with no
 /// fixed size, a declared type whose array length does not fold.
-pub fn build_data(env: &Env) -> Result<(TyEnv, Diagnostics), Diagnostics> {
+pub fn build_common(env: &Env) -> Result<(TyEnv, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let layouts = Layouts::new(env);
     let consts = system::type_consts(env, &layouts, &mut errors);
@@ -231,22 +234,39 @@ pub fn build_data(env: &Env) -> Result<(TyEnv, Diagnostics), Diagnostics> {
     Ok((tenv, warnings))
 }
 
-/// Type `rast` on its data layer typed by [`build_data`], taking both
-/// over: [`build`]'s second step, the system's channels, every program's
-/// variables, then the bodies.
+/// Type the system of `env` on its common types and consts typed by
+/// [`build_common`]: [`build`]'s second step, each channel's payload.
 ///
 /// # Errors
 ///
-/// A channel payload or a variable whose type does not lower; then an
-/// expression or statement that does not type.
-pub fn build_on(rast: Rast, data: TyEnv) -> Result<(Tast, Diagnostics), Diagnostics> {
+/// A channel payload whose type does not lower.
+pub fn build_system(env: &Env, mut tenv: TyEnv) -> Result<(TyEnv, Diagnostics), Diagnostics> {
+    let mut errors = Vec::new();
+    let values: Values = tenv.consts.iter().map(|c| Some(c.value)).collect();
+    let chans = system::type_channels(env, &values, &mut errors);
+    let warnings = Diagnostics::warnings(&mut errors);
+    if !errors.is_empty() {
+        return Err(failed(errors));
+    }
+    tenv.chans = complete(&chans);
+    Ok((tenv, warnings))
+}
+
+/// Type `rast`'s programs on its system typed by [`build_system`], taking
+/// both over: [`build`]'s last step, every program's variables, then the
+/// bodies.
+///
+/// # Errors
+///
+/// A variable whose type does not lower; then an expression or statement
+/// that does not type.
+pub fn build_programs(rast: Rast, data: TyEnv) -> Result<(Tast, Diagnostics), Diagnostics> {
     let Rast {
         env,
         bodies: mut rast,
     } = rast;
     let mut errors = Vec::new();
     let values: Values = data.consts.iter().map(|c| Some(c.value)).collect();
-    let chans = system::type_channels(&env, &values, &mut errors);
     let locals: Vec<Option<LocalVars>> = env
         .locals
         .iter_enumerated()
@@ -259,7 +279,7 @@ pub fn build_on(rast: Rast, data: TyEnv) -> Result<(Tast, Diagnostics), Diagnost
     let typed = Typed {
         consts: data.consts,
         structs: data.structs,
-        chans: complete(&chans),
+        chans: data.chans,
         locals: locals.into_iter().map(|l| l.expect("typed")).collect(),
         ffis: program::type_ffis(&env, &values),
     };
@@ -466,11 +486,11 @@ mod tests {
         assert_eq!(json["structs"][0]["size"], 1);
     }
 
-    /// Every data layer error is reported together, and stops the build
-    /// before a program's variables are typed on it; those are reported
-    /// once the data layer types.
+    /// Every fault in the common types and consts is reported together,
+    /// and stops the build before a program's variables are typed on them;
+    /// those are reported once they type.
     #[test]
-    fn every_data_layer_error_is_reported_before_the_build_fails() {
+    fn every_common_error_is_reported_before_the_build_fails() {
         let err = built(
             "const A: int = B;\nconst B: int = 2;\nstruct S { n: int; }\nProtectionDomain a(1);",
             &[("a", "x: byte[A];")],

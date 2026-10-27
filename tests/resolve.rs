@@ -22,7 +22,7 @@ fn check(fixture: &str) -> std::process::Output {
 /// A sync channel running high-to-low priority is rejected at the sender.
 #[test]
 fn sync_channel_high_to_low_is_rejected() {
-    let out = check("tests/resolve/faults");
+    let out = check("tests/resolve/system-faults");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "expected the check to fail");
     assert!(
@@ -44,7 +44,7 @@ fn sync_channel_high_to_low_is_rejected() {
 /// A channel from a PD to itself is rejected at the receiver.
 #[test]
 fn self_loop_channel_is_rejected() {
-    let out = check("tests/resolve/faults");
+    let out = check("tests/resolve/system-faults");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "expected the check to fail");
     assert!(
@@ -63,7 +63,7 @@ fn self_loop_channel_is_rejected() {
 /// check stops before the later passes.
 #[test]
 fn process_body_faults_are_all_reported() {
-    let out = check("tests/resolve/faults");
+    let out = check("tests/resolve/program-faults");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "expected the check to fail");
 
@@ -97,7 +97,7 @@ fn process_body_faults_are_all_reported() {
 /// the later claim.
 #[test]
 fn duplicate_irq_is_rejected() {
-    let out = check("tests/resolve/faults");
+    let out = check("tests/resolve/system-faults");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "expected the check to fail");
     assert!(
@@ -111,22 +111,35 @@ fn duplicate_irq_is_rejected() {
     );
 }
 
-/// Every region rule a project breaks is reported, each at its claim, even
-/// with a data layer to build first: the data layer's build checks only its
-/// own rules, so a region error there hides none that needs the programs.
+/// A buffer region backing two channels is the system's fault, reported
+/// at the second channel before any program is resolved.
 #[test]
-fn every_region_fault_is_reported() {
-    let out = check("tests/resolve/regions");
+fn a_shared_buffer_region_is_a_system_fault() {
+    let out = check("tests/resolve/regions-system");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "expected the check to fail");
+    assert!(
+        stderr.contains("memory region 'r1' backs more than one channel: {\"k\", \"l\"}"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("system.fis:11:"),
+        "not at the second channel:\n{stderr}"
+    );
+    assert!(!stderr.contains("Resolved names"), "{stderr}");
+}
+
+/// Every buffer region a program maps is reported, each at its mapping,
+/// once the common types and consts and the system build.
+#[test]
+fn every_mapped_buffer_region_is_reported() {
+    let out = check("tests/resolve/regions-program");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "expected the check to fail");
     for (expected, at) in [
         (
-            "memory region 'r1' backs channel(s) {\"k\", \"l\"} and is also explicitly mapped by PD(s) {\"a\"}",
+            "memory region 'r1' backs channel(s) {\"k\"} and is also explicitly mapped by PD(s) {\"a\"}",
             "a.fi:1:",
-        ),
-        (
-            "memory region 'r1' backs more than one channel: {\"k\", \"l\"}",
-            "system.fis:11:",
         ),
         (
             "memory region 'r2' backs channel(s) {\"p\"} and is also explicitly mapped by PD(s) {\"c\"}",

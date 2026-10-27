@@ -56,7 +56,7 @@ pub trait Header {
 const HEADERS: [&dyn Header; 2] = [&c::C, &pnk::Pancake];
 
 /// Write each header `fiducia` needs, from its data layer `tenv` (typed by
-/// `tast::build_data`). Returns `<project>/include`.
+/// `tast::build_common`). Returns `<project>/include`.
 ///
 /// # Errors
 ///
@@ -143,8 +143,8 @@ mod tests {
             system: parse_system(fis).unwrap(),
             programs: Vec::new(),
         };
-        let (env, _) = rast::build_data(&fiducia).unwrap();
-        let (tenv, _) = tast::build_data(&env).unwrap();
+        let (env, _) = rast::build_common(&fiducia).unwrap();
+        let (tenv, _) = tast::build_common(&env).unwrap();
         export(dir, &fiducia, &tenv)
     }
 

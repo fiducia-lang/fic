@@ -1,180 +1,52 @@
-//! The system's own rules, beyond every name resolving: an IRQ belongs to
-//! one PD; a channel joins two distinct PDs, a sync one from the lower
-//! priority to the higher, its payload a struct or a scalar; a struct's
-//! fields are distinct and it never contains itself; a channel's buffer
-//! region backs that channel alone and is not also mapped.
-//!
-//! The checks read the AST, for the positions they report at, and look
-//! names up through the tree's `Names`; a name that resolves to nothing is
-//! skipped here and reported where it is resolved. The region rule reads
-//! the environment's mappings instead, each with its region and its PD.
+//! The rules over a whole set of declarations, each run once, over the
+//! arena, when the set is complete: no struct contains itself, once the
+//! structs resolve; a channel's buffer region backs that channel alone and
+//! is not also mapped, once every program's mappings are in. Each rule on a
+//! single declaration is checked as it resolves (`system.rs`).
 
-use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ops::Range;
 use std::path::Path;
 
-use crate::ast::{ChannelKind, Fiducia, StructDecl, Type};
-use crate::base::{ChanId, Idx, MappingId, MrId, StructId};
+use crate::base::{ChanId, MappingId, MrId, StructId, TypeRef};
 use crate::error::Diagnostic;
 
-use super::env::{Env, Names};
+use super::env::Env;
 
-/// The rules the data layer needs: its structs lay out.
-pub(super) fn data_layer(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
-    structs(fiducia, names, errors);
-}
-
-/// The rules over the whole system, its programs' mappings included:
-/// IRQs, channels and regions.
-pub(super) fn system(
-    fiducia: &Fiducia,
-    names: &Names<'_>,
-    env: &Env,
-    errors: &mut Vec<Diagnostic>,
-) {
-    irqs(fiducia, errors);
-    channels(fiducia, names, errors);
-    regions(env, errors);
-}
-
-/// A hardware interrupt is claimed by at most one protection domain;
-/// reported at the later claim.
-fn irqs(fiducia: &Fiducia, errors: &mut Vec<Diagnostic>) {
-    let system = &fiducia.system;
-    let mut owners: HashMap<u16, &str> = HashMap::new();
-    for pd in &system.protection_domains {
-        let Some(irq) = pd.irq else { continue };
-        match owners.entry(irq) {
-            Entry::Occupied(first) => errors.push(Diagnostic::at(
-                format!(
-                    "protection domain '{}': IRQ {irq} is already claimed by protection domain '{}'",
-                    pd.name,
-                    first.get()
-                ),
-                pd.span.clone(),
-                system.filename.clone(),
-            )),
-            Entry::Vacant(slot) => {
-                slot.insert(&pd.name);
-            }
-        }
-    }
-}
-
-/// A channel joins two distinct PDs, a sync one runs from the lower
-/// priority to the higher, and a buffer's payload is a struct or a scalar.
-fn channels(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
-    let system = &fiducia.system;
-    let fis = &system.filename;
-    let pd = |name: &str| {
-        names
-            .pds
-            .get(name)
-            .map(|&id| &system.protection_domains[id.index()])
-    };
-    for ch in &system.channels {
-        if ch.sender == ch.receiver {
+/// No struct contains itself, directly or through arrays; reported at each
+/// struct on a cycle, with the path from it.
+pub(super) fn recursive_structs(env: &Env, errors: &mut Vec<Diagnostic>) {
+    for (id, s) in env.structs.iter_enumerated() {
+        if let Some(path) = cycle(env, id, &mut Vec::new()) {
+            let path: Vec<&str> = path.iter().map(|&s| env.structs[s].name.as_str()).collect();
             errors.push(Diagnostic::at(
                 format!(
-                    "channel '{}': sender and receiver are both '{}' — a channel connects two distinct protection domains",
-                    ch.name, ch.sender
+                    "recursive struct: {} — a struct may not contain itself (directly or indirectly)",
+                    path.join(" → ")
                 ),
-                ch.receiver_offset..ch.receiver_offset + ch.receiver.len(),
-                fis.clone(),
+                s.span.clone(),
+                env.file.as_str(),
             ));
         }
-        if ch.kind == ChannelKind::SyncUni {
-            if let (Some(s), Some(r)) = (pd(&ch.sender), pd(&ch.receiver)) {
-                if s.priority >= r.priority {
-                    errors.push(Diagnostic::at(
-                        format!(
-                            "sync channel '{}': sender '{}' (priority {}) must have strictly lower priority than receiver '{}' (priority {}) — seL4 protected procedure calls go low-to-high",
-                            ch.name, s.name, s.priority, r.name, r.priority
-                        ),
-                        ch.sender_offset..ch.sender_offset + ch.sender.len(),
-                        fis.clone(),
-                    ));
-                }
-            }
-        }
-        if let Some(Type::Array { .. }) = ch.buffer.as_ref().and_then(|b| b.payload.as_ref()) {
-            errors.push(Diagnostic::at(
-                format!(
-                    "channel '{}': buffer payload must be a struct or a scalar, not an array",
-                    ch.name
-                ),
-                ch.span.clone(),
-                fis.clone(),
-            ));
-        }
-    }
-}
-
-/// Every struct's fields are distinct, and no struct contains itself.
-fn structs(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
-    let system = &fiducia.system;
-    let in_system = |name: &str| {
-        names
-            .structs
-            .get(name)
-            .map(|&id: &StructId| &system.structs[id.index()])
-    };
-    for s in &system.structs {
-        structure(s, &in_system, Path::new(&system.filename), errors);
-    }
-}
-
-/// One struct: distinct field names, and following struct-typed fields from
-/// `s` never returns to `s`.
-fn structure<'s>(
-    s: &'s StructDecl,
-    lookup: &dyn Fn(&str) -> Option<&'s StructDecl>,
-    file: &Path,
-    errors: &mut Vec<Diagnostic>,
-) {
-    let mut seen = HashSet::new();
-    for f in &s.fields {
-        if !seen.insert(f.name.as_str()) {
-            errors.push(Diagnostic::at(
-                format!("struct '{}': duplicate field '{}'", s.name, f.name),
-                f.span.clone(),
-                file,
-            ));
-        }
-    }
-    if let Some(path) = cycle(s, lookup, &mut Vec::new()) {
-        errors.push(Diagnostic::at(
-            format!(
-                "recursive struct: {} — a struct may not contain itself (directly or indirectly)",
-                path.join(" → ")
-            ),
-            s.span.clone(),
-            file,
-        ));
     }
 }
 
 /// A depth-first walk over struct-typed fields, through arrays: the path
 /// (`A → B → A`) the first time a struct on it recurs.
-fn cycle<'s>(
-    s: &'s StructDecl,
-    lookup: &dyn Fn(&str) -> Option<&'s StructDecl>,
-    visiting: &mut Vec<String>,
-) -> Option<Vec<String>> {
-    if visiting.iter().any(|v| v == &s.name) {
+fn cycle(env: &Env, s: StructId, visiting: &mut Vec<StructId>) -> Option<Vec<StructId>> {
+    if visiting.contains(&s) {
         let mut path = visiting.clone();
-        path.push(s.name.clone());
+        path.push(s);
         return Some(path);
     }
-    visiting.push(s.name.clone());
-    for f in &s.fields {
+    visiting.push(s);
+    for f in &env.structs[s].fields {
         let mut ty = &f.ty;
-        while let Type::Array { elem, .. } = ty {
+        while let TypeRef::Array { elem, .. } = ty {
             ty = elem;
         }
-        if let Type::Struct(name) = ty {
-            if let Some(path) = lookup(name).and_then(|inner| cycle(inner, lookup, visiting)) {
+        if let TypeRef::Struct(inner) = ty {
+            if let Some(path) = cycle(env, *inner, visiting) {
                 return Some(path);
             }
         }
@@ -195,7 +67,7 @@ enum Claim {
 /// last channel, and is not also mapped explicitly, reported at its last
 /// claim; each broken rule reported, channels and PDs named in order. A
 /// region only mapped may be mapped by several PDs.
-fn regions(env: &Env, errors: &mut Vec<Diagnostic>) {
+pub(super) fn regions(env: &Env, errors: &mut Vec<Diagnostic>) {
     let mut claims: BTreeMap<MrId, Vec<Claim>> = BTreeMap::new();
     let mut buffers = HashSet::new();
     for (id, ch) in env.chans.iter_enumerated() {
@@ -264,63 +136,6 @@ mod tests {
 
     fn errors(fis: &str, programs: &[(&str, &str)]) -> String {
         built(fis, programs).expect_err("rejected").to_string()
-    }
-
-    #[test]
-    fn an_irq_belongs_to_one_pd() {
-        let e = errors(
-            "ProtectionDomain a(10, 33);\nProtectionDomain b(20, 33);",
-            &[],
-        );
-        assert!(
-            e.contains("protection domain 'b': IRQ 33 is already claimed by protection domain 'a'"),
-            "{e}"
-        );
-    }
-
-    #[test]
-    fn a_channel_joins_two_distinct_pds() {
-        let e = errors("ProtectionDomain a(10);\nChan c = a <-> a;", &[]);
-        assert!(
-            e.contains("channel 'c': sender and receiver are both 'a'"),
-            "{e}"
-        );
-    }
-
-    #[test]
-    fn a_sync_channel_runs_from_lower_priority_to_higher() {
-        let e = errors(
-            "ProtectionDomain hi(200);\nProtectionDomain lo(100);\nSync Chan c = hi --> lo;",
-            &[],
-        );
-        assert!(
-            e.contains("sync channel 'c': sender 'hi' (priority 200) must have strictly lower priority than receiver 'lo' (priority 100)"),
-            "{e}"
-        );
-        assert!(built(
-            "ProtectionDomain lo(100);\nProtectionDomain hi(200);\nSync Chan c = lo --> hi;",
-            &[],
-        )
-        .is_ok());
-    }
-
-    #[test]
-    fn a_payload_is_not_an_array() {
-        let e = errors(
-            "MemoryRegion ring(0x1000);\nProtectionDomain a(10);\nProtectionDomain b(20);\n\
-             Chan c = a <-> b via ring<uint8[4]>;",
-            &[],
-        );
-        assert!(
-            e.contains("channel 'c': buffer payload must be a struct or a scalar, not an array"),
-            "{e}"
-        );
-    }
-
-    #[test]
-    fn a_struct_s_fields_are_distinct() {
-        let e = errors("struct S { a: byte; a: byte; }", &[]);
-        assert!(e.contains("struct 'S': duplicate field 'a'"), "{e}");
     }
 
     #[test]

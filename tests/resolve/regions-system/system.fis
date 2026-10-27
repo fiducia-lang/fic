@@ -1,4 +1,4 @@
-// The system's region rule broken, with common types and consts built
+// The system's region rule broken, with the common built
 // first: r1 backs two channels. The programs map no region.
 struct S { x: uint32; }
 const N: int = 1;

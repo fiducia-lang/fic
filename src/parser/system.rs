@@ -1,7 +1,7 @@
 //! Parser for Fiducia System Description (`.fis`) files.
 //!
 //! Implements grammar rules for parsing `.fis` files, which define system-level
-//! declarations: the common (struct types and constants, #69), memory
+//! declarations: the data layer (struct types and constants, #69), memory
 //! regions, protection domains, channels, and system composition. All of
 //! these are top-level items of the same `.fis` grammar surface, so their
 //! parsers live together in this one file (see [`crate::ast`] for the node
@@ -34,12 +34,12 @@ use winnow::error::{AddContext, ContextError, ErrMode, StrContext, StrContextVal
 use winnow::prelude::*;
 
 use crate::ast::{
-    Address, ChannelBuffer, ChannelDecl, ChannelKind, CommonDecl, MemoryRegionDecl, PageSize,
+    Address, ChannelBuffer, ChannelDecl, ChannelKind, DataDecl, MemoryRegionDecl, PageSize,
     ProtectionDomainDecl, SecurityLabel, System, SystemDecl,
 };
 use crate::error::Diagnostic;
 
-use super::common::common_decl;
+use super::data::data_decl;
 use super::recovery::parse_with_recovery;
 
 use winnow::ascii::dec_uint;
@@ -273,7 +273,7 @@ fn channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
 /// Dispatch type for the top-level `.fis` parser — separates parsing from
 /// mutation so that `alt()` branches don't need simultaneous `&mut System` borrows.
 enum Item {
-    Common(CommonDecl),
+    Data(DataDecl),
     MemoryRegion(MemoryRegionDecl),
     ProtectionDomain(ProtectionDomainDecl),
     Channel(ChannelDecl),
@@ -311,7 +311,7 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
         input,
         "unexpected content after declarations",
         alt((
-            common_decl.map(Item::Common),
+            data_decl.map(Item::Data),
             memory_region_decl.map(Item::MemoryRegion),
             protection_domain_decl.map(Item::ProtectionDomain),
             channel_decl.map(Item::Channel),
@@ -319,8 +319,8 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
         ))
         .context(StrContext::Label("system item")),
         |item, _errors| match item {
-            Item::Common(CommonDecl::Struct(s)) => sys.structs.push(s),
-            Item::Common(CommonDecl::Const(c)) => sys.consts.push(c),
+            Item::Data(DataDecl::Struct(s)) => sys.structs.push(s),
+            Item::Data(DataDecl::Const(c)) => sys.consts.push(c),
             Item::MemoryRegion(mr) => sys.memory_regions.push(mr),
             Item::ProtectionDomain(pd) => sys.protection_domains.push(pd),
             Item::Channel(ch) => sys.channels.push(ch),
@@ -634,15 +634,15 @@ mod tests {
 
     // --- Data (struct / const) ---
 
-    fn parse_one_common(input: &str) -> CommonDecl {
+    fn parse_one_data(input: &str) -> DataDecl {
         let mut remaining = LocatingSlice::new(input);
-        common_decl(&mut remaining).unwrap()
+        data_decl(&mut remaining).unwrap()
     }
 
     #[test]
     fn test_struct_basic() {
-        let CommonDecl::Struct(s) =
-            parse_one_common("struct Packet {\n    id: uint32;\n    length: uint16;\n}")
+        let DataDecl::Struct(s) =
+            parse_one_data("struct Packet {\n    id: uint32;\n    length: uint16;\n}")
         else {
             panic!("expected struct")
         };
@@ -655,7 +655,7 @@ mod tests {
 
     #[test]
     fn test_struct_empty() {
-        let CommonDecl::Struct(s) = parse_one_common("struct Unit {}") else {
+        let DataDecl::Struct(s) = parse_one_data("struct Unit {}") else {
             panic!("expected struct")
         };
         assert!(s.fields.is_empty());
@@ -663,8 +663,7 @@ mod tests {
 
     #[test]
     fn test_struct_nested_field_type() {
-        let CommonDecl::Struct(s) =
-            parse_one_common("struct Header { packet: Packet; flags: uint8; }")
+        let DataDecl::Struct(s) = parse_one_data("struct Header { packet: Packet; flags: uint8; }")
         else {
             panic!("expected struct")
         };
@@ -675,12 +674,12 @@ mod tests {
     fn test_struct_missing_semicolon_rejected() {
         let input = "struct P { id: uint32 }";
         let mut remaining = LocatingSlice::new(input);
-        assert!(common_decl(&mut remaining).is_err());
+        assert!(data_decl(&mut remaining).is_err());
     }
 
     #[test]
     fn test_const_literal() {
-        let CommonDecl::Const(c) = parse_one_common("const RBD_COUNT: uint = 64;") else {
+        let DataDecl::Const(c) = parse_one_data("const RBD_COUNT: uint = 64;") else {
             panic!("expected const")
         };
         assert_eq!(c.name, "RBD_COUNT");
@@ -690,8 +689,8 @@ mod tests {
     #[test]
     fn test_const_expression_rhs() {
         // Full Expr grammar in const position: folding happens in the pass.
-        let CommonDecl::Const(c) =
-            parse_one_common("const RING_BYTES: uint = RBD_COUNT * sizeof(Packet);")
+        let DataDecl::Const(c) =
+            parse_one_data("const RING_BYTES: uint = RBD_COUNT * sizeof(Packet);")
         else {
             panic!("expected const")
         };
@@ -703,13 +702,13 @@ mod tests {
     fn test_const_missing_type_rejected() {
         let input = "const N = 4;";
         let mut remaining = LocatingSlice::new(input);
-        assert!(common_decl(&mut remaining).is_err());
+        assert!(data_decl(&mut remaining).is_err());
     }
 
     #[test]
     fn test_struct_span_bounds() {
         let src = "struct P { id: uint32; }";
-        let CommonDecl::Struct(s) = parse_one_common(src) else {
+        let DataDecl::Struct(s) = parse_one_data(src) else {
             panic!()
         };
         assert_eq!(&src[s.span.clone()], src);

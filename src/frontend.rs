@@ -169,16 +169,16 @@ pub fn check_imports(program: &Program, text: &str) -> Result<(), Vec<Diagnostic
     }
 }
 
-/// Build `ast`'s common, printing its warnings: the environment holding
-/// it (`rast::build_common`) and the same typed (`tast::build_common`),
+/// Build `ast`'s data layer, printing its warnings: the environment holding
+/// it (`rast::build_data`) and the same typed (`tast::build_data`),
 /// what the system and the programs are built on.
 ///
 /// # Errors
 ///
 /// A struct or const that does not resolve or type.
-pub fn common(ast: &Fiducia) -> Result<(Env, TyEnv)> {
-    let (env, mut warnings) = rast::build_common(ast)?;
-    let (tenv, more) = tast::build_common(&env)?;
+pub fn data_layer(ast: &Fiducia) -> Result<(Env, TyEnv)> {
+    let (env, mut warnings) = rast::build_data(ast)?;
+    let (tenv, more) = tast::build_data(&env)?;
     warnings.0.extend(more.0);
     if !warnings.is_empty() {
         eprintln!("{warnings}");
@@ -187,11 +187,11 @@ pub fn common(ast: &Fiducia) -> Result<(Env, TyEnv)> {
 }
 
 /// Parse a Fiducia directory and load what its programs import:
-/// [`parse_sources`], its [`common`] built and its headers written, then
-/// the imports read. Returns the AST, the imports and the common.
+/// [`parse_sources`], its [`data_layer`] built and its headers written, then
+/// the imports read. Returns the AST, the imports and the data layer.
 pub fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules, Env, TyEnv)> {
     let ast = parse_sources(dir)?;
-    let (env, tenv) = common(&ast)?;
+    let (env, tenv) = data_layer(&ast)?;
     let include = write_include(dir, &ast, &tenv)?;
     let foreign = load_foreign(dir, &include, &ast)?;
 
@@ -204,20 +204,20 @@ pub fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules, Env, TyEnv)> {
     Ok((ast, foreign, env, tenv))
 }
 
-/// Write `include/gen/` from the typed common `tenv`
+/// Write `include/gen/` from the typed data layer `tenv`
 /// ([`crate::foreign::export`]); return `<project>/include`.
 fn write_include(dir: &Path, ast: &Fiducia, tenv: &TyEnv) -> Result<PathBuf> {
     let include = export(dir, ast, tenv)?;
     if include.join("gen").is_dir() {
         eprintln!(
-            "  \u{2713} Wrote the common's headers to {}",
+            "  \u{2713} Wrote the data-layer headers to {}",
             include.join("gen").display()
         );
     }
     Ok(include)
 }
 
-/// Build the resolved AST on the common, `env` and `tenv` typed: the
+/// Build the resolved AST on the data layer, `env` and `tenv` typed: the
 /// system (resolved and typed), the programs, then the vaddrs, each stage's
 /// faults reported before the next. Returns it and the system typed, for
 /// typing the programs.
@@ -242,7 +242,7 @@ pub fn resolve(
     Ok((rast, tenv))
 }
 
-/// Run the passes in order on the common: [`resolve`], typing (every
+/// Run the passes in order on the data layer: [`resolve`], typing (every
 /// program on the typed system), then the process bodies' shape checks.
 pub fn front_end(
     ast: &Fiducia,

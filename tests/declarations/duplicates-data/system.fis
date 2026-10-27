@@ -1,4 +1,4 @@
-// Duplicate struct and constant names: reported when the common is
+// Duplicate struct and constant names: reported when the data layer is
 // typed, before the program is read.
 struct Slot { tag: byte; }
 struct Slot { tag: uint16; }

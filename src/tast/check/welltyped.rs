@@ -52,7 +52,7 @@ type Cycle = (Vec<usize>, Vec<ChanId>);
 ///         .map(|_| fic::parser::parse_program("").unwrap())
 ///         .collect();
 ///     let fiducia = Fiducia { system, programs };
-///     let (env, tenv) = fic::frontend::common(&fiducia).unwrap();
+///     let (env, tenv) = fic::frontend::data_layer(&fiducia).unwrap();
 ///     let (rast, _) = fic::rast::build(&fiducia, env, &mut ForeignModules::new()).unwrap();
 ///     let (tast, _) = fic::tast::build(rast, tenv).unwrap();
 ///     check_wf2(&tast.tenv)

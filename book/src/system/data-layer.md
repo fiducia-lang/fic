@@ -1,4 +1,4 @@
-# The Common: Structs and Constants
+# Data Layer: Structs and Constants
 
 ```text
 StructDecl ::= 'struct' UIdent '{' Field* '}'
@@ -8,7 +8,7 @@ ArrayLen   ::= integer-literal | CONST_NAME
 ConstDecl  ::= 'const' UPPER_IDENT ':' Type '=' Expr ';'
 ```
 
-The *common* is the system-wide vocabulary of payload struct types
+The *data layer* is the system-wide vocabulary of payload struct types
 and layout constants. It is shared by every protection domain — and,
 through generated type headers, by the external low-level
 implementations (C, Rust, Pancake) too, so the model and the code agree
@@ -71,7 +71,7 @@ Pancake, `include/gen/types.pnk`), included as `"gen/types.h"` with
 
 ## Global state
 
-The common declares *types and constants*, not mutable state. In
+The data layer declares *types and constants*, not mutable state. In
 CoreFi, shared global state is exactly the channel-buffer view: mutable
 data lives in declared [memory regions](memory-regions.md), mapped
 explicitly into the PDs that may touch it and labelled for information

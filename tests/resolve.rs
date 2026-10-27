@@ -130,7 +130,7 @@ fn a_shared_buffer_region_is_a_system_fault() {
 }
 
 /// Every buffer region a program maps is reported, each at its mapping,
-/// once the common and the system build.
+/// once the data layer and the system build.
 #[test]
 fn every_mapped_buffer_region_is_reported() {
     let out = check("tests/resolve/regions-program");

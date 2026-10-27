@@ -36,7 +36,7 @@ use crate::tast::TyEnv;
 ///     let program = parse_program(&format!(r#"{label} Mapping m(secret, "rw");"#)).unwrap();
 ///     // One program per protection domain, by position.
 ///     let fiducia = Fiducia { system, programs: vec![program] };
-///     let (env, tenv) = fic::frontend::common(&fiducia).unwrap();
+///     let (env, tenv) = fic::frontend::data_layer(&fiducia).unwrap();
 ///     let (rast, _) = fic::rast::build(&fiducia, env, &mut ForeignModules::new()).unwrap();
 ///     let (tast, _) = fic::tast::build(rast, tenv).unwrap();
 ///     infoflow(&tast.tenv)

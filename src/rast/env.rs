@@ -32,7 +32,7 @@ use crate::base::{
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::ForeignModules;
 
-use super::common::resolve_common;
+use super::data::resolve_data;
 use super::program::resolve_program;
 use super::system::resolve_system;
 use super::validation::{mapped_buffers, shared_buffers};
@@ -165,7 +165,7 @@ pub struct LocalVar {
 pub type LocalVars = IdVec<LocalVarId, LocalVar>;
 
 /// Build the resolved AST of a project the front end has checked on `env`,
-/// which holds its common ([`build_common`]), over the store of the files
+/// which holds its data layer ([`build_data`]), over the store of the files
 /// its imports loaded, recording in it where each called function is
 /// (`ffis`).
 ///
@@ -202,7 +202,7 @@ pub fn build(
     Ok((rast, warnings))
 }
 
-/// Build the environment's common, [`build`]'s first stage: the structs and
+/// Build the environment's data layer, [`build`]'s first stage: the structs and
 /// consts resolved, each struct validated, in an environment with no system
 /// or program yet. Returns it and its warnings.
 ///
@@ -210,7 +210,7 @@ pub fn build(
 ///
 /// A struct or const declared twice or that does not resolve, a struct's
 /// field repeated, a struct containing itself.
-pub fn build_common(ast: &Fiducia) -> Result<(Env, Diagnostics), Diagnostics> {
+pub fn build_data(ast: &Fiducia) -> Result<(Env, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let system = &ast.system;
     let file = system.filename.as_str();
@@ -232,12 +232,12 @@ pub fn build_common(ast: &Fiducia) -> Result<(Env, Diagnostics), Diagnostics> {
         mappings: IdVec::new(),
         ffis: IdVec::new(),
     };
-    resolve_common(&ast.system, &names, &mut env, &mut errors);
+    resolve_data(&ast.system, &names, &mut env, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
     Diagnostics::finish(errors, (env, warnings))
 }
 
-/// Build the system on `env`, which holds the common ([`build_common`]):
+/// Build the system on `env`, which holds the data layer ([`build_data`]):
 /// [`build`]'s second stage, its memory regions,
 /// protection domains and channels resolved and validated, the channels'
 /// ids allocated. Returns it and its warnings.
@@ -276,7 +276,7 @@ pub fn build_system(ast: &Fiducia, mut env: Env) -> Result<(Env, Diagnostics), D
     Diagnostics::finish(errors, (env, warnings))
 }
 
-/// Build the resolved AST on `env`, which holds the common and the system
+/// Build the resolved AST on `env`, which holds the data layer and the system
 /// ([`build_system`]): each program resolved, then the buffers' regions
 /// checked against the programs' mappings. Its vaddrs are laid out after
 /// ([`lay_out`]).
@@ -444,7 +444,7 @@ pub(crate) fn built_with(
     modules: &[(&str, &str)],
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
     let ast = ast_of(fis, programs);
-    let (env, mut warnings) = build_common(&ast)?;
+    let (env, mut warnings) = build_data(&ast)?;
     let (rast, more) = build(&ast, env, &mut store(&ast, modules))?;
     warnings.0.extend(more.0);
     Ok((rast, warnings))
@@ -689,7 +689,7 @@ mod tests {
             &[("a", ""), ("b", "")],
         );
         ast.programs.pop();
-        let (env, _) = build_common(&ast).expect("builds the common");
+        let (env, _) = build_data(&ast).expect("builds the data layer");
         let err = build(&ast, env, &mut ForeignModules::new()).expect_err("one program short");
         assert!(
             err.to_string()

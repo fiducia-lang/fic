@@ -177,7 +177,7 @@ pub(super) struct Typed {
     pub ffis: IdVec<FfnId, ForeignFn>,
 }
 
-/// Type the resolved AST `rast` on its common typed by [`build_common`],
+/// Type the resolved AST `rast` on its data layer typed by [`build_data`],
 /// taking both over.
 ///
 /// Returns the typed AST and the warnings.
@@ -197,7 +197,7 @@ pub fn build(rast: Rast, tenv: TyEnv) -> Result<(Tast, Diagnostics), Diagnostics
     Ok((tast, warnings))
 }
 
-/// Type the common of `env`, [`build`]'s first stage: its consts folded,
+/// Type the data layer of `env`, [`build`]'s first stage: its consts folded,
 /// its structs laid out, in a typed environment with no system or program
 /// yet (what the headers are written from). Returns it and its warnings.
 ///
@@ -205,7 +205,7 @@ pub fn build(rast: Rast, tenv: TyEnv) -> Result<(Tast, Diagnostics), Diagnostics
 ///
 /// A const that does not fold or fit its declared type, a struct with no
 /// fixed size, a declared type whose array length does not fold.
-pub fn build_common(env: &Env) -> Result<(TyEnv, Diagnostics), Diagnostics> {
+pub fn build_data(env: &Env) -> Result<(TyEnv, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let layouts = Layouts::new(env);
     let consts = system::type_consts(env, &layouts, &mut errors);
@@ -231,7 +231,7 @@ pub fn build_common(env: &Env) -> Result<(TyEnv, Diagnostics), Diagnostics> {
     Ok((tenv, warnings))
 }
 
-/// Type the system of `env` on its common, typed by [`build_common`]:
+/// Type the system of `env` on its data layer, typed by [`build_data`]:
 /// [`build`]'s second stage, each channel's payload.
 ///
 /// # Errors
@@ -430,7 +430,7 @@ pub(crate) fn built(
     use crate::rast::env::built;
 
     let (rast, _) = built(fis, programs)?;
-    let (tenv, _) = build_common(&rast.env)?;
+    let (tenv, _) = build_data(&rast.env)?;
     build(rast, tenv)
 }
 
@@ -447,8 +447,8 @@ pub(crate) fn built_with(
 
     let ast = ast_of(fis, programs);
     let mut foreign = store(&ast, &[(path, source)]);
-    let (env, _) = rast::build_common(&ast)?;
-    let (tenv, _) = build_common(&env)?;
+    let (env, _) = rast::build_data(&ast)?;
+    let (tenv, _) = build_data(&env)?;
     build(rast::build(&ast, env, &mut foreign)?.0, tenv)
 }
 
@@ -487,11 +487,11 @@ mod tests {
         assert_eq!(json["structs"][0]["size"], 1);
     }
 
-    /// Every fault in the common is reported together,
+    /// Every fault in the data layer is reported together,
     /// and stops the build before a program's variables are typed on them;
     /// those are reported once they type.
     #[test]
-    fn every_common_error_is_reported_before_the_build_fails() {
+    fn every_data_layer_error_is_reported_before_the_build_fails() {
         let err = built(
             "const A: int = B;\nconst B: int = 2;\nstruct S { n: int; }\nProtectionDomain a(1);",
             &[("a", "x: byte[A];")],

@@ -139,7 +139,7 @@ mod tests {
     use super::*;
     use crate::foreign::contract::Term;
     use crate::foreign::{ForeignLang, ForeignModules};
-    use crate::frontend::common;
+    use crate::frontend::data_layer;
     use crate::parser::parse_foreign;
     use crate::rast::build;
     use crate::rast::env::ast_of;
@@ -189,7 +189,7 @@ fun 1 hidden(1 r) { return r; }
             .unwrap(),
         );
         foreign.bind(&fiducia);
-        let (env, tenv) = common(&fiducia).expect("common");
+        let (env, tenv) = data_layer(&fiducia).expect("data layer");
         let (rast, _) = build(&fiducia, env, &mut foreign).expect("builds");
         let (tast, _) = build_tast(rast, tenv).expect("types");
         Ok((extract(&tast, &foreign)?, tast.tenv))

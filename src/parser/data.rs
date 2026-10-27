@@ -1,11 +1,11 @@
-//! The common's grammar: the `.fis`'s struct and const declarations, items
+//! Data-layer grammar: the `.fis`'s struct and const declarations, items
 //! of [`super::system`].
 
 use winnow::combinator::{alt, cut_err, repeat, seq};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
-use crate::ast::{CommonDecl, ConstDecl, StructDecl, StructField};
+use crate::ast::{ConstDecl, DataDecl, StructDecl, StructField};
 
 use super::expr::parse as parse_expr;
 use super::lexer::{identifier, keyword, reserved, ws, Input, PResult};
@@ -77,11 +77,11 @@ fn const_decl(input: &mut Input<'_>) -> PResult<ConstDecl> {
     Ok(decl)
 }
 
-/// Parse one common item (struct or const declaration).
-pub(crate) fn common_decl(input: &mut Input<'_>) -> PResult<CommonDecl> {
+/// Parse one data-layer item (struct or const declaration).
+pub(crate) fn data_decl(input: &mut Input<'_>) -> PResult<DataDecl> {
     alt((
-        struct_decl.map(CommonDecl::Struct),
-        const_decl.map(CommonDecl::Const),
+        struct_decl.map(DataDecl::Struct),
+        const_decl.map(DataDecl::Const),
     ))
     .parse_next(input)
 }

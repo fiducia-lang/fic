@@ -28,7 +28,7 @@ pub mod view;
 
 pub use body::{BodyVar, Comm, Event, Proc, Stmt};
 pub use env::{
-    build, build_common, build_programs, build_system, Channel, Const, Field, ForeignFn, LocalVar,
+    build, build_data, build_programs, build_system, Channel, Const, Field, ForeignFn, LocalVar,
     LocalVars, Struct, Tast, TyEnv,
 };
 pub use expr::{Call, Expr, ExprKind};

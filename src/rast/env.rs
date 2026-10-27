@@ -24,7 +24,7 @@ use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{ArraySize, ChannelKind, Fiducia, MemoryRegionDecl, ProtectionDomainDecl, Type};
+use crate::ast::{ArraySize, ChannelKind, MemoryRegionDecl, ProtectionDomainDecl, RawAst, Type};
 use crate::base::{
     ArrayLen, Buffer, ChanId, ChannelEnd, Composition, ConstId, FfnId, IdVec, Idx, LocalVarId,
     Mapping, MappingId, MrId, PdId, StructId, TypeRef,
@@ -191,12 +191,12 @@ pub type LocalVars = IdVec<LocalVarId, LocalVar>;
 /// - an assignment to a carrier or a const;
 /// - an entry point with parameters.
 pub fn build(
-    ast: &Fiducia,
+    rawast: &RawAst,
     env: Env,
     foreign: &mut ForeignModules,
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
-    let (env, mut warnings) = build_system(ast, env)?;
-    let (rast, more) = build_programs(ast, env, foreign)?;
+    let (env, mut warnings) = build_system(rawast, env)?;
+    let (rast, more) = build_programs(rawast, env, foreign)?;
     warnings.0.extend(more.0);
     let rast = lay_out(rast)?;
     Ok((rast, warnings))
@@ -210,17 +210,17 @@ pub fn build(
 ///
 /// A struct or const declared twice or that does not resolve, a struct's
 /// field repeated, a struct containing itself.
-pub fn build_data(ast: &Fiducia) -> Result<(Env, Diagnostics), Diagnostics> {
+pub fn build_data(rawast: &RawAst) -> Result<(Env, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
-    let system = &ast.system;
+    let system = &rawast.system;
     let file = system.filename.as_str();
     let structs = system.structs.iter().map(|s| (s.name.as_str(), &s.span));
     reject_duplicates("struct", structs, file, &mut errors);
     let consts = system.consts.iter().map(|c| (c.name.as_str(), &c.span));
     reject_duplicates("constant", consts, file, &mut errors);
-    let names = Names::new(ast);
+    let names = Names::new(rawast);
     let mut env = Env {
-        file: ast.system.filename.clone(),
+        file: rawast.system.filename.clone(),
         mrs: IdVec::new(),
         pds: IdVec::new(),
         chans: IdVec::new(),
@@ -232,7 +232,7 @@ pub fn build_data(ast: &Fiducia) -> Result<(Env, Diagnostics), Diagnostics> {
         mappings: IdVec::new(),
         ffis: IdVec::new(),
     };
-    resolve_data(&ast.system, &names, &mut env, &mut errors);
+    resolve_data(&rawast.system, &names, &mut env, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
     Diagnostics::finish(errors, (env, warnings))
 }
@@ -248,9 +248,9 @@ pub fn build_data(ast: &Fiducia) -> Result<(Env, Diagnostics), Diagnostics> {
 /// protection domains than ids or a PD's channels than its ids, a name
 /// that does not resolve, an IRQ claimed twice, a channel rule broken, a
 /// buffer region backing two channels.
-pub fn build_system(ast: &Fiducia, mut env: Env) -> Result<(Env, Diagnostics), Diagnostics> {
+pub fn build_system(rawast: &RawAst, mut env: Env) -> Result<(Env, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
-    let system = &ast.system;
+    let system = &rawast.system;
     let file = system.filename.as_str();
     let mrs = system.memory_regions.iter();
     reject_duplicates(
@@ -268,9 +268,9 @@ pub fn build_system(ast: &Fiducia, mut env: Env) -> Result<(Env, Diagnostics), D
     );
     let chans = system.channels.iter().map(|c| (c.name.as_str(), &c.span));
     reject_duplicates("channel", chans, file, &mut errors);
-    let names = Names::new(ast);
-    let ids = mkids::allocate(ast, &names, &mut errors);
-    resolve_system(&ast.system, &names, &ids, &mut env, &mut errors);
+    let names = Names::new(rawast);
+    let ids = mkids::allocate(rawast, &names, &mut errors);
+    resolve_system(&rawast.system, &names, &ids, &mut env, &mut errors);
     shared_buffers(&env, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
     Diagnostics::finish(errors, (env, warnings))
@@ -285,7 +285,7 @@ pub fn build_system(ast: &Fiducia, mut env: Env) -> Result<(Env, Diagnostics), D
 ///
 /// As [`build`], for the programs.
 pub fn build_programs(
-    ast: &Fiducia,
+    rawast: &RawAst,
     mut env: Env,
     foreign: &mut ForeignModules,
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
@@ -293,8 +293,8 @@ pub fn build_programs(
     // A store already resolved against keeps its files and links, never
     // an earlier build's called functions.
     foreign.ffis = IdVec::new();
-    let names = Names::new(ast);
-    let bodies = resolve_programs(ast, &names, &mut env, foreign, &mut errors);
+    let names = Names::new(rawast);
+    let bodies = resolve_programs(rawast, &names, &mut env, foreign, &mut errors);
     mapped_buffers(&env, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
     Diagnostics::finish(errors, (Rast { env, bodies }, warnings))
@@ -317,29 +317,29 @@ pub fn lay_out(mut rast: Rast) -> Result<Rast, Diagnostics> {
 /// Each PD's program resolved into `env`: its body, its locals and its
 /// mappings.
 fn resolve_programs(
-    ast: &Fiducia,
+    rawast: &RawAst,
     names: &Names<'_>,
     env: &mut Env,
     foreign: &mut ForeignModules,
     errors: &mut Vec<Diagnostic>,
 ) -> Bodies {
     let mut bodies = Bodies::default();
-    let pds = &ast.system.protection_domains;
+    let pds = &rawast.system.protection_domains;
     // A project with no program at all is the `.fis` alone; with programs,
     // the front end binds one per PD, and only a hand-built project can be
     // out of step.
-    if !ast.programs.is_empty() && ast.programs.len() != pds.len() {
+    if !rawast.programs.is_empty() && rawast.programs.len() != pds.len() {
         errors.push(Diagnostic::at(
             format!(
                 "{} programs for {} protection domains",
-                ast.programs.len(),
+                rawast.programs.len(),
                 pds.len()
             ),
             0..0,
-            ast.system.filename.clone(),
+            rawast.system.filename.clone(),
         ));
     }
-    for (index, (decl, program)) in pds.iter().zip(&ast.programs).enumerate() {
+    for (index, (decl, program)) in pds.iter().zip(&rawast.programs).enumerate() {
         let pd = PdId::new(index);
         if names.pds.get(decl.name.as_str()) != Some(&pd) {
             // A duplicate declaration, which `Names::new` reported: the
@@ -362,8 +362,8 @@ pub(super) struct Names<'s> {
 }
 
 impl<'s> Names<'s> {
-    fn new(ast: &'s Fiducia) -> Self {
-        let system = &ast.system;
+    fn new(rawast: &'s RawAst) -> Self {
+        let system = &rawast.system;
         Self {
             mrs: index(system.memory_regions.iter().map(|m| m.name.as_str())),
             pds: index(system.protection_domains.iter().map(|p| p.name.as_str())),
@@ -443,9 +443,9 @@ pub(crate) fn built_with(
     programs: &[(&str, &str)],
     modules: &[(&str, &str)],
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
-    let ast = ast_of(fis, programs);
-    let (env, mut warnings) = build_data(&ast)?;
-    let (rast, more) = build(&ast, env, &mut store(&ast, modules))?;
+    let rawast = ast_of(fis, programs);
+    let (env, mut warnings) = build_data(&rawast)?;
+    let (rast, more) = build(&rawast, env, &mut store(&rawast, modules))?;
     warnings.0.extend(more.0);
     Ok((rast, warnings))
 }
@@ -454,7 +454,7 @@ pub(crate) fn built_with(
 /// `source`, as [`built_with`] reads them, `ast`'s programs linked to
 /// them.
 #[cfg(test)]
-pub(crate) fn store(ast: &Fiducia, modules: &[(&str, &str)]) -> ForeignModules {
+pub(crate) fn store(rawast: &RawAst, modules: &[(&str, &str)]) -> ForeignModules {
     use std::path::Path;
 
     use crate::foreign::{parse as parse_foreign, ForeignLang};
@@ -470,7 +470,7 @@ pub(crate) fn store(ast: &Fiducia, modules: &[(&str, &str)]) -> ForeignModules {
             .unwrap_or_else(|e| panic!("failed to read {path} (a .h needs libclang): {e}"));
         foreign.insert(module);
     }
-    foreign.bind(ast);
+    foreign.bind(rawast);
     foreign
 }
 
@@ -500,7 +500,7 @@ fn least_program(system: &crate::ast::System, pd: &ProtectionDomainDecl) -> Stri
 }
 
 #[cfg(test)]
-pub(crate) fn ast_of(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
+pub(crate) fn ast_of(fis: &str, programs: &[(&str, &str)]) -> RawAst {
     use crate::parser::{parse_program, parse_system};
 
     let mut system = parse_system(fis).expect("fis parses");
@@ -521,7 +521,7 @@ pub(crate) fn ast_of(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
             parse_program(&src).expect("fi parses")
         })
         .collect();
-    Fiducia { system, programs }
+    RawAst { system, programs }
 }
 
 #[cfg(test)]
@@ -684,13 +684,13 @@ mod tests {
     fn a_project_out_of_step_with_its_pds_is_rejected() {
         // The front end binds one program per PD; a hand-built project
         // with fewer is an error.
-        let mut ast = ast_of(
+        let mut rawast = ast_of(
             "ProtectionDomain a(1);\nProtectionDomain b(2);",
             &[("a", ""), ("b", "")],
         );
-        ast.programs.pop();
-        let (env, _) = build_data(&ast).expect("builds the data layer");
-        let err = build(&ast, env, &mut ForeignModules::new()).expect_err("one program short");
+        rawast.programs.pop();
+        let (env, _) = build_data(&rawast).expect("builds the data layer");
+        let err = build(&rawast, env, &mut ForeignModules::new()).expect_err("one program short");
         assert!(
             err.to_string()
                 .contains("1 programs for 2 protection domains"),

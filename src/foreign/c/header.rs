@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use super::C;
-use crate::ast::{Fiducia, PrimitiveType};
+use crate::ast::{PrimitiveType, RawAst};
 use crate::foreign::Header;
 use crate::tast::{Const, Struct, Ty, TyEnv};
 
@@ -13,8 +13,8 @@ impl Header for C {
         "types.h"
     }
 
-    fn needed(&self, fiducia: &Fiducia) -> bool {
-        !fiducia.system.structs.is_empty() || !fiducia.system.consts.is_empty()
+    fn needed(&self, rawast: &RawAst) -> bool {
+        !rawast.system.structs.is_empty() || !rawast.system.consts.is_empty()
     }
 
     fn guard(&self) -> &'static str {

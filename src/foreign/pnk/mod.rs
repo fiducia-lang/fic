@@ -16,7 +16,7 @@ mod pnk;
 
 pub(crate) use pnk::Pancake;
 
-use crate::ast::{Fiducia, Program};
+use crate::ast::{Program, RawAst};
 use crate::foreign::ForeignKind;
 
 /// The `.pnk` imports of a program, in import order: `(alias, path)`.
@@ -30,8 +30,8 @@ pub fn pancake_imports(program: &Program) -> Vec<(&str, &std::path::Path)> {
 }
 
 /// `true` when some PD imports a `.pnk` file.
-pub fn has_pancake_imports(fiducia: &Fiducia) -> bool {
-    fiducia
+pub fn has_pancake_imports(rawast: &RawAst) -> bool {
+    rawast
         .programs
         .iter()
         .any(|p| !pancake_imports(p).is_empty())

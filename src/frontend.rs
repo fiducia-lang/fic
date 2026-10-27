@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
 
-use crate::ast::{Fiducia, Program, System};
+use crate::ast::{Program, RawAst, System};
 use crate::error::Diagnostic;
 use crate::foreign::contract::ContractTable;
 use crate::foreign::{
@@ -67,7 +67,7 @@ fn discover(dir: &Path) -> Result<(PathBuf, Vec<String>)> {
 /// parse; a protection domain has no `<name>.fi` or is declared more than
 /// once (all reported together); a `.fi` does not parse or imports a file
 /// fic cannot read.
-pub fn parse_sources(dir: &Path) -> Result<Fiducia> {
+pub fn parse_sources(dir: &Path) -> Result<RawAst> {
     let (fis_path, stems) = discover(dir)?;
     let fis_text = read_to_string(&fis_path)
         .with_context(|| format!("failed to read {}", fis_path.display()))?;
@@ -100,7 +100,7 @@ pub fn parse_sources(dir: &Path) -> Result<Fiducia> {
             .map_err(|errors| anyhow!("{}", format_errors(&errors, &fi_filename)))?;
         programs.push(program);
     }
-    Ok(Fiducia { system, programs })
+    Ok(RawAst { system, programs })
 }
 
 /// Bind each protection domain to `<name>.fi` beside the `.fis`. A PD
@@ -176,8 +176,8 @@ pub fn check_imports(program: &Program, text: &str) -> Result<(), Vec<Diagnostic
 /// # Errors
 ///
 /// A struct or const that does not resolve or type.
-pub fn data_layer(ast: &Fiducia) -> Result<(Env, TyEnv)> {
-    let (env, mut warnings) = rast::build_data(ast)?;
+pub fn data_layer(rawast: &RawAst) -> Result<(Env, TyEnv)> {
+    let (env, mut warnings) = rast::build_data(rawast)?;
     let (tenv, more) = tast::build_data(&env)?;
     warnings.0.extend(more.0);
     if !warnings.is_empty() {
@@ -189,25 +189,25 @@ pub fn data_layer(ast: &Fiducia) -> Result<(Env, TyEnv)> {
 /// Parse a Fiducia directory and load what its programs import:
 /// [`parse_sources`], its [`data_layer`] built and its headers written, then
 /// the imports read. Returns the AST, the imports and the data layer.
-pub fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules, Env, TyEnv)> {
-    let ast = parse_sources(dir)?;
-    let (env, tenv) = data_layer(&ast)?;
-    let include = write_include(dir, &ast, &tenv)?;
-    let foreign = load_foreign(dir, &include, &ast)?;
+pub fn parse(dir: &Path) -> Result<(RawAst, ForeignModules, Env, TyEnv)> {
+    let rawast = parse_sources(dir)?;
+    let (env, tenv) = data_layer(&rawast)?;
+    let include = write_include(dir, &rawast, &tenv)?;
+    let foreign = load_foreign(dir, &include, &rawast)?;
 
     eprintln!(
         "  \u{2713} Parsed 1 system + {} program files + {} foreign module(s)",
-        ast.programs.len(),
+        rawast.programs.len(),
         foreign.len()
     );
 
-    Ok((ast, foreign, env, tenv))
+    Ok((rawast, foreign, env, tenv))
 }
 
 /// Write `include/gen/` from the typed data layer `tenv`
 /// ([`crate::foreign::export`]); return `<project>/include`.
-fn write_include(dir: &Path, ast: &Fiducia, tenv: &TyEnv) -> Result<PathBuf> {
-    let include = export(dir, ast, tenv)?;
+fn write_include(dir: &Path, rawast: &RawAst, tenv: &TyEnv) -> Result<PathBuf> {
+    let include = export(dir, rawast, tenv)?;
     if include.join("gen").is_dir() {
         eprintln!(
             "  \u{2713} Wrote the data-layer headers to {}",
@@ -222,15 +222,15 @@ fn write_include(dir: &Path, ast: &Fiducia, tenv: &TyEnv) -> Result<PathBuf> {
 /// faults reported before the next. Returns it and the system typed, for
 /// typing the programs.
 pub fn resolve(
-    ast: &Fiducia,
+    rawast: &RawAst,
     foreign: &mut ForeignModules,
     env: Env,
     tenv: TyEnv,
 ) -> Result<(Rast, TyEnv)> {
-    let (env, mut warnings) = rast::build_system(ast, env)?;
+    let (env, mut warnings) = rast::build_system(rawast, env)?;
     let (tenv, more) = tast::build_system(&env, tenv)?;
     warnings.0.extend(more.0);
-    let (rast, more) = rast::build_programs(ast, env, foreign)?;
+    let (rast, more) = rast::build_programs(rawast, env, foreign)?;
     warnings.0.extend(more.0);
     let rast = rast::lay_out(rast)?;
     if !warnings.is_empty() {
@@ -245,12 +245,12 @@ pub fn resolve(
 /// Run the passes in order on the data layer: [`resolve`], typing (every
 /// program on the typed system), then the process bodies' shape checks.
 pub fn front_end(
-    ast: &Fiducia,
+    rawast: &RawAst,
     foreign: &mut ForeignModules,
     env: Env,
     tenv: TyEnv,
 ) -> Result<Tast> {
-    let (rast, tenv) = resolve(ast, foreign, env, tenv)?;
+    let (rast, tenv) = resolve(rawast, foreign, env, tenv)?;
     let (tast, warnings) = tast::build_programs(rast, tenv)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");
@@ -307,13 +307,13 @@ mod tests {
             "order",
             &[("sys.fis", FIS), ("b.fi", "x: int;"), ("a.fi", "")],
         );
-        let ast = parse_sources(&dir).expect("parses");
-        let pds = &ast.system.protection_domains;
-        assert_eq!(ast.programs.len(), 2);
+        let rawast = parse_sources(&dir).expect("parses");
+        let pds = &rawast.system.protection_domains;
+        assert_eq!(rawast.programs.len(), 2);
         assert_eq!(pds[0].fi, dir.join("a.fi"));
         assert_eq!(pds[1].fi, dir.join("b.fi"));
-        assert!(ast.programs[0].vars.is_empty());
-        assert_eq!(ast.programs[1].vars.len(), 1);
+        assert!(rawast.programs[0].vars.is_empty());
+        assert_eq!(rawast.programs[1].vars.len(), 1);
     }
 
     #[test]
@@ -356,8 +356,8 @@ mod tests {
                 ("scratch.fi", "this is not a program {{{"),
             ],
         );
-        let ast = parse_sources(&dir).expect("the stray is not parsed");
-        assert_eq!(ast.programs.len(), 2);
+        let rawast = parse_sources(&dir).expect("the stray is not parsed");
+        assert_eq!(rawast.programs.len(), 2);
     }
 
     #[test]
@@ -391,8 +391,8 @@ mod tests {
                 ),
             ],
         );
-        let ast = parse_sources(&dir).expect("parses");
-        let kinds: Vec<_> = ast.programs[0]
+        let rawast = parse_sources(&dir).expect("parses");
+        let kinds: Vec<_> = rawast.programs[0]
             .imports
             .iter()
             .map(|i| ForeignKind::of(&i.path))

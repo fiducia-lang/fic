@@ -172,7 +172,7 @@ fun 1 hidden(1 r) { return r; }
     /// A project with one program and one Pancake module, `pingpong.pnk`:
     /// its contracts, and the resolved AST naming its functions.
     fn table_for(fi: &str, pnk: &str) -> Result<(ContractTable, TyEnv)> {
-        let fiducia = ast_of(
+        let rawast = ast_of(
             "const ROUNDS: int = 5;\nProtectionDomain ping(100);\nProtectionDomain pong(101);\n\
              Chan ball = ping <-> pong;\nChan c = pong --> ping;",
             &[("ping", fi)],
@@ -188,9 +188,9 @@ fun 1 hidden(1 r) { return r; }
             )
             .unwrap(),
         );
-        foreign.bind(&fiducia);
-        let (env, tenv) = data_layer(&fiducia).expect("data layer");
-        let (rast, _) = build(&fiducia, env, &mut foreign).expect("builds");
+        foreign.bind(&rawast);
+        let (env, tenv) = data_layer(&rawast).expect("data layer");
+        let (rast, _) = build(&rawast, env, &mut foreign).expect("builds");
         let (tast, _) = build_tast(rast, tenv).expect("types");
         Ok((extract(&tast, &foreign)?, tast.tenv))
     }

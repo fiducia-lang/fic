@@ -490,7 +490,7 @@ mod tests {
 
     use anyhow::anyhow;
 
-    use crate::ast::Fiducia;
+    use crate::ast::RawAst;
     use crate::ccfg::build as build_ccfg;
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::frontend::data_layer;
@@ -501,35 +501,35 @@ mod tests {
 
     /// A Fiducia project from inline sources, every protection domain
     /// given no program implemented by an empty one.
-    fn project(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
+    fn project(fis: &str, programs: &[(&str, &str)]) -> RawAst {
         ast_of(fis, programs)
     }
 
     /// The front end over `foreign`, then the C files.
-    fn generated(fiducia: &Fiducia, mut foreign: ForeignModules) -> Result<Vec<CFile>> {
-        foreign.bind(fiducia);
-        let (env, tenv) = data_layer(fiducia).expect("data layer");
-        let (rast, _) = build_rast(fiducia, env, &mut foreign).expect("resolved AST");
+    fn generated(rawast: &RawAst, mut foreign: ForeignModules) -> Result<Vec<CFile>> {
+        foreign.bind(rawast);
+        let (env, tenv) = data_layer(rawast).expect("data layer");
+        let (rast, _) = build_rast(rawast, env, &mut foreign).expect("resolved AST");
         let (tast, _) = build_tast(rast, tenv).map_err(|e| anyhow!("{e}"))?;
         let ccfg = build_ccfg(&tast)?;
         generate(&tast, &ccfg, &foreign)
     }
 
     /// The C files of a project that imports nothing.
-    fn emit(fiducia: &Fiducia) -> Result<Vec<CFile>> {
-        generated(fiducia, ForeignModules::new())
+    fn emit(rawast: &RawAst) -> Result<Vec<CFile>> {
+        generated(rawast, ForeignModules::new())
     }
 
     /// As [`emit`], with `io.pnk` read as a Pancake module, as the driver
     /// would.
-    fn emit_with_pancake(fiducia: &mut Fiducia, pnk: &str) -> Result<Vec<CFile>> {
-        emit_with(fiducia, "io.pnk", pnk)
+    fn emit_with_pancake(rawast: &mut RawAst, pnk: &str) -> Result<Vec<CFile>> {
+        emit_with(rawast, "io.pnk", pnk)
     }
 
     /// As [`emit`], with `source` read as the imported file `path` (a
     /// `.pnk` by the Pancake reader, a `.c` or `.h` through libclang), as
     /// the driver would.
-    fn emit_with(fiducia: &mut Fiducia, path: &str, source: &str) -> Result<Vec<CFile>> {
+    fn emit_with(rawast: &mut RawAst, path: &str, source: &str) -> Result<Vec<CFile>> {
         let written = PathBuf::from(path);
         let lang = if written.extension().is_some_and(|x| x == "pnk") {
             ForeignLang::Pancake
@@ -541,7 +541,7 @@ mod tests {
             parse_foreign(source, &written, written.clone(), lang, &[])
                 .unwrap_or_else(|e| panic!("failed to read {path} (a .c needs libclang): {e}")),
         );
-        generated(fiducia, store)
+        generated(rawast, store)
     }
 
     /// A PD calling a Pancake module in all three positions: a statement, an
@@ -565,7 +565,7 @@ mod tests {
 
     #[test]
     fn a_name_c_already_has_is_renamed() {
-        let mut fiducia = project(
+        let mut rawast = project(
             "ProtectionDomain a(10);\nProtectionDomain b(20);\nChan c = a <-> b;",
             &[(
                 "a",
@@ -580,7 +580,7 @@ mod tests {
             )],
         );
         let files = emit_with_pancake(
-            &mut fiducia,
+            &mut rawast,
             "export fun 1 inc(1 r) { return r + 1; }\nexport fun 1 evt_bump() { return 0; }\n",
         )
         .unwrap();
@@ -602,7 +602,7 @@ mod tests {
     /// text escaped for C.
     #[test]
     fn dbg_is_microkits_debug_calls() {
-        let fiducia = project(
+        let rawast = project(
             "ProtectionDomain a(10);",
             &[(
                 "a",
@@ -615,7 +615,7 @@ mod tests {
                  proc Notified() { Skip; }",
             )],
         );
-        let files = emit(&fiducia).unwrap();
+        let files = emit(&rawast).unwrap();
         let c = unit(&files, "a.c");
         assert!(
             c.contains(
@@ -883,7 +883,7 @@ mod tests {
 
     #[test]
     fn computational_choice_with_default() {
-        let mut fiducia = project(
+        let mut rawast = project(
             FORWARDER_FIS,
             &[(
                 "dd",
@@ -906,7 +906,7 @@ mod tests {
             )],
         );
         let files = emit_with(
-            &mut fiducia,
+            &mut rawast,
             "ext.c",
             "#include <stdbool.h>\nbool poll(void);\n",
         )
@@ -1123,7 +1123,7 @@ mod tests {
 
     #[test]
     fn units_include_the_data_layer() {
-        let fiducia = project(
+        let rawast = project(
             "struct Rbd { flags: uint16; length: uint16; addr: uint32; }\n\
              const RBD_COUNT: uint = 64;\n\
              ProtectionDomain a(10);",
@@ -1133,7 +1133,7 @@ mod tests {
                  @bind(microkit.notified) proc Notified() { Skip; }",
             )],
         );
-        let files = emit(&fiducia).unwrap();
+        let files = emit(&rawast).unwrap();
         // Units include the data layer; it is not one of their files.
         assert!(unit(&files, "a.c").contains("#include \"gen/types.h\""));
         assert!(files
@@ -1143,7 +1143,7 @@ mod tests {
 
     #[test]
     fn system_header_is_gen_types_h_whatever_the_fis_is_named() {
-        let mut fiducia = project(
+        let mut rawast = project(
             "struct Packet { id: uint32; }\n\
              ProtectionDomain a(10);\n\
              ProtectionDomain dd(30);\n\
@@ -1156,8 +1156,8 @@ mod tests {
                  proc Notified() { o2d?x -> Notified(); }",
             )],
         );
-        fiducia.system.filename = "proj/dd.fis".into();
-        let files = emit(&fiducia).unwrap();
+        rawast.system.filename = "proj/dd.fis".into();
+        let files = emit(&rawast).unwrap();
         // Stub and program units both pull in the one system header.
         assert!(unit(&files, "a.c").contains("#include \"gen/types.h\""));
         assert!(unit(&files, "dd.c").contains("#include \"gen/types.h\""));
@@ -1236,9 +1236,9 @@ mod tests {
 
     #[test]
     fn pancake_import_declares_the_called_exports_and_sets_up_cakeml() {
-        let mut fiducia = project(FORWARDER_FIS, &[("dd", PANCAKE_PD)]);
+        let mut rawast = project(FORWARDER_FIS, &[("dd", PANCAKE_PD)]);
         let files = emit_with_pancake(
-            &mut fiducia,
+            &mut rawast,
             "export fun 1 say() { return 0; }\n\
              export fun 1 inc(1 r) { return r + 1; }\n\
              export fun 1 more(1 r) { return r < 5; }\n\

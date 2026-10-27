@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use fic::ast::{ChannelKind, Fiducia, ProtectionDomainDecl, System};
+use fic::ast::{ChannelKind, ProtectionDomainDecl, RawAst, System};
 use fic::frontend::check_imports;
 use fic::parser::{parse_program, parse_system};
 use fic::xta_backend::xta::ProcLocalDecl;
@@ -27,7 +27,7 @@ pub fn fic_bin() -> &'static str {
 /// it: one program per protection domain, `<name>.fi`, imports classified;
 /// a PD given no source has the least program that is a Microkit PD. With
 /// no source at all the project is the `.fis` alone.
-pub fn project(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
+pub fn project(fis: &str, programs: &[(&str, &str)]) -> RawAst {
     let mut system = parse_system(fis).expect("fis parses");
     system.filename = String::from("test.fis");
     let given = programs;
@@ -48,11 +48,11 @@ pub fn project(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
             program
         })
         .collect();
-    Fiducia { system, programs }
+    RawAst { system, programs }
 }
 
 /// [`project`] with one program, `pd`'s.
-pub fn single(fis: &str, pd: &str, fi: &str) -> Fiducia {
+pub fn single(fis: &str, pd: &str, fi: &str) -> RawAst {
     project(fis, &[(pd, fi)])
 }
 

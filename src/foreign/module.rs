@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::ast::Fiducia;
+use crate::ast::RawAst;
 use crate::base::{FfnId, IdVec, ModuleId, PdId};
 
 /// The foreign files a project has loaded, one [`ForeignModule`] per
@@ -18,7 +18,7 @@ use crate::base::{FfnId, IdVec, ModuleId, PdId};
 /// An `import` is an AST item of the program that writes it
 /// ([`Import`](crate::ast::Import)); what the imported file *contains* is
 /// shared by every program that imports it, so it lives here, beside the
-/// [`Fiducia`] AST rather than inside it — the split
+/// [`RawAst`] rather than inside it — the split
 /// every compiler that reads foreign declarations makes (rustc's `CStore`
 /// beside `ast::Crate`, Swift's `ASTContext` loaded modules beside the
 /// `SourceFile`s, GHC's `HscEnv`). Built by the driver after all programs
@@ -79,11 +79,11 @@ impl ForeignModules {
     }
 
     /// Record each program's imported files, by its position among
-    /// `fiducia`'s programs (its protection domain's id once bound), each
+    /// `rawast`'s programs (its protection domain's id once bound), each
     /// as its first import of the file writes it; an import whose file was
     /// not loaded is left out.
-    pub fn bind(&mut self, fiducia: &Fiducia) {
-        self.links = fiducia
+    pub fn bind(&mut self, rawast: &RawAst) {
+        self.links = rawast
             .programs
             .iter()
             .map(|p| {
@@ -336,7 +336,7 @@ mod tests {
         use crate::foreign::parse;
         use crate::rast::env::ast_of;
 
-        let fiducia = ast_of(
+        let rawast = ast_of(
             "ProtectionDomain a(1);\nProtectionDomain b(2);",
             &[
                 (
@@ -352,7 +352,7 @@ mod tests {
             let m = parse(src, Path::new(path), path.into(), ForeignLang::Pancake, &[]);
             foreign.insert(m.expect("reads"));
         }
-        foreign.bind(&fiducia);
+        foreign.bind(&rawast);
         let (x, y) = (ModuleId::new(0), ModuleId::new(1));
         // Nothing is called: each import still links its file, once.
         let modules = |pd| -> Vec<ModuleId> {

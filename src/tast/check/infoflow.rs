@@ -25,7 +25,7 @@ use crate::tast::TyEnv;
 /// # Examples
 ///
 /// ```
-/// use fic::ast::Fiducia;
+/// use fic::ast::RawAst;
 /// use fic::foreign::ForeignModules;
 /// use fic::parser::{parse_program, parse_system};
 /// use fic::tast::check::infoflow::infoflow;
@@ -35,9 +35,9 @@ use crate::tast::TyEnv;
 ///     let system = parse_system("High MemoryRegion secret(0x1000); ProtectionDomain pd1(1);").unwrap();
 ///     let program = parse_program(&format!(r#"{label} Mapping m(secret, "rw");"#)).unwrap();
 ///     // One program per protection domain, by position.
-///     let fiducia = Fiducia { system, programs: vec![program] };
-///     let (env, tenv) = fic::frontend::data_layer(&fiducia).unwrap();
-///     let (rast, _) = fic::rast::build(&fiducia, env, &mut ForeignModules::new()).unwrap();
+///     let rawast = RawAst { system, programs: vec![program] };
+///     let (env, tenv) = fic::frontend::data_layer(&rawast).unwrap();
+///     let (rast, _) = fic::rast::build(&rawast, env, &mut ForeignModules::new()).unwrap();
 ///     let (tast, _) = fic::tast::build(rast, tenv).unwrap();
 ///     infoflow(&tast.tenv)
 /// };

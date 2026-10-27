@@ -76,9 +76,9 @@
 //!     "@bind(microkit.init) proc Init() { Skip; }\n\
 //!      @bind(microkit.notified) proc Notified() { irq?7 -> Notified(); }",
 //! ).unwrap()];
-//! let ast = fic::ast::Fiducia { system, programs };
-//! let (env, tenv) = fic::frontend::data_layer(&ast).unwrap();
-//! let front = fic::frontend::front_end(&ast, &mut fic::foreign::ForeignModules::new(), env, tenv).unwrap();
+//! let rawast = fic::ast::RawAst { system, programs };
+//! let (env, tenv) = fic::frontend::data_layer(&rawast).unwrap();
+//! let front = fic::frontend::front_end(&rawast, &mut fic::foreign::ForeignModules::new(), env, tenv).unwrap();
 //! let args = microkit_tool::argparse::Args {
 //!   sdf_path: std::path::Path::new("").to_path_buf(),
 //!   board: "qemu_virt_aarch64".to_string(),

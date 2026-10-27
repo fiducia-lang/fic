@@ -444,7 +444,7 @@ mod tests {
     use microkit_tool::sdk::Sdk;
 
     use super::*;
-    use crate::ast::Fiducia;
+    use crate::ast::RawAst;
     use crate::base::{ChanId, Idx, PdId};
     use crate::frontend::{data_layer, front_end};
     use crate::rast::build;
@@ -470,21 +470,21 @@ mod tests {
         Config::build_kernel_config(&args, &sdk).unwrap()
     }
 
-    /// The typed environment of `fiducia`.
-    fn rast_of(fiducia: &Fiducia) -> TyEnv {
-        let (env, tenv) = data_layer(fiducia).unwrap();
-        let (rast, _) = build(fiducia, env, &mut ForeignModules::new()).unwrap();
+    /// The typed environment of `rawast`.
+    fn rast_of(rawast: &RawAst) -> TyEnv {
+        let (env, tenv) = data_layer(rawast).unwrap();
+        let (rast, _) = build(rawast, env, &mut ForeignModules::new()).unwrap();
         build_tast(rast, tenv).unwrap().0.tenv
     }
 
     #[test]
     fn test_sdf_memory_region() {
         let config = config();
-        let fiducia = ast_of(
+        let rawast = ast_of(
             "ProtectionDomain pd1(100, 32, 1000, 100000);Low MemoryRegion mr1(0x1000);",
             &[],
         );
-        let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
+        let sdf = to_sdf(&config, &rast_of(&rawast)).unwrap();
 
         assert_eq!(sdf.memory_regions.len(), 1);
         assert_eq!(sdf.memory_regions[0].name, "mr1");
@@ -494,8 +494,8 @@ mod tests {
     #[test]
     fn test_sdf_protection_domain() {
         let config = config();
-        let fiducia = ast_of("ProtectionDomain pd1(100, 32, 1000, 100000);", &[]);
-        let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
+        let rawast = ast_of("ProtectionDomain pd1(100, 32, 1000, 100000);", &[]);
+        let sdf = to_sdf(&config, &rast_of(&rawast)).unwrap();
 
         assert_eq!(sdf.protection_domains.len(), 1);
         assert_eq!(sdf.protection_domains[0].name, "pd1");
@@ -507,11 +507,11 @@ mod tests {
     #[test]
     fn test_sdf_channel() {
         let config = config();
-        let fiducia = ast_of(
+        let rawast = ast_of(
             "ProtectionDomain pd1(100);\nProtectionDomain pd2(200);\nChan ch1 = pd1 <-> pd2;",
             &[],
         );
-        let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
+        let sdf = to_sdf(&config, &rast_of(&rawast)).unwrap();
 
         assert_eq!(sdf.protection_domains.len(), 2);
         assert_eq!(sdf.channels.len(), 1);
@@ -522,11 +522,11 @@ mod tests {
     #[test]
     fn test_sdf_sync_channel() {
         let config = config();
-        let fiducia = ast_of(
+        let rawast = ast_of(
             "ProtectionDomain pd1(100);\nProtectionDomain pd2(200);\nSync Chan ch1 = pd1 --> pd2;",
             &[],
         );
-        let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
+        let sdf = to_sdf(&config, &rast_of(&rawast)).unwrap();
 
         assert_eq!(sdf.channels.len(), 1);
         assert!(
@@ -542,11 +542,11 @@ mod tests {
     #[test]
     fn test_sdf_memory_mapping() {
         let config = config();
-        let fiducia = ast_of(
+        let rawast = ast_of(
             "ProtectionDomain pd1(100, 32, 1000, 100000);\nLow MemoryRegion mr1(0x1000);",
             &[("pd1", r#"Low Mapping buffer(mr1, "rw", false);"#)],
         );
-        let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
+        let sdf = to_sdf(&config, &rast_of(&rawast)).unwrap();
 
         assert_eq!(sdf.protection_domains[0].maps.len(), 1);
         assert_eq!(sdf.protection_domains[0].maps[0].mr, "mr1");
@@ -564,12 +564,12 @@ mod tests {
                 "{fi}\n@bind(microkit.init) proc Init() {{ Skip; }}\n\
                  @bind(microkit.notified) proc Notified() {{ irq?32 -> Notified(); }}"
             );
-            let fiducia = ast_of(
+            let rawast = ast_of(
                 "ProtectionDomain pd1(100, 32, 1000, 100000);\nLow MemoryRegion mr1(0x1000);",
                 &[("pd1", &program)],
             );
-            let (env, tenv) = data_layer(&fiducia).unwrap();
-            let front = front_end(&fiducia, &mut ForeignModules::new(), env, tenv).unwrap();
+            let (env, tenv) = data_layer(&rawast).unwrap();
+            let front = front_end(&rawast, &mut ForeignModules::new(), env, tenv).unwrap();
             to_sdf(&config, &front.tenv).unwrap()
         };
         // Microkit keeps `SysSetVarKind` private: read the kind's Debug form.
@@ -597,11 +597,11 @@ mod tests {
     #[test]
     fn test_sdf_mapping_has_no_address_setvars() {
         let config = config();
-        let fiducia = ast_of(
+        let rawast = ast_of(
             "ProtectionDomain pd1(100);\nLow MemoryRegion mr1(0x1000);",
             &[("pd1", r#"Low Mapping buffer(mr1, 0x2_000_000, "rw");"#)],
         );
-        let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
+        let sdf = to_sdf(&config, &rast_of(&rawast)).unwrap();
 
         // The C unit defines `buffer_vaddr`/`buffer_size`: nothing to patch.
         assert!(sdf.protection_domains[0].setvars.is_empty());
@@ -610,14 +610,14 @@ mod tests {
     #[test]
     fn buffer_region_mapped_into_both_endpoints() {
         let config = config();
-        let fiducia = ast_of(
+        let rawast = ast_of(
             "MemoryRegion ring(0x1000);\n\
              ProtectionDomain a(10);\n\
              ProtectionDomain b(20);\n\
              Chan c = a --> b via ring;",
             &[],
         );
-        let env = rast_of(&fiducia);
+        let env = rast_of(&rawast);
         let sdf = to_sdf(&config, &env).unwrap();
         let ch = &env.chans[ChanId::new(0)];
         let buffer = ch.buffer.as_ref().expect("buffered");

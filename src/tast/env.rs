@@ -177,23 +177,21 @@ pub(super) struct Typed {
     pub ffis: IdVec<FfnId, ForeignFn>,
 }
 
-/// Type the resolved AST `rast`, taking it over.
+/// Type the resolved AST `rast` on its common typed by [`build_common`],
+/// taking both over.
 ///
 /// Returns the typed AST and the warnings.
 ///
-/// Three stages, each reporting its faults before the next starts: the
-/// common ([`build_common`]), the system ([`build_system`]), every program
-/// ([`build_programs`]): a body's diagnostics follow the declarations'
-/// fixes, and a reference checks its arguments against another body's
-/// parameters.
+/// The system ([`build_system`]), then every program ([`build_programs`]),
+/// each stage reporting its faults before the next starts: a body's
+/// diagnostics follow the declarations' fixes, and a reference checks its
+/// arguments against another body's parameters.
 ///
 /// # Errors
 ///
-/// As [`build_common`], then [`build_system`], then [`build_programs`].
-pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
-    let (common, mut warnings) = build_common(&rast.env)?;
-    let (system, more) = build_system(&rast.env, common)?;
-    warnings.0.extend(more.0);
+/// As [`build_system`], then [`build_programs`].
+pub fn build(rast: Rast, tenv: TyEnv) -> Result<(Tast, Diagnostics), Diagnostics> {
+    let (system, mut warnings) = build_system(&rast.env, tenv)?;
     let (tast, more) = build_programs(rast, system)?;
     warnings.0.extend(more.0);
     Ok((tast, warnings))
@@ -431,7 +429,9 @@ pub(crate) fn built(
 ) -> Result<(Tast, Diagnostics), Diagnostics> {
     use crate::rast::env::built;
 
-    build(built(fis, programs)?.0)
+    let (rast, _) = built(fis, programs)?;
+    let (tenv, _) = build_common(&rast.env)?;
+    build(rast, tenv)
 }
 
 /// Test support: as [`built`], with `source` read as the imported file
@@ -445,9 +445,11 @@ pub(crate) fn built_with(
 ) -> Result<(Tast, Diagnostics), Diagnostics> {
     use crate::rast::env::{ast_of, store};
 
-    let fiducia = ast_of(fis, programs);
-    let mut foreign = store(&fiducia, &[(path, source)]);
-    build(rast::build(&fiducia, &mut foreign)?.0)
+    let ast = ast_of(fis, programs);
+    let mut foreign = store(&ast, &[(path, source)]);
+    let (env, _) = rast::build_common(&ast)?;
+    let (tenv, _) = build_common(&env)?;
+    build(rast::build(&ast, env, &mut foreign)?.0, tenv)
 }
 
 #[cfg(test)]

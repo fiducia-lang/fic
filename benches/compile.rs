@@ -4,10 +4,10 @@ use fic::ccfg::{build as build_ccfg, System as CcfgSystem};
 use fic::foreign::{export, extract, load, ForeignModules};
 use fic::frontend::parse_sources;
 use fic::parser::{parse_program, parse_system};
-use fic::rast::build as build_rast;
-use fic::tast::build as build_tast;
+use fic::rast::{build as build_rast, build_common, Rast};
 use fic::tast::check::infoflow::infoflow;
 use fic::tast::Tast;
+use fic::tast::{build as build_tast, build_common as build_tast_common};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::env;
 use std::fs;
@@ -173,19 +173,34 @@ fn bench_checkpoint_ast(c: &mut Criterion) {
     });
 }
 
+/// The resolved AST of `ast`: its common, then the system and the
+/// programs on it.
+fn resolved(ast: &Fiducia, foreign: &mut ForeignModules) -> Rast {
+    let (env, _) = build_common(ast).unwrap();
+    build_rast(ast, env, foreign).unwrap().0
+}
+
+/// The typed AST of `ast`, every stage of both layers.
+fn typed_ast(ast: &Fiducia, foreign: &mut ForeignModules) -> Tast {
+    let (env, _) = build_common(ast).unwrap();
+    let (tenv, _) = build_tast_common(&env).unwrap();
+    let (rast, _) = build_rast(ast, env, foreign).unwrap();
+    build_tast(rast, tenv).unwrap().0
+}
+
 /// Checkpoint `rast`: `ast` + resolution, layout, ids, the system rules.
 fn bench_checkpoint_rast(c: &mut Criterion) {
     let mut foreign = load_foreign(DEMO);
     let ((), peak) = measure_memory(|| {
         let fiducia = parse_project(DEMO);
-        build_rast(&fiducia, &mut foreign).unwrap();
+        resolved(&fiducia, &mut foreign);
     });
     print_peak("rast", peak);
 
     c.bench_function(&format!("checkpoint: rast ({DEMO})"), |b| {
         b.iter(|| {
             let fiducia = parse_project(DEMO);
-            black_box(build_rast(&fiducia, &mut foreign).unwrap());
+            black_box(resolved(&fiducia, &mut foreign));
         });
     });
 }
@@ -196,16 +211,14 @@ fn bench_checkpoint_tast(c: &mut Criterion) {
     let mut foreign = load_foreign(DEMO);
     let ((), peak) = measure_memory(|| {
         let fiducia = parse_project(DEMO);
-        let (rast, _) = build_rast(&fiducia, &mut foreign).unwrap();
-        build_tast(rast).unwrap();
+        typed_ast(&fiducia, &mut foreign);
     });
     print_peak("tast", peak);
 
     c.bench_function(&format!("checkpoint: tast ({DEMO})"), |b| {
         b.iter(|| {
             let fiducia = parse_project(DEMO);
-            let (rast, _) = build_rast(&fiducia, &mut foreign).unwrap();
-            black_box(build_tast(rast).unwrap());
+            black_box(typed_ast(&fiducia, &mut foreign));
         });
     });
 }
@@ -214,8 +227,7 @@ fn bench_checkpoint_tast(c: &mut Criterion) {
 /// backend after it.
 fn front_end_and_ccfg(foreign: &mut ForeignModules) -> CcfgSystem {
     let fiducia = parse_project(DEMO);
-    let (rast, _) = build_rast(&fiducia, foreign).unwrap();
-    let (tast, _) = build_tast(rast).unwrap();
+    let tast = typed_ast(&fiducia, foreign);
     infoflow(&tast.tenv).unwrap();
     build_ccfg(&tast).unwrap()
 }
@@ -248,9 +260,7 @@ fn frama_c_available() -> bool {
 /// The resolved and typed project, built once for the checkpoints that
 /// time a step after it.
 fn typed(demo: &str, foreign: &mut ForeignModules) -> Tast {
-    let fiducia = parse_project(demo);
-    let (rast, _) = build_rast(&fiducia, foreign).unwrap();
-    build_tast(rast).unwrap().0
+    typed_ast(&parse_project(demo), foreign)
 }
 
 /// Checkpoint `contract`: every import's contracts lifted

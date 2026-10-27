@@ -34,8 +34,8 @@ pub(super) struct Ids {
 }
 
 /// Allocate every PD's IRQ and channel-end ids.
-pub(super) fn allocate(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) -> Ids {
-    let system = &fiducia.system;
+pub(super) fn allocate(ast: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) -> Ids {
+    let system = &ast.system;
     let file = &system.filename;
     let mut next: IdVec<PdId, u32> = system.protection_domains.iter().map(|_| 0).collect();
     let mut take = |pd: PdId| {

@@ -164,8 +164,8 @@ fn main() -> Result<()> {
 
     // --check: front-end only, no artifact.
     if cli.check {
-        let (fiducia, mut foreign, common) = parse(input)?;
-        let front = front_end(&fiducia, &mut foreign, common)?;
+        let (ast, mut foreign, env, tenv) = parse(input)?;
+        let front = front_end(&ast, &mut foreign, env, tenv)?;
         contracts(&front, &foreign)?;
         run_infoflow(&front.tenv)?;
         maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles)?;
@@ -180,54 +180,54 @@ fn main() -> Result<()> {
         Some("rawast") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
             // Pre-resolve: dumps exactly what was parsed, no validation at all.
-            let fiducia = parse_sources(input)?;
-            emit_ast_json(&fiducia, cli.output.as_ref())?;
+            let ast = parse_sources(input)?;
+            emit_ast_json(&ast, cli.output.as_ref())?;
         }
         Some("ast") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
             // The front end still runs (so out-of-space/overlap/misaligned
             // vaddrs are caught here too), but writes nothing back onto the
             // AST: the dumped JSON shows exactly the vaddrs the user wrote.
-            let (fiducia, mut foreign, common) = parse(input)?;
-            let _front = front_end(&fiducia, &mut foreign, common)?;
-            emit_ast_json(&fiducia, cli.output.as_ref())?;
+            let (ast, mut foreign, env, tenv) = parse(input)?;
+            let _front = front_end(&ast, &mut foreign, env, tenv)?;
+            emit_ast_json(&ast, cli.output.as_ref())?;
         }
         Some("rast") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
-            let (fiducia, mut foreign, common) = parse(input)?;
-            let resolved = resolve(&fiducia, &mut foreign, common)?;
+            let (ast, mut foreign, env, tenv) = parse(input)?;
+            let (resolved, _) = resolve(&ast, &mut foreign, env, tenv)?;
             emit_ast_json(&resolved, cli.output.as_ref())?;
         }
         Some("tast") => {
-            let (fiducia, mut foreign, common) = parse(input)?;
-            let front = front_end(&fiducia, &mut foreign, common)?;
+            let (ast, mut foreign, env, tenv) = parse(input)?;
+            let front = front_end(&ast, &mut foreign, env, tenv)?;
             emit_ast_json(&front, cli.output.as_ref())?;
         }
         Some("ccfg") => {
-            let (fiducia, mut foreign, common) = parse(input)?;
-            let front = front_end(&fiducia, &mut foreign, common)?;
+            let (ast, mut foreign, env, tenv) = parse(input)?;
+            let front = front_end(&ast, &mut foreign, env, tenv)?;
             let ccfg = build_ccfg(&front)?;
             emit_ast_json(&ccfg, cli.output.as_ref())?;
         }
         Some("c") => {
-            let (fiducia, mut foreign, common) = parse(input)?;
-            let front = front_end(&fiducia, &mut foreign, common)?;
+            let (ast, mut foreign, env, tenv) = parse(input)?;
+            let front = front_end(&ast, &mut foreign, env, tenv)?;
             run_infoflow(&front.tenv)?;
             let ccfg = build_ccfg(&front)?;
             write_c(input, &front, &ccfg, &foreign, cli.output.as_ref())?;
         }
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
-            let (fiducia, mut foreign, common) = parse(input)?;
-            let front = front_end(&fiducia, &mut foreign, common)?;
+            let (ast, mut foreign, env, tenv) = parse(input)?;
+            let front = front_end(&ast, &mut foreign, env, tenv)?;
             run_infoflow(&front.tenv)?;
             let out = output_path(input, "dot", cli.output.as_ref());
             write_dot(&front.tenv, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
         Some("xta") => {
-            let (fiducia, mut foreign, common) = parse(input)?;
-            let front = front_end(&fiducia, &mut foreign, common)?;
+            let (ast, mut foreign, env, tenv) = parse(input)?;
+            let front = front_end(&ast, &mut foreign, env, tenv)?;
             let contracts = contracts(&front, &foreign)?;
             run_infoflow(&front.tenv)?;
             let ccfg = build_ccfg(&front)?;
@@ -254,8 +254,8 @@ fn main() -> Result<()> {
 
             let out = output_path(input, "img", cli.output.as_ref());
             let image = Image::configure(input, board, build_profile, out)?;
-            let (fiducia, mut foreign, common) = parse(input)?;
-            let front = front_end(&fiducia, &mut foreign, common)?;
+            let (ast, mut foreign, env, tenv) = parse(input)?;
+            let front = front_end(&ast, &mut foreign, env, tenv)?;
             run_infoflow(&front.tenv)?;
             maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles)?;
 

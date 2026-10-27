@@ -5,8 +5,8 @@ mod common;
 use fic::ccfg::build as build_ccfg;
 use fic::foreign::contract::ContractTable;
 use fic::foreign::ForeignModules;
-use fic::rast::build as build_rast;
-use fic::tast::build as build_tast;
+use fic::rast::{build as build_rast, build_common};
+use fic::tast::{build as build_tast, build_common as type_common};
 use fic::xta_backend::model::transpile;
 
 use common::{accepted, decl_text, load_in_verifyta, single as project, verifyta};
@@ -33,8 +33,10 @@ const HEX_AND_COMPLEMENT: &str = "
 #[test]
 fn hex_and_complement_transpile_to_what_uppaal_reads() {
     let fiducia = project(FIS, "pd", HEX_AND_COMPLEMENT);
-    let (rast, _) = build_rast(&fiducia, &mut ForeignModules::new()).expect("rast builds");
-    let (tast, _) = build_tast(rast).expect("tast builds");
+    let (env, _) = build_common(&fiducia).expect("common resolves");
+    let (tenv, _) = type_common(&env).expect("common types");
+    let (rast, _) = build_rast(&fiducia, env, &mut ForeignModules::new()).expect("rast builds");
+    let (tast, _) = build_tast(rast, tenv).expect("tast builds");
     let ccfg = build_ccfg(&tast).expect("builds the ccfg");
     let nta = transpile(&tast, &ccfg, &ContractTable::default());
     let pd = nta.templates.iter().find(|t| t.name == "Pd").unwrap();

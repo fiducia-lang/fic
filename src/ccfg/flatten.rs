@@ -318,7 +318,8 @@ mod tests {
     /// The typed project of `pd`'s program `src`.
     fn typed(src: &str) -> Tast {
         let (rast, _) = built(FIS, &[("pd", src)]).expect("builds");
-        tast::build(rast).expect("types").0
+        let (tenv, _) = tast::build_common(&rast.env).expect("types the common");
+        tast::build(rast, tenv).expect("types").0
     }
 
     /// `notified`'s graph of `fi`, its first process bound as `notified`
@@ -605,7 +606,8 @@ mod tests {
             &[("mapping_only", "")],
         )
         .expect("builds");
-        let (tast, _) = tast::build(rast).expect("types");
+        let (tenv, _) = tast::build_common(&rast.env).expect("types the common");
+        let (tast, _) = tast::build(rast, tenv).expect("types");
         let err = build(&tast).expect_err("binds nothing").to_string();
         assert!(
             err.contains("`mapping_only` is missing mandatory kernel entry point(s)"),
@@ -633,8 +635,8 @@ mod tests {
             let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("demo")
                 .join(demo);
-            let (fiducia, mut foreign, common) = parse(&dir).expect("demo parses");
-            let front = front_end(&fiducia, &mut foreign, common).expect("demo checks");
+            let (ast, mut foreign, env, tenv) = parse(&dir).expect("demo parses");
+            let front = front_end(&ast, &mut foreign, env, tenv).expect("demo checks");
             let ccfg = build(&front).expect("demo builds");
             assert!(!ccfg.programs.is_empty(), "{demo}");
             for (id, pd) in ccfg.programs.iter_enumerated() {

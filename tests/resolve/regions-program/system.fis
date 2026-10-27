@@ -1,5 +1,5 @@
-// Each region rule broken, with structs and consts, so the data layer
-// is built first: r1 backs two channels and is mapped, r2 is mapped too.
+// The programs' region rule broken, with common types and consts built
+// first: a.fi maps r1 and c.fi maps r2, each a channel's buffer.
 struct S { x: uint32; }
 const N: int = 1;
 MemoryRegion r1(0x1000);
@@ -8,5 +8,4 @@ ProtectionDomain a(1);
 ProtectionDomain b(2);
 ProtectionDomain c(3);
 Chan k = a --> b via r1<S>;
-Chan l = b --> c via r1<S>;
 Chan p = a --> c via r2<S>;

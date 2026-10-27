@@ -169,25 +169,25 @@ pub fn check_imports(program: &Program, text: &str) -> Result<(), Vec<Diagnostic
     }
 }
 
-/// A project's data layer, its structs and consts, built once: the
-/// environment holding it (`rast::build_data`) and the same typed
-/// (`tast::build_data`). The headers are written from it, and the system
-/// and the programs are built on it.
+/// A project's common types and consts, its structs and consts, built
+/// once: the environment holding them (`rast::build_common`) and the same
+/// typed (`tast::build_common`). The headers are written from them, and the
+/// system and the programs are built on them.
 #[derive(Debug)]
-pub struct DataLayer {
+pub struct Common {
     env: Env,
     tenv: TyEnv,
 }
 
-impl DataLayer {
-    /// Build `fiducia`'s data layer, printing its warnings.
+impl Common {
+    /// Build `fiducia`'s common types and consts, printing their warnings.
     ///
     /// # Errors
     ///
     /// A struct or const that does not resolve or type.
     pub fn build(fiducia: &Fiducia) -> Result<Self> {
-        let (env, mut warnings) = rast::build_data(fiducia)?;
-        let (tenv, more) = tast::build_data(&env)?;
+        let (env, mut warnings) = rast::build_common(fiducia)?;
+        let (tenv, more) = tast::build_common(&env)?;
         warnings.0.extend(more.0);
         if !warnings.is_empty() {
             eprintln!("{warnings}");
@@ -197,11 +197,11 @@ impl DataLayer {
 }
 
 /// Parse a Fiducia directory and load what its programs import:
-/// [`parse_sources`], the data layer built and its headers written, then
-/// the imports read.
-pub fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules, DataLayer)> {
+/// [`parse_sources`], the common types and consts built and their headers
+/// written, then the imports read.
+pub fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules, Common)> {
     let fiducia = parse_sources(dir)?;
-    let data = DataLayer::build(&fiducia)?;
+    let data = Common::build(&fiducia)?;
     let include = write_include(dir, &fiducia, &data.tenv)?;
     let foreign = load_foreign(dir, &include, &fiducia)?;
 
@@ -214,7 +214,7 @@ pub fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules, DataLayer)> {
     Ok((fiducia, foreign, data))
 }
 
-/// Write `include/gen/` from the typed data layer `tenv`
+/// Write `include/gen/` from the typed common types and consts `tenv`
 /// ([`crate::foreign::export`]); return `<project>/include`.
 fn write_include(dir: &Path, fiducia: &Fiducia, tenv: &TyEnv) -> Result<PathBuf> {
     let include = export(dir, fiducia, tenv)?;
@@ -227,30 +227,39 @@ fn write_include(dir: &Path, fiducia: &Fiducia, tenv: &TyEnv) -> Result<PathBuf>
     Ok(include)
 }
 
-/// Build the resolved AST on `data`: the system and the programs
-/// resolved, the vaddrs laid out, the system validated.
-pub fn resolve(fiducia: &Fiducia, foreign: &mut ForeignModules, data: DataLayer) -> Result<Rast> {
-    resolved(fiducia, foreign, data.env)
+/// Build the resolved AST on the common types and consts: the system,
+/// then the programs, each stage's faults reported before the next.
+pub fn resolve(fiducia: &Fiducia, foreign: &mut ForeignModules, common: Common) -> Result<Rast> {
+    Ok(resolved(fiducia, foreign, common)?.0)
 }
 
-/// [`resolve`] on the environment holding the data layer.
-fn resolved(fiducia: &Fiducia, foreign: &mut ForeignModules, env: Env) -> Result<Rast> {
-    let (rast, warnings) = rast::build_on(fiducia, env, foreign)?;
+/// [`resolve`], returning beside the resolved AST the system typed on the
+/// common types and consts, for typing the programs.
+fn resolved(
+    fiducia: &Fiducia,
+    foreign: &mut ForeignModules,
+    common: Common,
+) -> Result<(Rast, TyEnv)> {
+    let (env, mut warnings) = rast::build_system(fiducia, common.env)?;
+    let (tenv, more) = tast::build_system(&env, common.tenv)?;
+    warnings.0.extend(more.0);
+    let (rast, more) = rast::build_programs(fiducia, env, foreign)?;
+    warnings.0.extend(more.0);
     if !warnings.is_empty() {
         eprintln!("{warnings}");
     }
     eprintln!("  \u{2713} Resolved names");
     eprintln!("  \u{2713} Resolved mapping vaddrs");
     eprintln!("  \u{2713} Built the resolved AST");
-    Ok(rast)
+    Ok((rast, tenv))
 }
 
-/// Run the passes in order on `data`: [`resolve`], typing (the system and
-/// every program on the typed data layer), then the process bodies' shape
-/// checks.
-pub fn front_end(fiducia: &Fiducia, foreign: &mut ForeignModules, data: DataLayer) -> Result<Tast> {
-    let rast = resolved(fiducia, foreign, data.env)?;
-    let (tast, warnings) = tast::build_on(rast, data.tenv)?;
+/// Run the passes in order on the common types and consts: [`resolve`],
+/// typing (every program on the typed system), then the process bodies'
+/// shape checks.
+pub fn front_end(fiducia: &Fiducia, foreign: &mut ForeignModules, common: Common) -> Result<Tast> {
+    let (rast, tenv) = resolved(fiducia, foreign, common)?;
+    let (tast, warnings) = tast::build_programs(rast, tenv)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");
     }

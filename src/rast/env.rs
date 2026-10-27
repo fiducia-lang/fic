@@ -34,7 +34,7 @@ use crate::base::{
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::ForeignModules;
 
-use super::{data, mkids, program, system, vaddr, validation};
+use super::{common, mkids, program, system, vaddr, validation};
 use super::{Bodies, Expr};
 
 /// The resolved AST: the environment and the bodies.
@@ -169,8 +169,9 @@ pub type LocalVars = IdVec<LocalVarId, LocalVar>;
 /// Returns the declarations, the bodies, and the warnings (a body variable
 /// shadowing a local, a mapping or a const).
 ///
-/// Two steps: the data layer ([`build_data`]), then the system and the
-/// programs on it ([`build_on`]).
+/// Three stages, each reporting its faults before the next starts: the
+/// common types and consts ([`build_common`]), the system
+/// ([`build_system`]), the programs ([`build_programs`]).
 ///
 /// # Errors
 ///
@@ -190,23 +191,25 @@ pub fn build<'s>(
     fiducia: &'s Fiducia,
     foreign: &mut ForeignModules,
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
-    let (env, mut warnings) = build_data(fiducia)?;
-    let (rast, more) = build_on(fiducia, env, foreign)?;
+    let (env, mut warnings) = build_common(fiducia)?;
+    let (env, more) = build_system(fiducia, env)?;
+    warnings.0.extend(more.0);
+    let (rast, more) = build_programs(fiducia, env, foreign)?;
     warnings.0.extend(more.0);
     Ok((rast, warnings))
 }
 
-/// Build the environment's data layer, [`build`]'s first step: the
-/// structs and consts resolved, each struct validated, in an environment
-/// with no system or program yet. Returns it and its warnings.
+/// Build the environment's common types and consts, [`build`]'s first
+/// stage: the structs and consts resolved, each struct validated, in an
+/// environment with no system or program yet. Returns it and its warnings.
 ///
 /// # Errors
 ///
 /// A struct or const declared twice or that does not resolve, a struct's
 /// field repeated, a struct containing itself.
-pub fn build_data(fiducia: &Fiducia) -> Result<(Env, Diagnostics), Diagnostics> {
+pub fn build_common(fiducia: &Fiducia) -> Result<(Env, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
-    data_names(&fiducia.system, &mut errors);
+    common_names(&fiducia.system, &mut errors);
     let names = Names::new(fiducia);
     let mut env = Env {
         file: fiducia.system.filename.clone(),
@@ -221,19 +224,42 @@ pub fn build_data(fiducia: &Fiducia) -> Result<(Env, Diagnostics), Diagnostics> 
         mappings: IdVec::new(),
         ffis: IdVec::new(),
     };
-    data::resolve_data(&fiducia.system, &names, &mut env, &mut errors);
+    common::resolve_common(&fiducia.system, &names, &mut env, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
     Diagnostics::finish(errors, (env, warnings))
 }
 
-/// Build the resolved AST on `env`, which holds the data layer
-/// ([`build_data`]): [`build`]'s second step, the system's objects and
-/// each program resolved, the vaddrs laid out, the region rule checked.
+/// Build the system on `env`, which holds the common types and consts
+/// ([`build_common`]): [`build`]'s second step, its memory regions,
+/// protection domains and channels resolved and validated, the channels'
+/// ids allocated. Returns it and its warnings.
 ///
 /// # Errors
 ///
-/// As [`build`], less the data layer's.
-pub fn build_on(
+/// A memory region, protection domain or channel declared twice, more
+/// protection domains than ids or a PD's channels than its ids, a name
+/// that does not resolve, an IRQ claimed twice, a channel rule broken, a
+/// buffer region backing two channels.
+pub fn build_system(fiducia: &Fiducia, mut env: Env) -> Result<(Env, Diagnostics), Diagnostics> {
+    let mut errors = Vec::new();
+    system_names(&fiducia.system, &mut errors);
+    let names = Names::new(fiducia);
+    let ids = mkids::allocate(fiducia, &names, &mut errors);
+    system::resolve_system(&fiducia.system, &names, &ids, &mut env, &mut errors);
+    validation::shared_buffers(&env, &mut errors);
+    let warnings = Diagnostics::warnings(&mut errors);
+    Diagnostics::finish(errors, (env, warnings))
+}
+
+/// Build the resolved AST on `env`, which holds the common types and
+/// consts and the system ([`build_system`]): [`build`]'s last step, each
+/// program resolved, the vaddrs laid out, the buffers' regions checked
+/// against the programs' mappings.
+///
+/// # Errors
+///
+/// As [`build`], for the programs.
+pub fn build_programs(
     fiducia: &Fiducia,
     mut env: Env,
     foreign: &mut ForeignModules,
@@ -242,13 +268,10 @@ pub fn build_on(
     // A store already resolved against keeps its files and links, never
     // an earlier build's called functions.
     foreign.ffis = IdVec::new();
-    system_names(&fiducia.system, &mut errors);
     let names = Names::new(fiducia);
-    let ids = mkids::allocate(fiducia, &names, &mut errors);
-    system::resolve_system(&fiducia.system, &names, &ids, &mut env, &mut errors);
     let bodies = programs(fiducia, &names, &mut env, foreign, &mut errors);
     vaddr::allocate(&mut env, &mut errors);
-    validation::regions(&env, &mut errors);
+    validation::mapped_buffers(&env, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
     Diagnostics::finish(errors, (Rast { env, bodies }, warnings))
 }
@@ -315,9 +338,9 @@ impl<'s> Names<'s> {
     }
 }
 
-/// The data layer's naming faults: a struct or const declared twice, and
-/// a const whose name is not upper case (a warning).
-fn data_names(system: &ast::System, errors: &mut Vec<Diagnostic>) {
+/// The common types' and consts' naming faults: a struct or const declared
+/// twice, and a const whose name is not upper case (a warning).
+fn common_names(system: &ast::System, errors: &mut Vec<Diagnostic>) {
     let file = system.filename.as_str();
     let structs = system.structs.iter().map(|s| (s.name.as_str(), &s.span));
     reject_duplicates("struct", structs, file, errors);

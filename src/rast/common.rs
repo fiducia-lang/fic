@@ -1,6 +1,6 @@
-//! Resolving the `.fis`'s data layer, its structs and consts, into the
-//! environment it starts from. The data layer names nothing but
-//! itself: a struct's fields name primitives, structs and consts, a const
+//! Resolving the project's common types and consts, the `.fis`'s structs
+//! and consts, into the environment they start. They name nothing but each
+//! other: a struct's fields name primitives, structs and consts, a const
 //! names other consts. Each struct is validated as it resolves, and once
 //! they are in, none may contain itself.
 
@@ -15,7 +15,7 @@ use super::validation;
 use super::{Const, Env, Field, Struct};
 
 /// Resolve `system`'s structs and consts into `env`.
-pub(super) fn resolve_data(
+pub(super) fn resolve_common(
     system: &ast::System,
     names: &Names<'_>,
     env: &mut Env,

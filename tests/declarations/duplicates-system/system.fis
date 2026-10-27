@@ -1,5 +1,5 @@
-// Every top-level system kind declared twice. `rast` must
-// report each second declaration; nothing else in this file is wrong.
+// The system kinds declared twice. `rast` must report each second
+// declaration; nothing else in this file is wrong.
 MemoryRegion buf(0x1000);
 MemoryRegion buf(0x2000);
 

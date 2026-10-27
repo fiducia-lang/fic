@@ -19,21 +19,52 @@ fn check(fixture: &str) -> std::process::Output {
         .unwrap_or_else(|e| panic!("failed to run fic on {fixture}: {e}"))
 }
 
-/// Every duplicated top-level name — system and program kinds alike — is
-/// reported, once each, at the later declaration, and the resolved AST is
-/// not built.
+/// Every system name declared twice is reported, once each, at the later
+/// declaration, and the build stops before any program is resolved.
 #[test]
-fn duplicate_declarations_are_all_reported() {
-    let out = check("tests/declarations/duplicates");
+fn system_duplicates_are_all_reported() {
+    let out = check("tests/declarations/duplicates-system");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         !out.status.success(),
         "expected duplicates to fail the check"
     );
-
     for expected in [
         "memory region 'buf' declared more than once",
         "channel 'link' declared more than once",
+    ] {
+        assert!(
+            stderr.contains(expected),
+            "missing `{expected}` in:\n{stderr}"
+        );
+    }
+    assert_eq!(
+        stderr.matches("declared more than once").count(),
+        2,
+        "one diagnostic per duplicate:\n{stderr}"
+    );
+    assert!(
+        !stderr.contains("Built the resolved AST"),
+        "duplicates must stop the resolved AST:\n{stderr}"
+    );
+    // Each diagnostic points at the second declaration's line.
+    for line in [4, 10] {
+        let needle = format!("system.fis:{line}:");
+        assert!(stderr.contains(&needle), "missing `{needle}` in:\n{stderr}");
+    }
+}
+
+/// Every program name declared twice is reported, once each, at the later
+/// declaration, and the resolved AST is not built.
+#[test]
+fn program_duplicates_are_all_reported() {
+    let out = check("tests/declarations/duplicates-program");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success(),
+        "expected duplicates to fail the check"
+    );
+    for expected in [
         "variable 'counter' declared more than once",
         "event 'tick' declared more than once",
         "process 'Notified' declared more than once",
@@ -45,21 +76,17 @@ fn duplicate_declarations_are_all_reported() {
     }
     assert_eq!(
         stderr.matches("declared more than once").count(),
-        5,
+        3,
         "one diagnostic per duplicate:\n{stderr}"
     );
     assert!(
         !stderr.contains("Built the resolved AST"),
         "duplicates must stop the resolved AST:\n{stderr}"
     );
-
-    // Each diagnostic points at the second declaration's line.
     for (file, line) in [
-        ("system.fis", 4),  // second `MemoryRegion buf`
-        ("system.fis", 10), // second `Chan link`
-        ("a.fi", 4),        // second `counter`
-        ("a.fi", 7),        // second `evt tick`
-        ("b.fi", 8),        // second `proc Notified`
+        ("a.fi", 4), // second `counter`
+        ("a.fi", 7), // second `evt tick`
+        ("b.fi", 8), // second `proc Notified`
     ] {
         let needle = format!("{file}:{line}:");
         assert!(stderr.contains(&needle), "missing `{needle}` in:\n{stderr}");

@@ -2,10 +2,8 @@
 //! `System =` composition, into the [`Env`]. Memory regions and protection domains name
 //! nothing, so `Env` holds the AST's own nodes for them.
 //!
-//! Each declaration is checked as it resolves: an IRQ belongs to one PD; a
-//! struct's fields are distinct; a channel joins two distinct PDs, a sync
-//! one from the lower priority to the higher, its payload a struct or a
-//! scalar. Once the structs are in, none may contain itself (`check.rs`).
+//! Each declaration is validated as it resolves, by `validation.rs`'s
+//! rules; once the structs are in, the walk checks none contains itself.
 //!
 //! A channel names its endpoint PDs and its buffer's region by id, and each
 //! endpoint carries its channel id in that PD, which `mkids.rs` allocated. A
@@ -15,11 +13,10 @@
 //! implies it or a program writes it ([`Mapping`], `base`'s), and
 //! `program.rs` adds the written ones to the same arena after.
 
-use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Range;
 
-use crate::ast::{self, ChannelKind, Type};
+use crate::ast::{self, Type};
 use crate::base::{
     Buffer, ChannelEnd, Composition, FfnId, IdVec, Idx, Mapping, MappingId, PdId, TypeRef, VarRef,
 };
@@ -27,10 +24,10 @@ use crate::base::{
 use crate::base::{ChanId, ConstId, Endpoint, MrId, StructId};
 use crate::error::Diagnostic;
 
-use super::check;
 use super::env::{type_ref, Names};
 use super::expr::{lower, Scope};
 use super::mkids::Ids;
+use super::validation;
 use super::{Channel, Const, Env, Field, Struct};
 
 /// Build the system half of the tree; `locals` is left empty.
@@ -59,28 +56,13 @@ pub(super) fn resolve_system(
     for mr in &system.memory_regions {
         env.mrs.push(mr.clone());
     }
-    let mut irqs: HashMap<u16, &str> = HashMap::new();
+    let mut irqs = HashMap::new();
     for pd in &system.protection_domains {
-        if let Some(irq) = pd.irq {
-            match irqs.entry(irq) {
-                Entry::Occupied(first) => errors.push(Diagnostic::at(
-                    format!(
-                        "protection domain '{}': IRQ {irq} is already claimed by protection domain '{}'",
-                        pd.name,
-                        first.get()
-                    ),
-                    pd.span.clone(),
-                    file,
-                )),
-                Entry::Vacant(slot) => {
-                    slot.insert(&pd.name);
-                }
-            }
-        }
+        report(validation::irq(pd, &mut irqs), file, errors);
         env.pds.push(pd.clone());
     }
     for s in &system.structs {
-        report(distinct_fields(s), file, errors);
+        report(validation::distinct_fields(s), file, errors);
         match structure(s, names) {
             Ok(s) => {
                 env.structs.push(s);
@@ -90,7 +72,7 @@ pub(super) fn resolve_system(
     }
     // A struct that did not resolve leaves the arena short of its ids.
     if env.structs.len() == system.structs.len() {
-        check::recursive_structs(&env, errors);
+        validation::recursive_structs(&env, errors);
     }
     for c in &system.consts {
         let ty = type_ref(&c.ty, names);
@@ -115,7 +97,7 @@ pub(super) fn resolve_system(
         let ends = ids.ends.get(&index).copied().unwrap_or_default();
         match channel(ch, names, ends, &mut env) {
             Ok(chan) => {
-                report(channel_rules(ch, &chan, &env), file, errors);
+                report(validation::channel(ch, &chan, &env), file, errors);
                 env.chans.push(chan);
             }
             Err(faults) => report(faults, file, errors),
@@ -177,58 +159,6 @@ fn structure(s: &ast::StructDecl, names: &Names<'_>) -> Result<Struct, Vec<Fault
         fields,
         span: s.span.clone(),
     })
-}
-
-/// A struct's fields are distinct; each repeat reported at the field.
-fn distinct_fields(s: &ast::StructDecl) -> Vec<Fault> {
-    let mut seen = HashSet::new();
-    s.fields
-        .iter()
-        .filter(|f| !seen.insert(f.name.as_str()))
-        .map(|f| {
-            let message = format!("struct '{}': duplicate field '{}'", s.name, f.name);
-            (message, f.span.clone())
-        })
-        .collect()
-}
-
-/// A channel joins two distinct PDs, a sync one runs from the lower
-/// priority to the higher, and a buffer's payload is a struct or a scalar.
-fn channel_rules(ch: &ast::ChannelDecl, chan: &Channel, env: &Env) -> Vec<Fault> {
-    let mut faults = Vec::new();
-    let (sender, receiver) = (&env.pds[chan.sender.pd], &env.pds[chan.receiver.pd]);
-    if chan.sender.pd == chan.receiver.pd {
-        faults.push((
-            format!(
-                "channel '{}': sender and receiver are both '{}' — a channel connects two distinct protection domains",
-                ch.name, sender.name
-            ),
-            ch.receiver_offset..ch.receiver_offset + ch.receiver.len(),
-        ));
-    }
-    if ch.kind == ChannelKind::SyncUni && sender.priority >= receiver.priority {
-        faults.push((
-            format!(
-                "sync channel '{}': sender '{}' (priority {}) must have strictly lower priority than receiver '{}' (priority {}) — seL4 protected procedure calls go low-to-high",
-                ch.name, sender.name, sender.priority, receiver.name, receiver.priority
-            ),
-            ch.sender_offset..ch.sender_offset + ch.sender.len(),
-        ));
-    }
-    if let Some(Buffer {
-        payload: Some(TypeRef::Array { .. }),
-        ..
-    }) = &chan.buffer
-    {
-        faults.push((
-            format!(
-                "channel '{}': buffer payload must be a struct or a scalar, not an array",
-                ch.name
-            ),
-            ch.span.clone(),
-        ));
-    }
-    faults
 }
 
 /// A channel, its ends resolved and its buffer, if it has one, mapped at
@@ -339,10 +269,6 @@ mod tests {
     use crate::rast::env::built;
     use crate::rast::ExprKind;
 
-    fn errors(fis: &str, programs: &[(&str, &str)]) -> String {
-        built(fis, programs).expect_err("rejected").to_string()
-    }
-
     const FIS: &str = "struct Slot { seq: uint16; data: byte[N]; }
         const N: int = 4;
         const M: int = N * 2;
@@ -433,62 +359,5 @@ mod tests {
         .env;
         let ch = &env.chans[ChanId::new(0)];
         assert!(ch.buffer.is_none());
-    }
-
-    #[test]
-    fn an_irq_belongs_to_one_pd() {
-        let e = errors(
-            "ProtectionDomain a(10, 33);\nProtectionDomain b(20, 33);",
-            &[],
-        );
-        assert!(
-            e.contains("protection domain 'b': IRQ 33 is already claimed by protection domain 'a'"),
-            "{e}"
-        );
-    }
-
-    #[test]
-    fn a_channel_joins_two_distinct_pds() {
-        let e = errors("ProtectionDomain a(10);\nChan c = a <-> a;", &[]);
-        assert!(
-            e.contains("channel 'c': sender and receiver are both 'a'"),
-            "{e}"
-        );
-    }
-
-    #[test]
-    fn a_sync_channel_runs_from_lower_priority_to_higher() {
-        let e = errors(
-            "ProtectionDomain hi(200);\nProtectionDomain lo(100);\nSync Chan c = hi --> lo;",
-            &[],
-        );
-        assert!(
-            e.contains("sync channel 'c': sender 'hi' (priority 200) must have strictly lower priority than receiver 'lo' (priority 100)"),
-            "{e}"
-        );
-        assert!(built(
-            "ProtectionDomain lo(100);\nProtectionDomain hi(200);\nSync Chan c = lo --> hi;",
-            &[],
-        )
-        .is_ok());
-    }
-
-    #[test]
-    fn a_payload_is_not_an_array() {
-        let e = errors(
-            "MemoryRegion ring(0x1000);\nProtectionDomain a(10);\nProtectionDomain b(20);\n\
-             Chan c = a <-> b via ring<uint8[4]>;",
-            &[],
-        );
-        assert!(
-            e.contains("channel 'c': buffer payload must be a struct or a scalar, not an array"),
-            "{e}"
-        );
-    }
-
-    #[test]
-    fn a_struct_s_fields_are_distinct() {
-        let e = errors("struct S { a: byte; a: byte; }", &[]);
-        assert!(e.contains("struct 'S': duplicate field 'a'"), "{e}");
     }
 }

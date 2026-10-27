@@ -11,8 +11,8 @@
 //! files it was built from.
 //!
 //! `build` resolves every name (`system.rs` the `.fis`, `program.rs` each
-//! `.fi`), rejecting duplicates and checking the system's rules
-//! (`check.rs`), and lays out the vaddrs (`vaddr.rs`). A
+//! `.fi`), rejecting duplicates and validating the system as it goes
+//! (`validation.rs`), and lays out the vaddrs (`vaddr.rs`). A
 //! declaration's id is its position in the AST: any error fails the build,
 //! so on success every declaration was built. A program's id is its
 //! protection domain's: `build` walks the PDs and takes each one's `.fi`
@@ -32,7 +32,7 @@ use crate::base::{
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::ForeignModules;
 
-use super::{check, mkids, program, system, vaddr};
+use super::{mkids, program, system, vaddr, validation};
 use super::{Bodies, Expr};
 
 /// The resolved AST: the environment and the bodies.
@@ -197,7 +197,7 @@ pub fn build<'s>(
     let mut env = data_layer(fiducia, &names, &mut errors);
     let bodies = programs(fiducia, &names, &mut env, foreign, &mut errors);
     vaddr::allocate(&mut env, &mut errors);
-    check::regions(&env, &mut errors);
+    validation::regions(&env, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
     Diagnostics::finish(errors, (Rast { env, bodies }, warnings))
 }

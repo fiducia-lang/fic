@@ -1,17 +1,102 @@
-//! The rules over a whole set of declarations, each run once, over the
-//! arena, when the set is complete: no struct contains itself, once the
-//! structs resolve; a channel's buffer region backs that channel alone and
-//! is not also mapped, once every program's mappings are in. Each rule on a
-//! single declaration is checked as it resolves (`system.rs`).
+//! `rast`'s validation rules: what the system must satisfy beyond every
+//! name resolving. Each rule on one declaration is called by
+//! `system.rs`'s walk as that declaration resolves: an IRQ belongs to one
+//! PD; a struct's fields are distinct; a channel joins two distinct PDs, a
+//! sync one from the lower priority to the higher, its payload a struct or
+//! a scalar. The two rules over a whole set run once each, over the arena,
+//! when the set is complete: no struct contains itself, once the structs
+//! resolve; a channel's buffer region backs that channel alone and is not
+//! also mapped, once every program's mappings are in.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
 
-use crate::base::{ChanId, MappingId, MrId, StructId, TypeRef};
+use crate::ast::{self, ChannelKind, ProtectionDomainDecl};
+use crate::base::{Buffer, ChanId, MappingId, MrId, StructId, TypeRef};
 use crate::error::Diagnostic;
 
 use super::env::Env;
+use super::system::Fault;
+use super::Channel;
+
+/// A hardware interrupt is claimed by at most one protection domain,
+/// `owners` holding the PDs walked so far; reported at the later claim.
+pub(super) fn irq<'s>(
+    pd: &'s ProtectionDomainDecl,
+    owners: &mut HashMap<u16, &'s str>,
+) -> Vec<Fault> {
+    let Some(irq) = pd.irq else {
+        return Vec::new();
+    };
+    match owners.entry(irq) {
+        Entry::Occupied(first) => vec![(
+            format!(
+                "protection domain '{}': IRQ {irq} is already claimed by protection domain '{}'",
+                pd.name,
+                first.get()
+            ),
+            pd.span.clone(),
+        )],
+        Entry::Vacant(slot) => {
+            slot.insert(&pd.name);
+            Vec::new()
+        }
+    }
+}
+
+/// A struct's fields are distinct; each repeat reported at the field.
+pub(super) fn distinct_fields(s: &ast::StructDecl) -> Vec<Fault> {
+    let mut seen = HashSet::new();
+    s.fields
+        .iter()
+        .filter(|f| !seen.insert(f.name.as_str()))
+        .map(|f| {
+            let message = format!("struct '{}': duplicate field '{}'", s.name, f.name);
+            (message, f.span.clone())
+        })
+        .collect()
+}
+
+/// A channel joins two distinct PDs, a sync one runs from the lower
+/// priority to the higher, and a buffer's payload is a struct or a scalar.
+pub(super) fn channel(ch: &ast::ChannelDecl, chan: &Channel, env: &Env) -> Vec<Fault> {
+    let mut faults = Vec::new();
+    let (sender, receiver) = (&env.pds[chan.sender.pd], &env.pds[chan.receiver.pd]);
+    if chan.sender.pd == chan.receiver.pd {
+        faults.push((
+            format!(
+                "channel '{}': sender and receiver are both '{}' — a channel connects two distinct protection domains",
+                ch.name, sender.name
+            ),
+            ch.receiver_offset..ch.receiver_offset + ch.receiver.len(),
+        ));
+    }
+    if ch.kind == ChannelKind::SyncUni && sender.priority >= receiver.priority {
+        faults.push((
+            format!(
+                "sync channel '{}': sender '{}' (priority {}) must have strictly lower priority than receiver '{}' (priority {}) — seL4 protected procedure calls go low-to-high",
+                ch.name, sender.name, sender.priority, receiver.name, receiver.priority
+            ),
+            ch.sender_offset..ch.sender_offset + ch.sender.len(),
+        ));
+    }
+    if let Some(Buffer {
+        payload: Some(TypeRef::Array { .. }),
+        ..
+    }) = &chan.buffer
+    {
+        faults.push((
+            format!(
+                "channel '{}': buffer payload must be a struct or a scalar, not an array",
+                ch.name
+            ),
+            ch.span.clone(),
+        ));
+    }
+    faults
+}
 
 /// No struct contains itself, directly or through arrays; reported at each
 /// struct on a cycle, with the path from it.
@@ -138,6 +223,62 @@ mod tests {
         built(fis, programs).expect_err("rejected").to_string()
     }
 
+    #[test]
+    fn an_irq_belongs_to_one_pd() {
+        let e = errors(
+            "ProtectionDomain a(10, 33);\nProtectionDomain b(20, 33);",
+            &[],
+        );
+        assert!(
+            e.contains("protection domain 'b': IRQ 33 is already claimed by protection domain 'a'"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn a_channel_joins_two_distinct_pds() {
+        let e = errors("ProtectionDomain a(10);\nChan c = a <-> a;", &[]);
+        assert!(
+            e.contains("channel 'c': sender and receiver are both 'a'"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn a_sync_channel_runs_from_lower_priority_to_higher() {
+        let e = errors(
+            "ProtectionDomain hi(200);\nProtectionDomain lo(100);\nSync Chan c = hi --> lo;",
+            &[],
+        );
+        assert!(
+            e.contains("sync channel 'c': sender 'hi' (priority 200) must have strictly lower priority than receiver 'lo' (priority 100)"),
+            "{e}"
+        );
+        assert!(built(
+            "ProtectionDomain lo(100);\nProtectionDomain hi(200);\nSync Chan c = lo --> hi;",
+            &[],
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn a_payload_is_not_an_array() {
+        let e = errors(
+            "MemoryRegion ring(0x1000);\nProtectionDomain a(10);\nProtectionDomain b(20);\n\
+             Chan c = a <-> b via ring<uint8[4]>;",
+            &[],
+        );
+        assert!(
+            e.contains("channel 'c': buffer payload must be a struct or a scalar, not an array"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn a_struct_s_fields_are_distinct() {
+        let e = errors("struct S { a: byte; a: byte; }", &[]);
+        assert!(e.contains("struct 'S': duplicate field 'a'"), "{e}");
+    }
     #[test]
     fn no_struct_contains_itself() {
         let e = errors("struct A { b: B; }\nstruct B { a: A[2]; }", &[]);

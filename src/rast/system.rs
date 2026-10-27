@@ -27,8 +27,8 @@ use super::mkids::Ids;
 use super::validation;
 use super::{Channel, Env};
 
-/// Resolve the system's objects into `env`, which holds the common types
-/// and consts already: its memory regions, protection domains (their IRQ ids),
+/// Resolve the system's objects into `env`, which holds the common
+/// already: its memory regions, protection domains (their IRQ ids),
 /// channels and composition, each validated as it resolves.
 pub(super) fn resolve_system(
     system: &ast::System,
@@ -38,6 +38,18 @@ pub(super) fn resolve_system(
     errors: &mut Vec<Diagnostic>,
 ) {
     let file = system.filename.as_str();
+    // A PD's id is its position, and there are only `PdId::MAX + 1`.
+    if let Some(decl) = system.protection_domains.get(PdId::MAX.index() + 1) {
+        errors.push(Diagnostic::at(
+            format!(
+                "protection domain '{}' is one too many: at most {} protection domains",
+                decl.name,
+                PdId::MAX.index() + 1
+            ),
+            decl.span.clone(),
+            file,
+        ));
+    }
     env.irq_ids = (0..system.protection_domains.len())
         .map(|pd| ids.irqs.get(&PdId::new(pd)).copied())
         .collect();
@@ -226,7 +238,7 @@ mod tests {
 
     #[test]
     fn an_undeclared_name_is_reported_where_it_is_written() {
-        // The common types' faults stop the build before the system's.
+        // The common's faults stop the build before the system's.
         let fis = "struct S { a: Ghost; b: Phantom[2]; }";
         let err = built(fis, &[]).expect_err("rejected");
         let at: Vec<(&str, &str)> = err

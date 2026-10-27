@@ -1,6 +1,5 @@
-//! Resolving the project's common types and consts, the `.fis`'s structs
-//! and consts, into the environment they start. They name nothing but each
-//! other: a struct's fields name primitives, structs and consts, a const
+//! Resolving the project's common, the `.fis`'s structs and consts, into
+//! the environment it starts. It names nothing but itself: a struct's fields name primitives, structs and consts, a const
 //! names other consts. Each struct is validated as it resolves, and once
 //! they are in, none may contain itself.
 
@@ -36,6 +35,17 @@ pub(super) fn resolve_common(
         validation::recursive_structs(env, errors);
     }
     for c in &system.consts {
+        if c.name.chars().any(|ch| ch.is_ascii_lowercase()) {
+            errors.push(Diagnostic::warn_at(
+                format!(
+                    "constant '{}' should have an upper-case name: '{}'",
+                    c.name,
+                    c.name.to_ascii_uppercase()
+                ),
+                c.span.clone(),
+                file,
+            ));
+        }
         let ty = type_ref(&c.ty, names);
         let value = lower(&c.value, &ConstScope(names, file), errors);
         match (ty, value) {

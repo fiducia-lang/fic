@@ -169,10 +169,10 @@ pub fn check_imports(program: &Program, text: &str) -> Result<(), Vec<Diagnostic
     }
 }
 
-/// A project's common types and consts, its structs and consts, built
-/// once: the environment holding them (`rast::build_common`) and the same
-/// typed (`tast::build_common`). The headers are written from them, and the
-/// system and the programs are built on them.
+/// A project's common, its structs and consts, built once: the
+/// environment holding it (`rast::build_common`) and the same typed
+/// (`tast::build_common`). The headers are written from it, and the system
+/// and the programs are built on it.
 #[derive(Debug)]
 pub struct Common {
     env: Env,
@@ -180,7 +180,7 @@ pub struct Common {
 }
 
 impl Common {
-    /// Build `fiducia`'s common types and consts, printing their warnings.
+    /// Build `fiducia`'s common, printing its warnings.
     ///
     /// # Errors
     ///
@@ -197,7 +197,7 @@ impl Common {
 }
 
 /// Parse a Fiducia directory and load what its programs import:
-/// [`parse_sources`], the common types and consts built and their headers
+/// [`parse_sources`], the common built and its headers
 /// written, then the imports read.
 pub fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules, Common)> {
     let fiducia = parse_sources(dir)?;
@@ -214,7 +214,7 @@ pub fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules, Common)> {
     Ok((fiducia, foreign, data))
 }
 
-/// Write `include/gen/` from the typed common types and consts `tenv`
+/// Write `include/gen/` from the typed common `tenv`
 /// ([`crate::foreign::export`]); return `<project>/include`.
 fn write_include(dir: &Path, fiducia: &Fiducia, tenv: &TyEnv) -> Result<PathBuf> {
     let include = export(dir, fiducia, tenv)?;
@@ -227,14 +227,14 @@ fn write_include(dir: &Path, fiducia: &Fiducia, tenv: &TyEnv) -> Result<PathBuf>
     Ok(include)
 }
 
-/// Build the resolved AST on the common types and consts: the system,
+/// Build the resolved AST on the common: the system,
 /// then the programs, each stage's faults reported before the next.
 pub fn resolve(fiducia: &Fiducia, foreign: &mut ForeignModules, common: Common) -> Result<Rast> {
     Ok(resolved(fiducia, foreign, common)?.0)
 }
 
 /// [`resolve`], returning beside the resolved AST the system typed on the
-/// common types and consts, for typing the programs.
+/// common, for typing the programs.
 fn resolved(
     fiducia: &Fiducia,
     foreign: &mut ForeignModules,
@@ -254,7 +254,7 @@ fn resolved(
     Ok((rast, tenv))
 }
 
-/// Run the passes in order on the common types and consts: [`resolve`],
+/// Run the passes in order on the common: [`resolve`],
 /// typing (every program on the typed system), then the process bodies'
 /// shape checks.
 pub fn front_end(fiducia: &Fiducia, foreign: &mut ForeignModules, common: Common) -> Result<Tast> {

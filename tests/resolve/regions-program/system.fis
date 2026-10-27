@@ -1,4 +1,4 @@
-// The programs' region rule broken, with common types and consts built
+// The programs' region rule broken, with the common built
 // first: a.fi maps r1 and c.fi maps r2, each a channel's buffer.
 struct S { x: uint32; }
 const N: int = 1;

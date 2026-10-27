@@ -24,9 +24,7 @@ use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{
-    self, ArraySize, ChannelKind, Fiducia, MemoryRegionDecl, ProtectionDomainDecl, Type,
-};
+use crate::ast::{ArraySize, ChannelKind, Fiducia, MemoryRegionDecl, ProtectionDomainDecl, Type};
 use crate::base::{
     ArrayLen, Buffer, ChanId, ChannelEnd, Composition, ConstId, FfnId, IdVec, Idx, LocalVarId,
     Mapping, MappingId, MrId, PdId, StructId, TypeRef,
@@ -170,8 +168,8 @@ pub type LocalVars = IdVec<LocalVarId, LocalVar>;
 /// shadowing a local, a mapping or a const).
 ///
 /// Three stages, each reporting its faults before the next starts: the
-/// common types and consts ([`build_common`]), the system
-/// ([`build_system`]), the programs ([`build_programs`]).
+/// common ([`build_common`]), the system ([`build_system`]), the programs
+/// ([`build_programs`]).
 ///
 /// # Errors
 ///
@@ -199,9 +197,9 @@ pub fn build<'s>(
     Ok((rast, warnings))
 }
 
-/// Build the environment's common types and consts, [`build`]'s first
-/// stage: the structs and consts resolved, each struct validated, in an
-/// environment with no system or program yet. Returns it and its warnings.
+/// Build the environment's common, [`build`]'s first stage: the structs and
+/// consts resolved, each struct validated, in an environment with no system
+/// or program yet. Returns it and its warnings.
 ///
 /// # Errors
 ///
@@ -209,7 +207,12 @@ pub fn build<'s>(
 /// field repeated, a struct containing itself.
 pub fn build_common(fiducia: &Fiducia) -> Result<(Env, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
-    common_names(&fiducia.system, &mut errors);
+    let system = &fiducia.system;
+    let file = system.filename.as_str();
+    let structs = system.structs.iter().map(|s| (s.name.as_str(), &s.span));
+    reject_duplicates("struct", structs, file, &mut errors);
+    let consts = system.consts.iter().map(|c| (c.name.as_str(), &c.span));
+    reject_duplicates("constant", consts, file, &mut errors);
     let names = Names::new(fiducia);
     let mut env = Env {
         file: fiducia.system.filename.clone(),
@@ -229,8 +232,8 @@ pub fn build_common(fiducia: &Fiducia) -> Result<(Env, Diagnostics), Diagnostics
     Diagnostics::finish(errors, (env, warnings))
 }
 
-/// Build the system on `env`, which holds the common types and consts
-/// ([`build_common`]): [`build`]'s second step, its memory regions,
+/// Build the system on `env`, which holds the common ([`build_common`]):
+/// [`build`]'s second stage, its memory regions,
 /// protection domains and channels resolved and validated, the channels'
 /// ids allocated. Returns it and its warnings.
 ///
@@ -242,7 +245,24 @@ pub fn build_common(fiducia: &Fiducia) -> Result<(Env, Diagnostics), Diagnostics
 /// buffer region backing two channels.
 pub fn build_system(fiducia: &Fiducia, mut env: Env) -> Result<(Env, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
-    system_names(&fiducia.system, &mut errors);
+    let system = &fiducia.system;
+    let file = system.filename.as_str();
+    let mrs = system.memory_regions.iter();
+    reject_duplicates(
+        "memory region",
+        mrs.map(|m| (m.name.as_str(), &m.span)),
+        file,
+        &mut errors,
+    );
+    let pds = system.protection_domains.iter();
+    reject_duplicates(
+        "protection domain",
+        pds.map(|p| (p.name.as_str(), &p.span)),
+        file,
+        &mut errors,
+    );
+    let chans = system.channels.iter().map(|c| (c.name.as_str(), &c.span));
+    reject_duplicates("channel", chans, file, &mut errors);
     let names = Names::new(fiducia);
     let ids = mkids::allocate(fiducia, &names, &mut errors);
     system::resolve_system(&fiducia.system, &names, &ids, &mut env, &mut errors);
@@ -251,10 +271,10 @@ pub fn build_system(fiducia: &Fiducia, mut env: Env) -> Result<(Env, Diagnostics
     Diagnostics::finish(errors, (env, warnings))
 }
 
-/// Build the resolved AST on `env`, which holds the common types and
-/// consts and the system ([`build_system`]): [`build`]'s last step, each
-/// program resolved, the vaddrs laid out, the buffers' regions checked
-/// against the programs' mappings.
+/// Build the resolved AST on `env`, which holds the common and the system
+/// ([`build_system`]): [`build`]'s last stage, each program resolved, the
+/// vaddrs laid out, the buffers' regions checked against the programs'
+/// mappings.
 ///
 /// # Errors
 ///
@@ -336,59 +356,6 @@ impl<'s> Names<'s> {
             consts: index(system.consts.iter().map(|c| c.name.as_str())),
         }
     }
-}
-
-/// The common types' and consts' naming faults: a struct or const declared
-/// twice, and a const whose name is not upper case (a warning).
-fn common_names(system: &ast::System, errors: &mut Vec<Diagnostic>) {
-    let file = system.filename.as_str();
-    let structs = system.structs.iter().map(|s| (s.name.as_str(), &s.span));
-    reject_duplicates("struct", structs, file, errors);
-    let consts = system.consts.iter().map(|c| (c.name.as_str(), &c.span));
-    reject_duplicates("constant", consts, file, errors);
-    for c in &system.consts {
-        if c.name.chars().any(|ch| ch.is_ascii_lowercase()) {
-            errors.push(Diagnostic::warn_at(
-                format!(
-                    "constant '{}' should have an upper-case name: '{}'",
-                    c.name,
-                    c.name.to_ascii_uppercase()
-                ),
-                c.span.clone(),
-                file,
-            ));
-        }
-    }
-}
-
-/// The system's naming faults: a memory region, protection domain or
-/// channel declared twice, and more protection domains than ids.
-fn system_names(system: &ast::System, errors: &mut Vec<Diagnostic>) {
-    let file = system.filename.as_str();
-    let mrs = system
-        .memory_regions
-        .iter()
-        .map(|m| (m.name.as_str(), &m.span));
-    reject_duplicates("memory region", mrs, file, errors);
-    let pds = system
-        .protection_domains
-        .iter()
-        .map(|p| (p.name.as_str(), &p.span));
-    reject_duplicates("protection domain", pds, file, errors);
-    // A PD's id is its position, and there are only `PdId::MAX + 1`.
-    if let Some(decl) = system.protection_domains.get(PdId::MAX.index() + 1) {
-        errors.push(Diagnostic::at(
-            format!(
-                "protection domain '{}' is one too many: at most {} protection domains",
-                decl.name,
-                PdId::MAX.index() + 1
-            ),
-            decl.span.clone(),
-            file,
-        ));
-    }
-    let chans = system.channels.iter().map(|c| (c.name.as_str(), &c.span));
-    reject_duplicates("channel", chans, file, errors);
 }
 
 /// Report each declaration of a name already declared, of the same kind,

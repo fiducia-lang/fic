@@ -182,10 +182,10 @@ pub(super) struct Typed {
 /// Returns the typed AST and the warnings.
 ///
 /// Three stages, each reporting its faults before the next starts: the
-/// common types and consts ([`build_common`]), the system
-/// ([`build_system`]), every program ([`build_programs`]): a body's
-/// diagnostics follow the declarations' fixes, and a reference checks its
-/// arguments against another body's parameters.
+/// common ([`build_common`]), the system ([`build_system`]), every program
+/// ([`build_programs`]): a body's diagnostics follow the declarations'
+/// fixes, and a reference checks its arguments against another body's
+/// parameters.
 ///
 /// # Errors
 ///
@@ -199,10 +199,9 @@ pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
     Ok((tast, warnings))
 }
 
-/// Type the common types and consts of `env`, [`build`]'s first stage:
-/// its consts folded, its structs laid out, in a typed environment with no
-/// system or program yet (what the headers are written from). Returns it
-/// and its warnings.
+/// Type the common of `env`, [`build`]'s first stage: its consts folded,
+/// its structs laid out, in a typed environment with no system or program
+/// yet (what the headers are written from). Returns it and its warnings.
 ///
 /// # Errors
 ///
@@ -234,8 +233,8 @@ pub fn build_common(env: &Env) -> Result<(TyEnv, Diagnostics), Diagnostics> {
     Ok((tenv, warnings))
 }
 
-/// Type the system of `env` on its common types and consts typed by
-/// [`build_common`]: [`build`]'s second step, each channel's payload.
+/// Type the system of `env` on its common, typed by [`build_common`]:
+/// [`build`]'s second stage, each channel's payload.
 ///
 /// # Errors
 ///
@@ -253,7 +252,7 @@ pub fn build_system(env: &Env, mut tenv: TyEnv) -> Result<(TyEnv, Diagnostics), 
 }
 
 /// Type `rast`'s programs on its system typed by [`build_system`], taking
-/// both over: [`build`]'s last step, every program's variables, then the
+/// both over: [`build`]'s last stage, every program's variables, then the
 /// bodies.
 ///
 /// # Errors
@@ -486,7 +485,7 @@ mod tests {
         assert_eq!(json["structs"][0]["size"], 1);
     }
 
-    /// Every fault in the common types and consts is reported together,
+    /// Every fault in the common is reported together,
     /// and stops the build before a program's variables are typed on them;
     /// those are reported once they type.
     #[test]

@@ -283,7 +283,7 @@ mod tests {
         let out = dot("MemoryRegion ring(0x1000);\n\
              ProtectionDomain a(10);\n\
              ProtectionDomain b(20);\n\
-             Chan c = a --> b via ring;");
+             Chan c = a --> b via ring<byte>;");
         // Both endpoints show the buffer region in their address space and
         // a dashed mapping edge to it.
         assert!(out.contains("\"a\":m_a_ring -> \"ring\""));

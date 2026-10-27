@@ -122,7 +122,7 @@ fn channel(
                 .mrs
                 .get(b.region.as_str())
                 .ok_or_else(|| format!("memory region '{}' is not declared", b.region))?;
-            let payload = b.payload.as_ref().map(|t| type_ref(t, names)).transpose()?;
+            let payload = type_ref(&b.payload, names)?;
             Ok(Some((region, payload)))
         })()
         .map_err(|m: String| (m, ch.span.clone())),
@@ -212,7 +212,7 @@ mod tests {
             );
             assert_ne!(m.vaddr, 0);
         }
-        assert_eq!(buffer.payload, Some(TypeRef::Struct(StructId::new(0))));
+        assert_eq!(buffer.payload, TypeRef::Struct(StructId::new(0)));
     }
 
     #[test]

@@ -5,7 +5,8 @@
 //! typed once (`type_ffis`).
 //!
 //! A parameter or carrier takes its signature's type, a receive binder
-//! its channel's payload type, every other variable its declared type.
+//! its channel's payload type (only a buffered channel has one, so only
+//! its receives bind), every other variable its declared type.
 //! Terms are typed by `expr.rs` and `body.rs`.
 
 use std::mem::take;
@@ -20,7 +21,7 @@ use crate::base::{
 use crate::error::Diagnostic;
 use crate::rast::{self, Env};
 
-use super::body::{BodyVar, Proc, Stmt};
+use super::body::{no_value, BodyVar, Proc, Stmt};
 use super::env::{Channel, ForeignFn, LocalVar, LocalVars};
 use super::ty::{lower, FfnSig, Values};
 
@@ -195,7 +196,10 @@ fn vars(
             (None, BodyVarKind::Param | BodyVarKind::Carrier) => {
                 lower(&sig.types[id.index()], values, env)
             }
-            (None, BodyVarKind::Binder { chan }) => Ok(chans[chan].payload.clone()),
+            (None, BodyVarKind::Binder { chan }) => match &chans[chan].payload {
+                Some(payload) => Ok(payload.clone()),
+                None => Err(no_value(&chans[chan].name, "?")),
+            },
             (None, _) => unreachable!("rast types every declared variable"),
         };
         match ty {
@@ -311,8 +315,13 @@ mod tests {
 
     #[test]
     fn a_receive_binder_takes_its_channels_payload() {
+        // `bc` buffered too, its payload a scalar.
+        let fis = FIS.replace(
+            "Chan bc = b <-> c;",
+            "MemoryRegion ring2(0x1000);\n Chan bc = b <-> c via ring2<uint8>;",
+        );
         let (tast, _) = built(
-            FIS,
+            &fis,
             &[(
                 "b",
                 "@bind(microkit.init) proc Init() { Skip; }

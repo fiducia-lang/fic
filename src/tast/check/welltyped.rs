@@ -416,7 +416,7 @@ mod tests {
         let err = rast(
             PD,
             "@bind(microkit.init) proc Init() { Skip; }\n\
-             @bind(microkit.notified) proc Notified() { c?x -> Notified(); a -> Skip; }",
+             @bind(microkit.notified) proc Notified() { c? -> Notified(); a -> Skip; }",
         )
         .unwrap_err();
         assert!(err.0[0]
@@ -443,7 +443,7 @@ mod tests {
         assert!(rast(
             PD,
             "@bind(microkit.init) proc Init() { Skip; }\n\
-             @bind(microkit.notified) proc Notified() { c?x -> HandleRx(); Notified(); }\n\
+             @bind(microkit.notified) proc Notified() { c? -> HandleRx(); Notified(); }\n\
              proc HandleRx() { a -> Skip; Drain(); b -> Skip; }\n\
              proc Drain() { poll -> Skip; [g] fwd -> Drain() [] [h] Drain() default Skip; }",
         )
@@ -455,7 +455,7 @@ mod tests {
         let err = rast(
             PD,
             "@bind(microkit.init) proc Init() { Skip; }\n\
-             @bind(microkit.notified) proc Notified() { [b] c?x -> Skip default a -> Skip; }",
+             @bind(microkit.notified) proc Notified() { [b] c? -> Skip default a -> Skip; }",
         )
         .unwrap_err();
         assert!(
@@ -469,7 +469,7 @@ mod tests {
         assert!(rast(
             PD,
             "@bind(microkit.init) proc Init() { Skip; }\n\
-             @bind(microkit.notified) proc Notified() { c?x -> Skip [] d?y -> Skip; }",
+             @bind(microkit.notified) proc Notified() { c? -> Skip [] d? -> Skip; }",
         )
         .is_ok());
     }
@@ -487,10 +487,10 @@ mod tests {
         const INIT: &str = "@bind(microkit.init) proc Init() { Skip; }\n";
         for body in [
             "Skip;",
-            "a -> c?x -> Notified();",
-            "[g] c?x -> Notified();",
-            "c?x -> Notified() default Skip;",
-            "Step(); c?x -> Notified();",
+            "a -> c? -> Notified();",
+            "[g] c? -> Notified();",
+            "c? -> Notified() default Skip;",
+            "Step(); c? -> Notified();",
         ] {
             let err = heads(&format!(
                 "{INIT}@bind(microkit.notified) proc Notified() {{ {body} }}\nproc Step() {{ a -> Skip; }}"
@@ -506,15 +506,15 @@ mod tests {
             assert_eq!(err.0[0].filename(), Some("p.fi"));
         }
         for body in [
-            "c?x -> Notified();",
-            "y: int; c?x -> Notified();",
-            "c?x -> a -> Skip [] d?y -> Skip; Notified();",
+            "c? -> Notified();",
+            "y: int; c? -> Notified();",
+            "c? -> a -> Skip [] d? -> Skip; Notified();",
             "Loop();",
             "irq?7 -> Notified();",
         ] {
             assert!(
                 heads(&format!(
-                    "{INIT}@bind(microkit.notified) proc Notified() {{ {body} }}\nproc Loop() {{ c?x -> Loop(); }}"
+                    "{INIT}@bind(microkit.notified) proc Notified() {{ {body} }}\nproc Loop() {{ c? -> Loop(); }}"
                 ))
                 .is_ok(),
                 "{body}"

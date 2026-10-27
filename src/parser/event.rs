@@ -7,7 +7,7 @@
 use std::ops::Range;
 
 use winnow::ascii::digit1;
-use winnow::combinator::{alt, cut_err, delimited, preceded, repeat, separated, seq};
+use winnow::combinator::{alt, cut_err, delimited, not, opt, preceded, repeat, separated, seq};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::Parser;
 
@@ -72,7 +72,7 @@ fn body(input: &mut Input<'_>) -> PResult<Vec<Statement>> {
 /// Parse an [`Event`] — the LHS of a process prefix.
 ///
 /// Dispatches on syntactic shape: `irq?N` / `irq!N` → [`Event::IEVENT`];
-/// `c?x` / `c!e` → [`Event::CMEvent`]; `name.x.y` → [`Event::CPEvent`].
+/// `c?x` / `c!e` / `c?` / `c!` → [`Event::CMEvent`]; `name.x.y` → [`Event::CPEvent`].
 /// Sub-process calls (`Name(args)`) are handled by process.rs — they
 /// are a process-level concept with deliberately distinct syntax.
 pub fn parse(input: &mut Input<'_>) -> PResult<Event> {
@@ -94,8 +94,11 @@ pub fn parse(input: &mut Input<'_>) -> PResult<Event> {
             channel: identifier.map(str::to_string),
             _: ws,
             kind: alt((
-                preceded(('?', ws), identifier).map(|var| CommKind::Recv { var: var.to_string() }),
-                preceded(('!', ws), parse_expr).map(|expr| CommKind::Send { expr }),
+                preceded(('?', ws), opt(identifier))
+                    .map(|var| CommKind::Recv { var: var.map(str::to_string) }),
+                // `c! -> P`: the arrow's `-` starts no negation.
+                preceded(('!', ws), opt(preceded(not("->"), parse_expr)))
+                    .map(|expr| CommKind::Send { expr }),
             )),
             span: "".value(0..0usize),
         }}

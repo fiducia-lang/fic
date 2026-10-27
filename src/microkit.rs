@@ -667,9 +667,9 @@ mod tests {
 
     /// A program binding both mandatory entry points, out of declaration
     /// order and with names other than `Init` / `Notified`.
-    const BOTH: &str = "proc Other() { o2d?x -> Other(); }\n\
+    const BOTH: &str = "proc Other() { o2d? -> Other(); }\n\
                         @bind(microkit.notified)\n\
-                        proc Handler() { d2i?y -> Handler(); }\n\
+                        proc Handler() { d2i? -> Handler(); }\n\
                         @bind(microkit.init)\n\
                         proc Boot() { Skip; }";
 
@@ -687,7 +687,7 @@ mod tests {
         // Only `notified` bound → error names the missing `microkit.init`.
         let env = project(
             "@bind(microkit.notified)\n\
-             proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
+             proc Notified() { o2d? -> d2i! -> Notified(); }",
         );
         let err = resolve(&env).unwrap_err().to_string();
         assert!(err.contains("microkit.init"), "got: {err}");
@@ -697,7 +697,7 @@ mod tests {
 
     #[test]
     fn resolve_lists_both_when_neither_is_bound() {
-        let env = project("proc P() { o2d?x -> P(); }");
+        let env = project("proc P() { o2d? -> P(); }");
         let err = resolve(&env).unwrap_err().to_string();
         assert!(err.contains("microkit.init"), "got: {err}");
         assert!(err.contains("microkit.notified"), "got: {err}");

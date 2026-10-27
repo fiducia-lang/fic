@@ -614,7 +614,7 @@ mod tests {
             Process::Prefix(
                 Event::CMEvent {
                     channel,
-                    kind: CommKind::Send { expr },
+                    kind: CommKind::Send { expr: Some(expr) },
                     ..
                 },
                 _,
@@ -624,6 +624,51 @@ mod tests {
             }
             other => panic!("expected channel-send prefix, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn an_unbuffered_event_carries_nothing() {
+        let sp = parse_one_process("proc P() { ball? -> ball! -> P(); }");
+        let Process::Prefix(
+            Event::CMEvent {
+                kind: CommKind::Recv { var: None },
+                ..
+            },
+            rest,
+        ) = &sp.body
+        else {
+            panic!("expected `ball?`, got {:?}", sp.body);
+        };
+        assert!(matches!(
+            rest.as_ref(),
+            Process::Prefix(
+                Event::CMEvent {
+                    kind: CommKind::Send { expr: None },
+                    ..
+                },
+                _
+            )
+        ));
+    }
+
+    #[test]
+    fn a_negative_payload_is_not_the_arrow() {
+        let sp = parse_one_process("proc P() { c!-1 -> Skip; }");
+        assert!(matches!(
+            &sp.body,
+            Process::Prefix(
+                Event::CMEvent {
+                    kind: CommKind::Send {
+                        expr: Some(Expr {
+                            kind: ExprKind::Unary { .. },
+                            ..
+                        })
+                    },
+                    ..
+                },
+                _
+            )
+        ));
     }
 
     #[test]

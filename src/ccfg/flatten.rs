@@ -301,12 +301,14 @@ mod tests {
     use crate::tast::env::built;
     use crate::tast::{Comm, Event, ProgramView, Tast};
 
-    const FIS: &str = "ProtectionDomain pd(100);\n\
+    const FIS: &str = "MemoryRegion rx(0x1000);\n\
+                       MemoryRegion tx(0x1000);\n\
+                       ProtectionDomain pd(100);\n\
                        ProtectionDomain peer(101);\n\
                        Chan c = peer <-> pd;\n\
                        Chan ball = peer <-> pd;\n\
-                       Chan o2d = peer <-> pd;\n\
-                       Chan d2i = pd <-> peer;";
+                       Chan o2d = peer <-> pd via rx<uint8>;\n\
+                       Chan d2i = pd <-> peer via tx<uint8>;";
 
     /// The events and guard variables the fixtures use, and an `Init`.
     const DECLS: &str = "hm: bool; full: bool; b: bool;\n\
@@ -413,11 +415,13 @@ mod tests {
                 Event::Comm(Comm::Recv { chan, binder, .. }) => format!(
                     "{}?{}",
                     self.view.chan(*chan).name,
-                    self.var(VarRef::Body(*binder))
+                    binder.map_or(String::new(), |b| self.var(VarRef::Body(b)).to_string())
                 ),
-                Event::Comm(Comm::Send { chan, expr, .. }) => {
-                    format!("{}!{}", self.view.chan(*chan).name, self.expr(expr))
-                }
+                Event::Comm(Comm::Send { chan, expr, .. }) => format!(
+                    "{}!{}",
+                    self.view.chan(*chan).name,
+                    expr.as_ref().map_or(String::new(), |e| self.expr(e))
+                ),
                 Event::Irq { irq, kind } => match kind {
                     IrqKind::Await => format!("irq?{irq}"),
                     IrqKind::Ack => format!("irq!{irq}"),
@@ -434,9 +438,9 @@ mod tests {
 
     #[test]
     fn two_event_loop() {
-        // μX. c?x → a → X
-        let (g, shapes) = graph("proc Notified() { Loop(); }\nproc Loop() { c?x -> a -> Loop(); }");
-        assert_eq!(shapes, [e(0, "", "c?x", 2), e(2, "", "a", 0)]);
+        // μX. c? → a → X
+        let (g, shapes) = graph("proc Notified() { Loop(); }\nproc Loop() { c? -> a -> Loop(); }");
+        assert_eq!(shapes, [e(0, "", "c?", 2), e(2, "", "a", 0)]);
         assert_eq!(g.init, Location(0));
         assert!(g.exits.contains(&Location(1)));
     }
@@ -512,10 +516,10 @@ mod tests {
 
     #[test]
     fn entry_self_reference_ends_the_invocation() {
-        let (_, shapes) = graph("proc Notified() { c?x -> Notified(); }");
-        assert_eq!(shapes, [e(0, "", "c?x", 1)]);
-        let (_, shapes) = graph("proc Notified() { c?x -> a -> Skip; Notified(); }");
-        assert_eq!(shapes, [e(0, "", "c?x", 2), e(2, "", "a", 1)]);
+        let (_, shapes) = graph("proc Notified() { c? -> Notified(); }");
+        assert_eq!(shapes, [e(0, "", "c?", 1)]);
+        let (_, shapes) = graph("proc Notified() { c? -> a -> Skip; Notified(); }");
+        assert_eq!(shapes, [e(0, "", "c?", 2), e(2, "", "a", 1)]);
     }
 
     #[test]
@@ -576,13 +580,13 @@ mod tests {
     #[test]
     fn one_graph_per_entry_point() {
         let tast = typed(&format!(
-            "@bind(microkit.notified)\nproc Notified() {{ ball?x -> Notified(); }}\n\
-             @bind(microkit.init)\nproc Start() {{ ball!0 -> Skip; }}\n{DECLS}"
+            "@bind(microkit.notified)\nproc Notified() {{ ball? -> Notified(); }}\n\
+             @bind(microkit.init)\nproc Start() {{ ball! -> Skip; }}\n{DECLS}"
         ));
         let ccfg = build(&tast).unwrap();
         let orch = &ccfg.programs[PdId::new(0)];
-        assert_eq!(shapes(&tast, &orch.init), [e(0, "", "ball!0", 1)]);
-        assert_eq!(shapes(&tast, &orch.notified), [e(0, "", "ball?x", 1)]);
+        assert_eq!(shapes(&tast, &orch.init), [e(0, "", "ball!", 1)]);
+        assert_eq!(shapes(&tast, &orch.notified), [e(0, "", "ball?", 1)]);
         assert_eq!(orch.init.names[&Location(0)], "Start");
     }
 

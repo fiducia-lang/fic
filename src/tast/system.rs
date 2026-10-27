@@ -11,7 +11,6 @@
 
 use std::cell::RefCell;
 
-use crate::ast::PrimitiveType;
 use crate::base::{ChanId, ConstId, IdVec, StructId, TypeRef};
 use crate::error::Diagnostic;
 use crate::rast::{self, Env};
@@ -19,7 +18,7 @@ use crate::rast::{self, Env};
 use super::expr::expr;
 use super::fold::fold;
 use super::scope::{Scope, Site};
-use super::ty::{lower, prim, size_of, Values};
+use super::ty::{lower, size_of, Values};
 use super::{Channel, Const, Field, Struct};
 
 /// Type and fold every const, in declaration order; `None` for one that
@@ -155,7 +154,8 @@ fn layout(s: &rast::Struct, values: &Values, layouts: &Layouts<'_>) -> Result<St
     })
 }
 
-/// Type every channel's payload; `None` for one whose type does not lower.
+/// Type every channel's payload, `Σ(c)`, its buffer's type: an unbuffered
+/// channel carries none. `None` for one whose type does not lower.
 pub(super) fn type_channels(
     env: &Env,
     values: &Values,
@@ -164,9 +164,9 @@ pub(super) fn type_channels(
     env.chans
         .iter()
         .map(|ch| {
-            let payload = match ch.buffer.as_ref().map(|b| &b.payload) {
-                Some(t) => lower(t, values, env),
-                None => Ok(prim(PrimitiveType::Byte)),
+            let payload = match &ch.buffer {
+                Some(b) => lower(&b.payload, values, env).map(Some),
+                None => Ok(None),
             };
             match payload {
                 Ok(payload) => Some(Channel {
@@ -194,6 +194,7 @@ pub(super) fn type_channels(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ast::PrimitiveType;
     use crate::base::{Idx, MrId, PdId};
     use crate::tast::env::built;
     use crate::tast::{Ty, TyEnv};
@@ -390,19 +391,16 @@ mod tests {
     }
 
     #[test]
-    fn a_channel_payload_is_typed_or_a_byte() {
+    fn a_buffered_channel_carries_its_payload() {
         let tenv = system(
             "struct Slot { len: uint32; }\nMemoryRegion ring(0x1000);
              ProtectionDomain a(10);\nProtectionDomain b(20);
              Chan bare = a --> b;\nChan typed = a --> b via ring<Slot>;",
         );
-        assert_eq!(
-            tenv.chans[ChanId::new(0)].payload,
-            Ty::Prim(PrimitiveType::UInt8)
-        );
+        assert_eq!(tenv.chans[ChanId::new(0)].payload, None);
         assert!(tenv.chans[ChanId::new(0)].buffer.is_none());
         let typed = &tenv.chans[ChanId::new(1)];
-        assert_eq!(typed.payload, Ty::Struct(StructId::new(0)));
+        assert_eq!(typed.payload, Some(Ty::Struct(StructId::new(0))));
         assert_eq!(typed.buffer.as_ref().map(|b| b.region), Some(MrId::new(0)));
         assert_eq!(
             (typed.sender.pd, typed.receiver.pd),

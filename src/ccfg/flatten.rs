@@ -633,8 +633,8 @@ mod tests {
             let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("demo")
                 .join(demo);
-            let (fiducia, mut foreign, data) = parse(&dir).expect("demo parses");
-            let front = front_end(&fiducia, &mut foreign, data).expect("demo checks");
+            let (fiducia, mut foreign, common) = parse(&dir).expect("demo parses");
+            let front = front_end(&fiducia, &mut foreign, common).expect("demo checks");
             let ccfg = build(&front).expect("demo builds");
             assert!(!ccfg.programs.is_empty(), "{demo}");
             for (id, pd) in ccfg.programs.iter_enumerated() {

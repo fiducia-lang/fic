@@ -98,7 +98,7 @@ fn parse_project(demo: &str) -> Fiducia {
     parse_sources(&demo_dir(demo)).expect("parses")
 }
 
-/// The demo's include directory, its data-layer headers (`include/gen/`)
+/// The demo's include directory, its common's headers (`include/gen/`)
 /// written first, as the front end writes them before reading the imports.
 fn include_dir(demo: &str) -> PathBuf {
     let fiducia = parse_project(demo);

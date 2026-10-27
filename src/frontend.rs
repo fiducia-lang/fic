@@ -201,8 +201,8 @@ impl Common {
 /// written, then the imports read.
 pub fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules, Common)> {
     let fiducia = parse_sources(dir)?;
-    let data = Common::build(&fiducia)?;
-    let include = write_include(dir, &fiducia, &data.tenv)?;
+    let common = Common::build(&fiducia)?;
+    let include = write_include(dir, &fiducia, &common.tenv)?;
     let foreign = load_foreign(dir, &include, &fiducia)?;
 
     eprintln!(
@@ -211,7 +211,7 @@ pub fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules, Common)> {
         foreign.len()
     );
 
-    Ok((fiducia, foreign, data))
+    Ok((fiducia, foreign, common))
 }
 
 /// Write `include/gen/` from the typed common `tenv`
@@ -220,7 +220,7 @@ fn write_include(dir: &Path, fiducia: &Fiducia, tenv: &TyEnv) -> Result<PathBuf>
     let include = export(dir, fiducia, tenv)?;
     if include.join("gen").is_dir() {
         eprintln!(
-            "  \u{2713} Wrote the data-layer headers to {}",
+            "  \u{2713} Wrote the common's headers to {}",
             include.join("gen").display()
         );
     }

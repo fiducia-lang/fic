@@ -36,10 +36,10 @@ require the unidirectional `-->` form.
 - **Buffer** (optional, after `via`) — the `MemoryRegion` that backs the
   channel's payload buffer, optionally annotated with a typed slot:
   `via packet_buffer_outer<int>` or a declared
-  [data-layer struct](data-layer.md) (`via eth_outer_output<Slot>`).
+  [common struct](common.md) (`via eth_outer_output<Slot>`).
   Without `via`, the channel is treated as a pure synchronisation point
   with no shared payload buffer. A struct payload is the channel's
-  **communication type**, a [data-layer struct](data-layer.md), and the C
+  **communication type**, a [common struct](common.md), and the C
   backend types receive binders from it (`o2d?pkt` declares
   `static struct Slot pkt;`).
 

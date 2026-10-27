@@ -1,4 +1,4 @@
-// A clean data layer: the program's duplicate mapping is reported.
+// A clean common: the program's duplicate mapping is reported.
 
 MemoryRegion buf(0x1000);
 ProtectionDomain p(100);

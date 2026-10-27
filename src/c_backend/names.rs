@@ -1,7 +1,7 @@
 //! How a fic name is spelled in C.
 //!
 //! A unit's file scope holds C's keywords, what it includes (`<microkit.h>`,
-//! `<stdint.h>`, `<stdbool.h>`, the imported files), the data layer's
+//! `<stdint.h>`, `<stdbool.h>`, the imported files), the common's
 //! `#define`d constants, its own runtime (`fic_*`, `FIC_*`), the platform
 //! symbols, and the program's variables. A fic name is spelled as written
 //! unless one of those has it; then it gains a prefix:

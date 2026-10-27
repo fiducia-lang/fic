@@ -1,6 +1,6 @@
-//! `.fis` data-layer AST nodes: struct types and constants (#69).
+//! `.fis` common AST nodes: struct types and constants (#69).
 //!
-//! The data layer is the system-wide vocabulary shared by every PD and by
+//! The common is the system-wide vocabulary shared by every PD and by
 //! the C/Pancake implementations: payload struct types (referenced by typed
 //! channel buffers, #122) and layout constants. Items are flat, C-like,
 //! top-level declarations in the `.fis` file:
@@ -73,9 +73,9 @@ pub struct ConstDecl {
     pub span: Range<usize>,
 }
 
-/// A data-layer item — dispatch type for the `.fis` top-level parser.
+/// A common item — dispatch type for the `.fis` top-level parser.
 #[derive(Debug, Clone, Serialize)]
-pub enum DataDecl {
+pub enum CommonDecl {
     /// `struct Name { ... }`
     Struct(StructDecl),
     /// `const NAME: Type = expr;`

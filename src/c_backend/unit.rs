@@ -101,7 +101,7 @@ pub fn generate(tast: &Tast, ccfg: &System, foreign: &ForeignModules) -> Result<
     Ok(files)
 }
 
-/// How C includes the data layer ([`crate::foreign::export`] writes it).
+/// How C includes the common ([`crate::foreign::export`] writes it).
 pub const DATA_HEADER: &str = "gen/types.h";
 
 /// One program's unit, over its graphs.
@@ -1120,7 +1120,7 @@ mod tests {
     }
 
     #[test]
-    fn units_include_the_data_layer() {
+    fn units_include_the_common() {
         let fiducia = project(
             "struct Rbd { flags: uint16; length: uint16; addr: uint32; }\n\
              const RBD_COUNT: uint = 64;\n\
@@ -1132,7 +1132,7 @@ mod tests {
             )],
         );
         let files = emit(&fiducia).unwrap();
-        // Units include the data layer; it is not one of their files.
+        // Units include the common; it is not one of their files.
         assert!(unit(&files, "a.c").contains("#include \"gen/types.h\""));
         assert!(files
             .iter()

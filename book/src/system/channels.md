@@ -7,13 +7,14 @@ SyncChannelDecl   ::= 'Sync' 'Chan' ident '=' ident '-->' ident ';'?
 
 AsyncChannelDecl  ::= 'Async'? 'Chan' ident '=' ident ('<->' | '-->') ident ViaClause? ';'?
 
-ViaClause         ::= 'via' ident ('<' Type '>')?
+ViaClause         ::= 'via' ident '<' Type '>'
 ```
 
 A *channel declaration* introduces one named communication endpoint between
 two protection domains. Channels carry the events that show up inside a
-process expression — `c?x` (receive) and `c!e` (send). They live in `.fis`
-system files; the `.fi` files reference channels by name only.
+process expression — `c?x` (receive) and `c!e` (send) on a buffered
+channel, `c?` and `c!` on an unbuffered one. They live in `.fis` system
+files; the `.fi` files reference channels by name only.
 
 ## Channel kinds
 
@@ -34,11 +35,13 @@ require the unidirectional `-->` form.
 - **Endpoints** — two protection-domain names. Both must be declared in
   the same `.fis` file.
 - **Buffer** (optional, after `via`) — the `MemoryRegion` that backs the
-  channel's payload buffer, optionally annotated with a typed slot:
+  channel's payload buffer and its slot type, which every buffer names:
   `via packet_buffer_outer<int>` or a declared
-  [data-layer struct](data-layer.md) (`via eth_outer_output<Slot>`).
-  Without `via`, the channel is treated as a pure synchronisation point
-  with no shared payload buffer. A struct payload is the channel's
+  [data-layer struct](data-layer.md) (`via eth_outer_output<Slot>`); a
+  raw byte buffer is `via ring<byte>`. The slot type is the value the
+  channel carries, `Σ(c)`. Without `via`, the channel is a Microkit
+  notification: a pure synchronisation point that carries no value. A
+  struct payload is the channel's
   **communication type**, a [data-layer struct](data-layer.md), and the C
   backend types receive binders from it (`o2d?pkt` declares
   `static struct Slot pkt;`).
@@ -65,16 +68,17 @@ Async Chan s2o = simulate <-> eth_outer;
 // Buffer-backed channel, typed slot.
 Chan packet = eth_outer <-> eth_inner via packet_buffer_outer<int>;
 
-// Buffer-backed, untyped (slot type defaults later).
-Chan ring = eth_outer --> eth_inner via ring_buffer_outer;
+// Buffer-backed, raw bytes.
+Chan ring = eth_outer --> eth_inner via ring_buffer_outer<byte>;
 ```
 
 ## Channel events in process bodies
 
 Inside a process, channel events are written `chan_name '?' ident` (receive)
-and `chan_name '!' ident` (send). The names must match exactly; the
-validator resolves each event back to the declared `ChannelDecl` to check
-direction and payload type.
+and `chan_name '!' expr` (send) on a buffered channel, and `chan_name '?'`
+and `chan_name '!'` on an unbuffered one, which carries no value. The
+names must match exactly; the validator resolves each event back to the
+declared `ChannelDecl` to check direction and payload type.
 
 See [Event Declarations → Channel events](../items/event-blocks.md#channel-events)
 for the inline event grammar and [Process Definitions](../items/process-blocks.md)
@@ -86,8 +90,6 @@ for how channel events sit in a process expression.
   payload **transport** (the ring copy through the backing region) is not
   generated yet — it is an explicit follow-up under the data-diode case
   study (#201). The generated code marks the pending copy with a comment.
-- Send-site type checking (`c!e` against the declared payload) needs
-  expression typing and is tracked under the type-system work (#117).
 - The `Sync` modifier rejects bidirectional `<->` syntactically; sync
   bidirectional channels would require a richer call/reply protocol than
   the current implementation supports.

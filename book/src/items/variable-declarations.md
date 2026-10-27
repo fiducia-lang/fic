@@ -31,7 +31,8 @@ Variables can appear in three positions inside a `.fi` file:
 - **Process variable** — inside a [process body](process-blocks.md): a
   parameter (`proc Drain(pkt: Slot)`, read-only, in scope for the whole
   body), a declaration `x: T;` (in scope for the rest of its sequence),
-  or a receive binder `c?x` (in scope for the rest of its prefix).
+  or a receive binder `c?x` on a buffered channel (in scope for the rest
+  of its prefix).
 
 A name in a body is looked up among that body's own variables first,
 then the program's globals, then the system's constants:

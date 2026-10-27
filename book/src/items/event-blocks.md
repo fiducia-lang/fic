@@ -17,7 +17,7 @@ diagnostic. (Single-pass files are scannable top-to-bottom: all events
 visible before the processes that use them.)
 
 Computation events are one of three event kinds in CoreFi (paper §4.2);
-the other two — *channel events* (`c?x` / `c!e`) and *hardware-interrupt
+the other two — *channel events* (`c?x` / `c!e`, or `c?` / `c!`) and *hardware-interrupt
 events* (`irq?N` / `irq!N`) — are inline atoms that appear in process
 bodies and have no top-level declaration.
 
@@ -147,8 +147,8 @@ while a process expression is being prototyped.
 ## Channel events
 
 ```text
-ChannelEvent ::= ident '?' ident             // c?x — receive
-              |  ident '!' ident             // c!e — send
+ChannelEvent ::= ident '?' ident?            // c?x / c? — receive
+              |  ident '!' Expr?             // c!e / c! — send
 ```
 
 A *channel event* is an atomic communication action between two protection
@@ -156,11 +156,18 @@ domains. The channel name on the LHS is resolved against the [`Chan`
 declarations](../system/channels.md) in the surrounding `.fis`.
 
 Channel events appear inline inside [process expressions](process-blocks.md)
-— they have no top-level declaration. The receive form `c?x` binds the
-incoming value to `x` for the rest of that prefix only (`c?x -> P`): the
-binder is gone at the next `;`, and a referenced process does not see it
-unless it is passed as an argument (`c?x -> Drain(x)`). The send form
-`c!e` transmits the expression `e`.
+— they have no top-level declaration.
+
+A channel carries a value if and only if it has a buffer (`via r<T>`),
+whose type `T` is the value's. On a buffered channel the receive form
+`c?x` binds the incoming value to `x` for the rest of that prefix only
+(`c?x -> P`): the binder is gone at the next `;`, and a referenced
+process does not see it unless it is passed as an argument
+(`c?x -> Drain(x)`). The send form `c!e` transmits the expression `e`,
+of type `T`. An unbuffered channel is a Microkit notification, which
+carries no value: its events are `c?` and `c!`, and a value or binder on
+it is an error (`channel 'ball' has no buffer, so it carries no value`),
+as is leaving one off a buffered channel.
 
 ### No selective receive
 

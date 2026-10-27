@@ -12,13 +12,13 @@ evt tally: {
 // Serve the first ball.
 @bind(microkit.init)
 proc Init() {
-    ball!0 -> Skip;
+    ball! -> Skip;
 }
 
 // Count each return; serve again while `keep_playing` holds.
 @bind(microkit.notified)
 proc Notified() {
-    ball?x -> tally -> Skip;
-    [io.keep_playing(rounds) != 0] ball!0 -> Notified()
+    ball? -> tally -> Skip;
+    [io.keep_playing(rounds) != 0] ball! -> Notified()
  default Skip;
 }

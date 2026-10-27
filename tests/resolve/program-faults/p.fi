@@ -6,7 +6,7 @@ evt tally: count = count + 1;
 evt show.|n: int|: count = n;
 evt peek: { dbg(log.next(count)); count = 0; } // a call in dbg
 
-proc Reply(pkt: int) { ball!pkt -> Skip; }
+proc Reply(pkt: int) { show.pkt -> Skip; }
 
 @bind(microkit.init)
 proc Init() {
@@ -15,6 +15,6 @@ proc Init() {
 
 @bind(microkit.notified)
 proc Notified() {
-    ball?x -> ghost -> show -> Reply();   // undeclared event; 0 carriers; 0 args
-    wire?y -> tally -> Skip;              // undeclared channel
+    ball? -> ghost -> show -> Reply();   // undeclared event; 0 carriers; 0 args
+    wire? -> tally -> Skip;              // undeclared channel
 }

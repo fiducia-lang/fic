@@ -5,5 +5,5 @@ proc Init() {
 
 @bind(microkit.notified)
 proc Notified() {
-    ball?y -> ball!0 -> Notified();
+    ball? -> ball! -> Notified();
 }

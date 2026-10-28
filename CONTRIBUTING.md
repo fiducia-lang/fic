@@ -33,8 +33,10 @@ nix --extra-experimental-features 'nix-command flakes' develop
 macOS (Apple Silicon):
 
 ```bash
-# 1. Install Rust (more options: https://rust-lang.org/tools/install)
+# 1. Install Rust (more options: https://rust-lang.org/tools/install), with
+#    the bare-metal target fic's build compiles filib, its PD runtime, for
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+rustup target add aarch64-unknown-none
 
 # 2. Microkit SDK (all releases: https://github.com/seL4/microkit/releases)
 curl -fsSL -o microkit-sdk.tar.gz \
@@ -58,8 +60,10 @@ export LIBCLANG_PATH="$(brew --prefix llvm)/lib"
 Linux (x86-64):
 
 ```bash
-# 1. Install Rust (more options: https://rust-lang.org/tools/install)
+# 1. Install Rust (more options: https://rust-lang.org/tools/install), with
+#    the bare-metal target fic's build compiles filib, its PD runtime, for
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+rustup target add aarch64-unknown-none
 
 # 2. Microkit SDK (all releases: https://github.com/seL4/microkit/releases)
 curl -fsSL -o microkit-sdk.tar.gz \
@@ -204,10 +208,7 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    done
    export CAKE_ML=$PWD/cake-3440/cake-arm8-64/cake
    export PANCAKE2VIPER_CAKE=$PWD/cake-2960/cake-arm8-64/cake
-   #    Every image build also compiles filib, fic's PD runtime (what `dbg`
-   #    prints through), which needs Rust's bare-metal target. Any FFI a
-   #    `.pnk` calls needs its `ffi<name>` shim in a sibling `.c`.
-   rustup target add aarch64-unknown-none
+   #    Any FFI a `.pnk` calls needs its `ffi<name>` shim in a sibling `.c`.
 
    # 3. pancake2viper itself, which proves the Viper contracts against the
    #    Pancake code. No binary releases exist and its CI is Ubuntu-only, so

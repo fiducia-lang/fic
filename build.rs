@@ -19,7 +19,10 @@ fn main() {
     let built = Command::new(&rustc)
         .args(["--edition", "2021", "--crate-type", "staticlib"])
         .args(["--crate-name", "filib", "--target", TARGET])
-        .args(["-C", "panic=abort", "-C", "opt-level=2"])
+        .args(["-C", "panic=abort"])
+        // For size: about 1.5 KB of code in each PD, 2.3 KB at
+        // `opt-level=2`; speed is moot, each byte a debug syscall.
+        .args(["-C", "opt-level=z"])
         // `core` folded into filib's object, only what filib calls kept: a
         // third smaller, and fic embeds the library.
         .args(["-C", "lto"])

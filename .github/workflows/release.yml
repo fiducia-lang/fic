@@ -63,8 +63,9 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: sudo apt-get install -y musl-tools
 
-      - name: Add target
-        run: rustup target add ${{ matrix.target }}
+      - name: Add targets
+        # aarch64-unknown-none: build.rs compiles filib, fic's PD runtime, for it.
+        run: rustup target add ${{ matrix.target }} aarch64-unknown-none
 
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2

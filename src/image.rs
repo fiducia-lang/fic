@@ -6,8 +6,8 @@
 //! paired sibling `.c` (`paired_driver_sources`) is compiled and linked
 //! alongside. Pancake sources become one object per distinct import set,
 //! linked into every PD that imports it (`compile_pancake`). `filib`, fic's
-//! PD runtime (what `dbg` prints through), is built once per image
-//! (`compile_filib`) and linked into every PD, after its other objects.
+//! PD runtime (what `dbg` prints through), is built with fic (`build.rs`),
+//! embedded (`FILIB`) and linked into every PD, after its other objects.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -98,7 +98,7 @@ impl Image {
         let mut pancake_units: HashMap<Vec<PathBuf>, PathBuf> = HashMap::new();
         let mut unit_names = HashSet::new();
         // Every PD prints through it.
-        let filib = compile_filib(&build)?;
+        let filib = write_filib(&build)?;
         for (id, pd) in tenv.pds.iter_enumerated() {
             let files = foreign.linked(id);
             let driver_sources = paired_driver_sources(files, project);
@@ -289,60 +289,14 @@ fn compile_pancake(
     Ok(object)
 }
 
-/// `filib`'s sources, embedded so an installed `fic` needs no checkout to build
-/// the runtime it links into a PD.
-pub const FILIB_SOURCES: [(&str, &str); 2] = [
-    ("lib.rs", include_str!("../filib/src/lib.rs")),
-    ("dbg.rs", include_str!("../filib/src/dbg.rs")),
-];
+/// `filib`, fic's PD runtime, as `build.rs` built it for
+/// `aarch64-unknown-none`: an installed `fic` needs no Rust compiler.
+const FILIB: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libfilib.a"));
 
-/// The Rust target a PD's runtime is built for.
-const FILIB_TARGET: &str = "aarch64-unknown-none";
-
-/// Build `filib` as a static library for linking into a PD, with `$RUSTC`
-/// (else `rustc`). Once per image: every PD gets the same library.
-fn compile_filib(out_dir: &Path) -> Result<PathBuf> {
-    let src_dir = out_dir.join("filib");
-    fs::create_dir_all(&src_dir)?;
-    for (name, text) in FILIB_SOURCES {
-        fs::write(src_dir.join(name), text)?;
-    }
-
-    let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
+/// Write [`FILIB`] into `out_dir`, for linking into every PD.
+fn write_filib(out_dir: &Path) -> Result<PathBuf> {
     let lib = out_dir.join("libfilib.a");
-    let built = Command::new(&rustc)
-        .args([
-            "--edition",
-            "2021",
-            "--crate-type",
-            "staticlib",
-            "--crate-name",
-            "filib",
-        ])
-        .args([
-            "--target",
-            FILIB_TARGET,
-            "-C",
-            "panic=abort",
-            "-C",
-            "opt-level=2",
-        ])
-        .arg("-o")
-        .arg(&lib)
-        .arg(src_dir.join("lib.rs"))
-        .output()
-        .map_err(|e| anyhow::anyhow!("failed to run {rustc}, needed to build filib: {e}"))?;
-    if !built.status.success() {
-        let stderr = String::from_utf8_lossy(&built.stderr);
-        if stderr.contains("target may not be installed") {
-            bail!(
-                "building filib needs Rust's {FILIB_TARGET} target: \
-                 `rustup target add {FILIB_TARGET}`"
-            );
-        }
-        let detail: Vec<&str> = stderr.lines().take(12).collect();
-        bail!("failed to build filib:\n{}", detail.join("\n"));
-    }
+    fs::write(&lib, FILIB).with_context(|| format!("failed to write {}", lib.display()))?;
     Ok(lib)
 }
 

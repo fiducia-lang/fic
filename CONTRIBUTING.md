@@ -134,12 +134,13 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    git checkout main && cargo bench --bench compile -- --save-baseline main
    git checkout - && cargo bench --bench compile -- --baseline main
 
-   # Image builds and verification, as CI measures them: `fire build` timed,
-   # then `fire verify -o`, whose report ends in the tools' own statistics
-   # (`verify contracts …`, `verify model …`). Needs the Pancake toolchain
-   # and verifyta (see below); each line reads SKIPPED without its tool.
-   time fire build demo/pingpongpan/
-   fire verify demo/pingpongpan/ -o report.txt; grep '^verify' report.txt
+   # The image and verification, as CI measures them: `fire build` of the
+   # datadiode timed and its image sized, then `fire verify -o` on pingpong,
+   # whose report ends in the tools' own statistics (`verify contracts …`,
+   # `verify model …`). Needs verifyta and Frama-C (see below); each line
+   # reads SKIPPED without its tool.
+   time fire build demo/datadiode/ && wc -c demo/datadiode/build/datadiode.img
+   fire verify demo/pingpong/ -o report.txt; grep '^verify' report.txt
    ```
 
 6. **Update documentation** — update any affected docs: `README.md` and `CHEATSHEET.md` for CLI changes, `CLAUDE.md`'s architecture table for structural changes, `editors/vscode/README.md` for editor-related changes, and the Fiducia Language Reference under `book/` for any `.fis` / `.fi` syntax or semantics changes (build locally with `mdbook build book/` — see [CHEATSHEET.md → Language Reference](CHEATSHEET.md#language-reference)).

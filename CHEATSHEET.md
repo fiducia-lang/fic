@@ -445,9 +445,9 @@ falls back to, rather than in the manifest.
 # Compiler checkpoints (criterion: time + peak heap memory)
 cargo bench --bench compile
 
-# Image build time and verification metrics: what CI's benchmark measures
-time fire build demo/pingpongpan/
-fire verify demo/pingpongpan/ -o report.txt && grep '^verify' report.txt
+# Image build time and size, and verification metrics: what CI's benchmark measures
+time fire build demo/datadiode/ && wc -c demo/datadiode/build/datadiode.img
+fire verify demo/pingpong/ -o report.txt && grep '^verify' report.txt
 
 # Build timing
 cargo build --release --timings

@@ -134,8 +134,8 @@ fn write_generated(path: &Path, content: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::frontend::data_layer;
     use crate::parser::parse_system;
+    use crate::{rast, tast};
 
     /// [`export`] of the `.fis` `fis` into `dir`, from its data layer.
     fn exported(dir: &Path, fis: &str) -> Result<PathBuf> {
@@ -143,7 +143,8 @@ mod tests {
             system: parse_system(fis).unwrap(),
             programs: Vec::new(),
         };
-        let (_, tenv) = data_layer(&rawast).unwrap();
+        let (env, _) = rast::build_data(&rawast).unwrap();
+        let (tenv, _) = tast::build_data(&env).unwrap();
         export(dir, &rawast, &tenv)
     }
 

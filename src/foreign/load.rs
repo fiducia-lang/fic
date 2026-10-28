@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Result};
 
-use super::{c, microkit, pnk, ForeignKind, ForeignLang, ForeignModule, ForeignModules};
+use super::{c, pnk, ForeignKind, ForeignLang, ForeignModule, ForeignModules};
 use crate::ast::RawAst;
 use crate::error::{format_errors, Diagnostic};
 
@@ -102,7 +102,6 @@ pub fn load(dir: &Path, include: &Path, rawast: &RawAst) -> Result<ForeignModule
             let id = if let Some(id) = modules.module(&path) {
                 id
             } else {
-                no_microkit(dir, &written, kind, &source)?;
                 let module = reader(kind.lang(), &c)
                     .read(&source, &on_disk, path.clone(), &includes)
                     .map_err(|err| report(format!("import \"{}\": {err}", written.display())))?;
@@ -113,47 +112,6 @@ pub fn load(dir: &Path, include: &Path, rawast: &RawAst) -> Result<ForeignModule
     }
     modules.bind(rawast);
     Ok(modules)
-}
-
-/// Foreign code may not use Microkit ([`microkit::first_use`]): the file
-/// `written` scanned, and the C the image links beside it (a header's
-/// paired source, a Pancake file's shims).
-///
-/// # Errors
-///
-/// The first use, reported in its file.
-fn no_microkit(dir: &Path, written: &Path, kind: ForeignKind, source: &str) -> Result<()> {
-    scan(written, source, kind.lang())?;
-    let paired = match kind {
-        ForeignKind::CHeader => Some(c::source_for_header(dir, written)),
-        ForeignKind::Pancake => Some(written.with_extension("c")),
-        ForeignKind::CSource => None,
-    };
-    if let Some(paired) = paired {
-        if let Ok(text) = read_to_string(dir.join(&paired)) {
-            scan(&paired, &text, ForeignLang::C)?;
-        }
-    }
-    Ok(())
-}
-
-/// One file of [`no_microkit`]'s, its text copied only into the error.
-fn scan(path: &Path, text: &str, lang: ForeignLang) -> Result<()> {
-    let Some((span, what)) = microkit::first_use(text, lang) else {
-        return Ok(());
-    };
-    let diag = Diagnostic::new(
-        format!(
-            "foreign code may not use Microkit (`{what}`): channels, IRQs and output belong in \
-             the .fi"
-        ),
-        span,
-        text.to_owned(),
-    );
-    Err(anyhow!(
-        "{}",
-        format_errors(&[diag], &path.display().to_string())
-    ))
 }
 
 /// Where an import's file is, and its identity: the canonical path (`.`,

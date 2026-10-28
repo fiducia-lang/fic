@@ -1,5 +1,0 @@
-/* A Pancake export whose FFI shim signals a channel. */
-export fun drv_poll() {
-    @notify(0, 0, 0, 0);
-    return 0;
-}

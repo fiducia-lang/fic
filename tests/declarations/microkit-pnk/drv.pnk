@@ -1,5 +1,0 @@
-/* A Pancake export that prints itself. */
-export fun drv_poll() {
-    @microkit_dbg_putc(0, 0, 0, 65);
-    return 0;
-}

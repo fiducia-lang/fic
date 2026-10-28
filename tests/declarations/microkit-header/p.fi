@@ -1,9 +1,0 @@
-import "c/drv.h" as drv;
-
-evt kick: drv.drv_kick();
-
-@bind(microkit.init)
-proc Init() { Skip; }
-
-@bind(microkit.notified)
-proc Notified() { Skip; }

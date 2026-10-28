@@ -30,7 +30,8 @@ pub(super) fn resolve_data(
             Err(faults) => report(faults, file, errors),
         }
     }
-    // A struct that did not resolve leaves the arena short of its ids.
+    // The cycle walk follows struct ids, which are AST positions: only when
+    // every struct resolved does each id index its own struct.
     if env.structs.len() == system.structs.len() {
         validation::recursive_structs(env, errors);
     }

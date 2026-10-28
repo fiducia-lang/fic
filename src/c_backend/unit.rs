@@ -627,7 +627,7 @@ mod tests {
                  fi_dbg_int((int64_t)(n));\n    \
                  fi_dbg_uint((uint64_t)(b));\n    \
                  fi_dbg_uint((uint64_t)(u));\n    \
-                 fi_dbg_bool((n) > (0));\n    \
+                 if ((n) > (0)) fi_dbg_str(\"true\", 4); else fi_dbg_str(\"false\", 5);\n    \
                  fi_dbg_end();\n    \
                  n = (n) + (1);"
             ),

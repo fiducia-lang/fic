@@ -14,7 +14,6 @@ pub(super) const DECLS: &str = "\
 void fi_dbg_str(const char *s, size_t len);
 void fi_dbg_int(int64_t v);
 void fi_dbg_uint(uint64_t v);
-void fi_dbg_bool(bool b);
 void fi_dbg_end(void);
 ";
 
@@ -27,7 +26,7 @@ pub(super) enum Print {
     Int(String),
     /// An unsigned integer expression, in C.
     Uint(String),
-    /// A `bool` expression, in C.
+    /// A `bool` expression, in C, printed as `true` or `false` text.
     Bool(String),
 }
 
@@ -39,7 +38,9 @@ pub(super) fn line(values: &[Print]) -> Vec<String> {
             Print::Text(t) => format!("fi_dbg_str({}, {});", c_string(t), t.len()),
             Print::Int(e) => format!("fi_dbg_int((int64_t)({e}));"),
             Print::Uint(e) => format!("fi_dbg_uint((uint64_t)({e}));"),
-            Print::Bool(e) => format!("fi_dbg_bool({e});"),
+            Print::Bool(e) => {
+                format!("if ({e}) fi_dbg_str(\"true\", 4); else fi_dbg_str(\"false\", 5);")
+            }
         })
         .chain(["fi_dbg_end();".to_owned()])
         .collect()
@@ -68,7 +69,7 @@ mod tests {
                 "fi_dbg_str(\"n=\\\"\", 3);",
                 "fi_dbg_int((int64_t)(n));",
                 "fi_dbg_uint((uint64_t)(u));",
-                "fi_dbg_bool(b);",
+                "if (b) fi_dbg_str(\"true\", 4); else fi_dbg_str(\"false\", 5);",
                 "fi_dbg_end();",
             ]
         );

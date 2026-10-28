@@ -2,11 +2,11 @@
 //! built in one buffer, prefixed with the PD's name, and written out in one
 //! burst (a line longer than [`LINE`] in several), so lines from different
 //! PDs interleave less on the shared console. Each value prints by its type, with no `core::fmt`: integers in
-//! signed or unsigned decimal at full 64-bit width, booleans as `true` or
-//! `false`.
+//! signed or unsigned decimal at full 64-bit width. A `bool` is text, the C
+//! backend choosing `true` or `false`.
 //!
-//! The C a PD's unit calls: `fi_dbg_str`, `fi_dbg_int`, `fi_dbg_uint`,
-//! `fi_dbg_bool`, then `fi_dbg_end`. Microkit is reached for the PD's name
+//! The C a PD's unit calls: `fi_dbg_str`, `fi_dbg_int`, `fi_dbg_uint`, then
+//! `fi_dbg_end`. Microkit is reached for the PD's name
 //! (`microkit_name`) and for one byte of output (`microkit_dbg_putc`) only.
 
 /// The longest line held before it is written out; a longer one is written
@@ -66,12 +66,6 @@ impl Line {
         for &d in digits.iter().skip(start) {
             self.byte(d, name, out);
         }
-    }
-
-    /// `true` or `false`.
-    pub fn bool(&mut self, b: bool, name: &[u8], out: &mut impl FnMut(&[u8])) {
-        let text: &[u8] = if b { b"true" } else { b"false" };
-        self.str(text, name, out);
     }
 
     /// The newline, then the line written out.
@@ -172,12 +166,6 @@ mod pd {
         with(|line, name, out| line.uint(v, name, &mut |b| out(b)));
     }
 
-    /// `true` or `false`.
-    #[no_mangle]
-    pub extern "C" fn fi_dbg_bool(b: bool) {
-        with(|line, name, out| line.bool(b, name, &mut |bytes| out(bytes)));
-    }
-
     /// The line's newline, then the line written out.
     #[no_mangle]
     pub extern "C" fn fi_dbg_end() {
@@ -254,14 +242,13 @@ mod tests {
             l.str(b"n=", b"ping", &mut |b| out(b));
             l.int(-5, b"ping", &mut |b| out(b));
             l.str(b" ok ", b"ping", &mut |b| out(b));
-            l.bool(true, b"ping", &mut |b| out(b));
-            l.bool(false, b"ping", &mut |b| out(b));
+            l.str(b"true", b"ping", &mut |b| out(b));
             l.end(b"ping", &mut |b| out(b));
             l.uint(1 << 40, b"ping", &mut |b| out(b));
             l.end(b"ping", &mut |b| out(b));
         });
-        assert_eq!(text, "ping: n=-5 ok truefalse\nping: 1099511627776\n");
-        assert_eq!(bursts, [24, 20], "one burst per line");
+        assert_eq!(text, "ping: n=-5 ok true\nping: 1099511627776\n");
+        assert_eq!(bursts, [19, 20], "one burst per line");
     }
 
     #[test]

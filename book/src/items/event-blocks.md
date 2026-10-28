@@ -81,9 +81,10 @@ prints does nothing in the model, and `fic` warns about it.
 Each line starts with the name of the protection domain that printed it,
 then `: `, so `dbg("round ", rounds);` in `ping` prints `ping: round 3`.
 An integer prints in decimal at its full width, a signed one with its
-sign: `-1` prints `-1`, and every `uint64` prints in full. fic's runtime,
-`filib`, which every protection domain links, builds the line and writes
-it out at once (a line longer than 256 bytes in pieces).
+sign: `-1` prints `-1`, and every `uint64` prints in full; a `bool`
+prints `true` or `false`. fic's runtime, `filib`, which every protection
+domain links, writes each byte as it comes, so lines from protection
+domains running at once can interleave on the shared console.
 
 All output is the `.fi`'s. By convention, imported C and Pancake use
 neither Microkit nor seL4 directly: no `microkit.h` or `sel4/…` include,

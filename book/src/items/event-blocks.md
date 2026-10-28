@@ -85,11 +85,13 @@ sign: `-1` prints `-1`, and every `uint64` prints in full. fic's runtime,
 `filib`, which every protection domain links, builds the line and writes
 it out at once (a line longer than 256 bytes in pieces).
 
-All output is the `.fi`'s. Imported C and Pancake may not use Microkit
-(no `microkit.h`, no `microkit_…` call, no `@microkit_…` FFI): a channel
-operation or a print there would be invisible to the model, and `fic`
-rejects it where it is written, in the import or in the C linked beside
-it (a header's source, a Pancake file's FFI shims).
+All output is the `.fi`'s. By convention, imported C and Pancake use
+neither Microkit nor seL4 directly: no `microkit.h` or `sel4/…` include,
+no `microkit_…` or `seL4_…` call, no `@microkit_…` FFI, in the import or
+in the C linked beside it (a header's source, a Pancake file's FFI shims).
+A channel operation or a print there would be invisible to the model, so
+what `fire verify` proves would not be about the system that runs. `fic`
+does not check this yet.
 
 ### Carriers
 

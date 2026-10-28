@@ -123,7 +123,7 @@ pub fn load(dir: &Path, include: &Path, rawast: &RawAst) -> Result<ForeignModule
 ///
 /// The first use, reported in its file.
 fn no_microkit(dir: &Path, written: &Path, kind: ForeignKind, source: &str) -> Result<()> {
-    let mut files = vec![(written.to_path_buf(), source.to_owned(), kind.lang())];
+    scan(written, source, kind.lang())?;
     let paired = match kind {
         ForeignKind::CHeader => Some(c::source_for_header(dir, written)),
         ForeignKind::Pancake => Some(written.with_extension("c")),
@@ -131,26 +131,29 @@ fn no_microkit(dir: &Path, written: &Path, kind: ForeignKind, source: &str) -> R
     };
     if let Some(paired) = paired {
         if let Ok(text) = read_to_string(dir.join(&paired)) {
-            files.push((paired, text, ForeignLang::C));
-        }
-    }
-    for (path, text, lang) in files {
-        if let Some((span, what)) = microkit::first_use(&text, lang) {
-            let diag = Diagnostic::new(
-                format!(
-                    "foreign code may not use Microkit (`{what}`): channels, IRQs and output \
-                     belong in the .fi"
-                ),
-                span,
-                text,
-            );
-            return Err(anyhow!(
-                "{}",
-                format_errors(&[diag], &path.display().to_string())
-            ));
+            scan(&paired, &text, ForeignLang::C)?;
         }
     }
     Ok(())
+}
+
+/// One file of [`no_microkit`]'s, its text copied only into the error.
+fn scan(path: &Path, text: &str, lang: ForeignLang) -> Result<()> {
+    let Some((span, what)) = microkit::first_use(text, lang) else {
+        return Ok(());
+    };
+    let diag = Diagnostic::new(
+        format!(
+            "foreign code may not use Microkit (`{what}`): channels, IRQs and output belong in \
+             the .fi"
+        ),
+        span,
+        text.to_owned(),
+    );
+    Err(anyhow!(
+        "{}",
+        format_errors(&[diag], &path.display().to_string())
+    ))
 }
 
 /// Where an import's file is, and its identity: the canonical path (`.`,

@@ -8,8 +8,9 @@ use fic::foreign::ForeignModules;
 use fic::rast::{build as build_rast, build_data};
 use fic::tast::{build as build_tast, build_data as type_data};
 use fic::xta_backend::model::transpile;
+use fic::xta_backend::xta::{Nta, Template};
 
-use common::{accepted, decl_text, load_in_verifyta, single as project, verifyta};
+use common::{accepted, decl_text, load_in_verifyta, project, verifyta};
 
 const FIS: &str = "
         const ROUNDS: int = 5;
@@ -28,18 +29,37 @@ const HEX_AND_COMPLEMENT: &str = "
         proc Notified() { mask -> Notified(); }
     ";
 
-/// UPPAAL has neither hexadecimal literals nor `~`: a hex literal transpiles
-/// to its decimal value and `~x` to `-x - 1`.
-#[test]
-fn hex_and_complement_transpile_to_what_uppaal_reads() {
-    let rawast = project(FIS, "pd", HEX_AND_COMPLEMENT);
+/// The model of a project: its `.fis` and each PD's program.
+fn model(fis: &str, programs: &[(&str, &str)]) -> Nta {
+    let rawast = project(fis, programs);
     let (env, _) = build_data(&rawast).expect("data layer resolves");
     let (tenv, _) = type_data(&env).expect("data layer types");
     let (rast, _) = build_rast(&rawast, env, &mut ForeignModules::new()).expect("rast builds");
     let (tast, _) = build_tast(rast, tenv).expect("tast builds");
     let ccfg = build_ccfg(&tast).expect("builds the ccfg");
-    let nta = transpile(&tast, &ccfg, &ContractTable::default());
-    let pd = nta.templates.iter().find(|t| t.name == "Pd").unwrap();
+    transpile(&tast, &ccfg, &ContractTable::default())
+}
+
+/// The template named `name`.
+fn template<'a>(nta: &'a Nta, name: &str) -> &'a Template {
+    nta.templates.iter().find(|t| t.name == name).unwrap()
+}
+
+/// The synchronisations on `template`'s transitions.
+fn syncs(template: &Template) -> Vec<&str> {
+    template
+        .transitions
+        .iter()
+        .filter_map(|t| t.sync.as_deref())
+        .collect()
+}
+
+/// UPPAAL has neither hexadecimal literals nor `~`: a hex literal transpiles
+/// to its decimal value and `~x` to `-x - 1`.
+#[test]
+fn hex_and_complement_transpile_to_what_uppaal_reads() {
+    let nta = model(FIS, &[("pd", HEX_AND_COMPLEMENT)]);
+    let pd = template(&nta, "Pd");
     let decls = decl_text(&pd.declarations);
     assert!(
         decls.contains("x = ((16) & ((-(x)) - (1))) | ((x) >> (2));"),
@@ -52,4 +72,60 @@ fn hex_and_complement_transpile_to_what_uppaal_reads() {
     let model = nta.to_string();
     let text = load_in_verifyta(&verifyta, &model);
     assert!(accepted(&text), "verifyta rejected the model:\n{text}");
+}
+
+/// Return every ball: receive, then send back.
+const RETURN: &str = "
+        @bind(microkit.init)
+        proc Init() { Skip; }
+        @bind(microkit.notified)
+        proc Notified() { ball? -> ball! -> Notified(); }
+    ";
+
+/// A bidirectional channel is two unidirectional ones, one toward each end:
+/// each PD sends on the half toward the other and receives from its own, so
+/// no PD takes back its own notification.
+#[test]
+fn a_bidirectional_channel_is_two_unidirectional_ones() {
+    let nta = model(FIS, &[("pd", RETURN), ("peer", RETURN)]);
+    let text = nta.to_string();
+    for half in ["ball_to_pd", "ball_to_peer"] {
+        assert!(text.contains(&format!("chan {half}_c;")), "{text}");
+        assert!(text.contains(&format!("chan c_{half};")), "{text}");
+        assert!(text.contains(&format!("bool {half}_c_rx;")), "{text}");
+    }
+    assert_eq!(
+        syncs(template(&nta, "Pd")),
+        ["c_ball_to_pd?", "ball_to_peer_c!"]
+    );
+    assert_eq!(
+        syncs(template(&nta, "Peer")),
+        ["c_ball_to_peer?", "ball_to_pd_c!"]
+    );
+}
+
+/// A unidirectional channel is modelled under its own name.
+#[test]
+fn a_unidirectional_channel_keeps_its_name() {
+    let fis = "
+        ProtectionDomain pd(100);
+        ProtectionDomain peer(101);
+        Chan go = pd --> peer;
+        System = pd ||| peer;
+    ";
+    let send = "
+        @bind(microkit.init)
+        proc Init() { go! -> Skip; }
+        @bind(microkit.notified)
+        proc Notified() { Skip; }
+    ";
+    let nta = model(
+        fis,
+        &[
+            ("pd", send),
+            ("peer", RETURN.replace("ball? -> ball!", "go?").as_str()),
+        ],
+    );
+    assert_eq!(syncs(template(&nta, "Pd")), ["go_c!"]);
+    assert_eq!(syncs(template(&nta, "Peer")), ["c_go?"]);
 }

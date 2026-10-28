@@ -3,7 +3,8 @@
 //! Three passes over `tast`, beside the Ccfg:
 //! 1. data-layer constants → global declarations;
 //! 2. channels → global declarations (async ones relayed by the
-//!    `ChannelAutogen` template);
+//!    `ChannelAutogen` template, a bidirectional one as two unidirectional
+//!    halves, one toward each end);
 //! 3. each PD → one template: its `Orchestration` (one graph per entry
 //!    point) is printed by [`handler`]
 //!    under the platform's two rules — `init` once, committed (MK-Init), then
@@ -35,11 +36,12 @@ use std::collections::{BTreeSet, HashSet};
 
 use crate::ast::{ChannelKind, PrimitiveType, ProtectionDomainDecl};
 use crate::base::BodyVarKind;
+use crate::base::PdId;
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
 use crate::ccfg::system::{Orchestration, System};
 use crate::foreign::calls::call_sites;
 use crate::foreign::contract::ContractTable;
-use crate::tast::{Channel, Comm, Event, ProgramView, Tast, Ty};
+use crate::tast::{Channel, Comm, Event, ProgramView, Tast, Ty, TyEnv};
 use crate::ty::value::ConstValue;
 
 use super::contract::{pancake_function, Contracts};
@@ -67,7 +69,7 @@ pub fn transpile(tast: &Tast, ccfg: &System, contracts: &ContractTable) -> Nta {
 
     // Pass 1: channels → global declarations.
     for ch in tenv.chans.iter() {
-        transpile_channel(&mut nta, ch, &mut ch_template);
+        transpile_channel(&mut nta, tenv, ch, &mut ch_template);
     }
 
     // Pass 2: PDs → templates.
@@ -93,7 +95,7 @@ pub fn transpile(tast: &Tast, ccfg: &System, contracts: &ContractTable) -> Nta {
 }
 
 /// Add the global declaration line(s) for one Fiducia channel.
-fn transpile_channel(nta: &mut Nta, ch: &Channel, ch_b: &mut Template) {
+fn transpile_channel(nta: &mut Nta, tenv: &TyEnv, ch: &Channel, ch_b: &mut Template) {
     if ch.buffer.is_some() {
         // A buffered channel is not modelled; the comment marks it in the
         // model.
@@ -106,37 +108,54 @@ fn transpile_channel(nta: &mut Nta, ch: &Channel, ch_b: &mut Template) {
     match ch.kind {
         // Unbuffered and synchronous: a UPPAAL rendezvous.
         ChannelKind::SyncUni => nta.global_declarations.push(chan_decl(&ch.name)),
-        // Asynchronous: relayed by the `ChannelAutogen` template. A send on
-        // `<c>_c` sets `<c>_c_rx`; while it is set, the relay offers
-        // `c_<c>` to the receiver and clears it.
-        ChannelKind::AsyncUni | ChannelKind::AsyncBi => {
-            let (offer, take, flag) = (
-                format!("{}_c", ch.name),
-                format!("c_{}", ch.name),
-                format!("{}_c_rx", ch.name),
-            );
-            nta.global_declarations.push(chan_decl(&offer));
-            nta.global_declarations.push(chan_decl(&take));
-            ch_b.declarations.push(ProcLocalDecl::Var(VarDecl::single(
-                TypeExpr::plain(Type::Bool),
-                &flag,
-                None,
-            )));
-            let id = &ch_b.init;
-            ch_b.transitions.push(self_loop(
-                id,
-                None,
-                format!("{offer}?"),
-                format!("{flag} := 1"),
-            ));
-            ch_b.transitions.push(self_loop(
-                id,
-                Some(flag.clone()),
-                format!("{take}!"),
-                format!("{flag} := 0"),
-            ));
+        // Asynchronous: each unidirectional half relayed by the
+        // `ChannelAutogen` template. A send on `<h>_c` sets `<h>_c_rx`; while
+        // it is set, the relay offers `c_<h>` to the receiver and clears it.
+        ChannelKind::AsyncUni => relay(nta, &ch.name, ch_b),
+        ChannelKind::AsyncBi => {
+            relay(nta, &toward(tenv, ch, ch.receiver.pd), ch_b);
+            relay(nta, &toward(tenv, ch, ch.sender.pd), ch_b);
         }
     }
+}
+
+/// The unidirectional half of async channel `ch` that delivers to `pd`: the
+/// channel itself if it is unidirectional, `<c>_to_<pd>` if bidirectional.
+fn toward(tenv: &TyEnv, ch: &Channel, pd: PdId) -> String {
+    match ch.kind {
+        ChannelKind::AsyncBi => format!("{}_to_{}", ch.name, tenv.pds[pd].name),
+        _ => ch.name.clone(),
+    }
+}
+
+/// One unidirectional async channel `half`: its two global channels and its
+/// relay flag and transitions in the channel template.
+fn relay(nta: &mut Nta, half: &str, ch_b: &mut Template) {
+    let (offer, take, flag) = (
+        format!("{half}_c"),
+        format!("c_{half}"),
+        format!("{half}_c_rx"),
+    );
+    nta.global_declarations.push(chan_decl(&offer));
+    nta.global_declarations.push(chan_decl(&take));
+    ch_b.declarations.push(ProcLocalDecl::Var(VarDecl::single(
+        TypeExpr::plain(Type::Bool),
+        &flag,
+        None,
+    )));
+    let id = &ch_b.init;
+    ch_b.transitions.push(self_loop(
+        id,
+        None,
+        format!("{offer}?"),
+        format!("{flag} := 1"),
+    ));
+    ch_b.transitions.push(self_loop(
+        id,
+        Some(flag.clone()),
+        format!("{take}!"),
+        format!("{flag} := 0"),
+    ));
 }
 
 /// A relay transition of the channel template.
@@ -450,15 +469,20 @@ fn transpile_event(names: ProgramView<'_>, event: &Event) -> (Option<String>, Op
     match event {
         Event::Comm(comm @ (Comm::Send { chan, .. } | Comm::Recv { chan, .. })) => {
             let ch = names.chan(*chan);
-            let channel = &ch.name;
             let send = matches!(comm, Comm::Send { .. });
             // An async channel is relayed by the `ChannelAutogen` template:
-            // the sender offers on `<c>_c`, the receiver takes from `c_<c>`.
+            // a send offers on `<h>_c` of the half toward the other end, a
+            // receive takes from `c_<h>` of the half toward this one.
+            let other = if ch.sender.pd == names.pd {
+                ch.receiver.pd
+            } else {
+                ch.sender.pd
+            };
             let sync = match (ch.kind, send) {
-                (ChannelKind::SyncUni, true) => format!("{channel}!"),
-                (ChannelKind::SyncUni, false) => format!("{channel}?"),
-                (_, true) => format!("{channel}_c!"),
-                (_, false) => format!("c_{channel}?"),
+                (ChannelKind::SyncUni, true) => format!("{}!", ch.name),
+                (ChannelKind::SyncUni, false) => format!("{}?", ch.name),
+                (_, true) => format!("{}_c!", toward(names.tenv, ch, other)),
+                (_, false) => format!("c_{}?", toward(names.tenv, ch, names.pd)),
             };
             (Some(sync), None)
         }
@@ -724,7 +748,7 @@ mod tests {
             .find(|t| t.sync.is_some())
             .expect("the guarded send");
         assert_eq!(serve.guard.as_deref(), Some("(rounds) < (ROUNDS)"));
-        assert_eq!(serve.sync.as_deref(), Some("ball_c!"));
+        assert_eq!(serve.sync.as_deref(), Some("ball_to_peer_c!"));
         let fallthrough = to_exit
             .iter()
             .find(|t| t.sync.is_none())

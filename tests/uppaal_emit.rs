@@ -220,3 +220,20 @@ fn test_pingpong_rally_completes() {
         "expected the rally to complete; got:\n{out}"
     );
 }
+
+#[test]
+fn test_pingpong_rally_always_completes() {
+    if verifyta().is_none() {
+        eprintln!("verifyta not found ($VERIFYTA or PATH) — skipping verifyta liveness test");
+        return;
+    }
+    let (xml, q) = emit_to_temp();
+    // Query 4: `A<> ping.rounds == ROUNDS` — the rally finishes on every
+    // path: each direction of `ball` is its own channel, and no PD idles
+    // while it can move.
+    let out = run_verifyta(&xml, &q, 4);
+    assert!(
+        out.contains("Formula is satisfied") && !out.contains("NOT satisfied"),
+        "expected the rally to complete on every path; got:\n{out}"
+    );
+}

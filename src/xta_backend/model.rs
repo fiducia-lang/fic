@@ -10,6 +10,11 @@
 //!    under the platform's two rules — `init` once, committed (MK-Init), then
 //!    `notified`, its exit wired back to its head (MK-Restart). Interleaving
 //!    between PDs is UPPAAL's parallel composition, as it is the glts's.
+//!    Every `notified` location is urgent: the model has no clocks, so time
+//!    passing could only mean staying put forever; with it gone, a run ends
+//!    only when no PD can move, so a pending notification is delivered and a
+//!    running handler keeps running. This is progress, not fairness: a PD
+//!    may still loop forever while another could move.
 //!
 //! The model is a slight over-approximation of the application, not a
 //! bisimulation of it: constructors run in any order rather than by
@@ -391,7 +396,7 @@ fn transpile_graph(
             kind: if graph == Graph::Init {
                 LocationKind::Committed
             } else {
-                LocationKind::Normal
+                LocationKind::Urgent
             },
         });
     }
@@ -668,15 +673,15 @@ mod tests {
     }
 
     #[test]
-    fn init_locations_are_committed_notified_are_not() {
+    fn init_locations_are_committed_notified_are_urgent() {
         let a = automaton(LOOP);
         for l in &a.locations {
-            assert_eq!(
-                l.kind == LocationKind::Committed,
-                l.id.starts_with("pd_init_"),
-                "{}",
-                l.id
-            );
+            let kind = if l.id.starts_with("pd_init_") {
+                LocationKind::Committed
+            } else {
+                LocationKind::Urgent
+            };
+            assert_eq!(l.kind, kind, "{}", l.id);
         }
     }
 

@@ -19,6 +19,7 @@ void tally() {
 }
 state Init, init_exit, Notified, Exit, L2, L3;
 commit Init, init_exit;
+urgent Notified, Exit, L2, L3;
 init Init;
 trans
     Init -> init_exit { sync ball_to_pong_c!; },
@@ -33,6 +34,7 @@ trans
 process Pong() {
 state Init, init_exit, Notified, Exit, L2;
 commit Init, init_exit;
+urgent Notified, Exit, L2;
 init Init;
 trans
     Init -> init_exit { },

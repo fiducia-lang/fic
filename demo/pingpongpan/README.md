@@ -110,7 +110,7 @@ contract(s)` line beside this one):
 and the model declares `ffi_tally`/`ffi_keep_playing` in ping's template,
 calling them from `evt tally` and the serve guard
 (`tests/uppaal/pingpongpan/expected.xta`), and
-its four queries hold under `verifyta` — which also means none of them ever
+its five queries hold under `verifyta` — which also means none of them ever
 call `tally`/`keep_playing` outside the precondition its `assert` checks.
 
 ## Design notes

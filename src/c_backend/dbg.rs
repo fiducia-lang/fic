@@ -1,6 +1,5 @@
 //! What a unit prints, as filib's debug calls (`filib/src/dbg.rs`): each
-//! value by its type, then the line's end, which writes the line out after
-//! the PD's name. A `dbg` statement and the unit's own messages print this
+//! value by its type, after the PD's name, then the line's end. A `dbg` statement and the unit's own messages print this
 //! way.
 //!
 //! Through filib, not Microkit's calls: the LLVM backend will print through

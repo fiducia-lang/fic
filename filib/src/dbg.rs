@@ -1,46 +1,39 @@
-//! A protection domain's debug output, what `dbg` prints: each line is
-//! built in one buffer, prefixed with the PD's name, and written out in one
-//! burst (a line longer than [`LINE`] in several), so lines from different
-//! PDs interleave less on the shared console. Each value prints by its type, with no `core::fmt`: integers in
-//! signed or unsigned decimal at full 64-bit width. A `bool` is text, the C
-//! backend choosing `true` or `false`.
+//! A protection domain's debug output, what `dbg` prints: each line starts
+//! with the PD's name, and each value prints by its type, with no
+//! `core::fmt`: integers in signed or unsigned decimal at full 64-bit width.
+//! A `bool` is text, the C backend choosing `true` or `false`.
+//!
+//! Each byte is written as it comes, nothing held: the console takes one
+//! byte per call anyway, so a buffered line would still go out a byte at a
+//! time, and another PD's output can come between any two. Whole lines need
+//! one owner of the console, not a buffer.
 //!
 //! The C a PD's unit calls: `fi_dbg_str`, `fi_dbg_int`, `fi_dbg_uint`, then
-//! `fi_dbg_end`. Microkit is reached for the PD's name
-//! (`microkit_name`) and for one byte of output (`microkit_dbg_putc`) only.
+//! `fi_dbg_end`. Microkit is reached for the PD's name (`microkit_name`) and
+//! for one byte of output (`microkit_dbg_putc`) only.
 
-/// The longest line held before it is written out; a longer one is written
-/// in pieces.
-pub const LINE: usize = 256;
-
-/// One line being built.
+/// One line being written.
 pub struct Line {
-    buf: [u8; LINE],
-    len: usize,
     /// Whether the line has begun, its prefix written.
     open: bool,
 }
 
 impl Line {
-    /// An empty line.
+    /// No line begun.
     #[must_use]
     pub const fn new() -> Self {
-        Self {
-            buf: [0; LINE],
-            len: 0,
-            open: false,
-        }
+        Self { open: false }
     }
 
     /// `bytes` as written.
-    pub fn str(&mut self, bytes: &[u8], name: &[u8], out: &mut impl FnMut(&[u8])) {
+    pub fn str(&mut self, bytes: &[u8], name: &[u8], out: &mut impl FnMut(u8)) {
         for &b in bytes {
             self.byte(b, name, out);
         }
     }
 
     /// `v` in signed decimal.
-    pub fn int(&mut self, v: i64, name: &[u8], out: &mut impl FnMut(&[u8])) {
+    pub fn int(&mut self, v: i64, name: &[u8], out: &mut impl FnMut(u8)) {
         if v < 0 {
             self.byte(b'-', name, out);
         }
@@ -48,7 +41,7 @@ impl Line {
     }
 
     /// `v` in unsigned decimal.
-    pub fn uint(&mut self, v: u64, name: &[u8], out: &mut impl FnMut(&[u8])) {
+    pub fn uint(&mut self, v: u64, name: &[u8], out: &mut impl FnMut(u8)) {
         let mut digits = [0u8; 20];
         let mut start = digits.len();
         let mut v = v;
@@ -68,38 +61,21 @@ impl Line {
         }
     }
 
-    /// The newline, then the line written out.
-    pub fn end(&mut self, name: &[u8], out: &mut impl FnMut(&[u8])) {
+    /// The newline, ending the line.
+    pub fn end(&mut self, name: &[u8], out: &mut impl FnMut(u8)) {
         self.byte(b'\n', name, out);
-        self.flush(out);
         self.open = false;
     }
 
     /// One byte, after the prefix `<name>: ` if the line has not begun.
-    fn byte(&mut self, b: u8, name: &[u8], out: &mut impl FnMut(&[u8])) {
+    fn byte(&mut self, b: u8, name: &[u8], out: &mut impl FnMut(u8)) {
         if !self.open {
             self.open = true;
             for &c in name.iter().chain(b": ") {
-                self.push(c, out);
+                out(c);
             }
         }
-        self.push(b, out);
-    }
-
-    /// One byte into the buffer, writing it out first when full.
-    fn push(&mut self, b: u8, out: &mut impl FnMut(&[u8])) {
-        if self.len == LINE {
-            self.flush(out);
-        }
-        if let Some(slot) = self.buf.get_mut(self.len) {
-            *slot = b;
-            self.len += 1;
-        }
-    }
-
-    fn flush(&mut self, out: &mut impl FnMut(&[u8])) {
-        out(self.buf.get(..self.len).unwrap_or_default());
-        self.len = 0;
+        out(b);
     }
 }
 
@@ -129,7 +105,7 @@ mod pd {
     static mut LINE: Line = Line::new();
 
     /// `f` on the PD's line, with its name and output.
-    fn with(f: impl FnOnce(&mut Line, &[u8], &mut dyn FnMut(&[u8]))) {
+    fn with(f: impl FnOnce(&mut Line, &[u8], &mut dyn FnMut(u8))) {
         // SAFETY: libmicrokit defines `microkit_name` in every PD; a PD runs
         // one thread, so nothing else holds `LINE`.
         let (name, line) = unsafe {
@@ -137,12 +113,8 @@ mod pd {
             (name, &mut *addr_of_mut!(LINE))
         };
         let len = name.iter().position(|&b| b == 0).unwrap_or(name.len());
-        let mut out = |bytes: &[u8]| {
-            for &b in bytes {
-                // SAFETY: the debug console accepts any byte.
-                unsafe { microkit_dbg_putc(c_int::from(b)) }
-            }
-        };
+        // SAFETY: the debug console accepts any byte.
+        let mut out = |b: u8| unsafe { microkit_dbg_putc(c_int::from(b)) };
         f(line, name.get(..len).unwrap_or_default(), &mut out);
     }
 
@@ -166,7 +138,7 @@ mod pd {
         with(|line, name, out| line.uint(v, name, &mut |b| out(b)));
     }
 
-    /// The line's newline, then the line written out.
+    /// The line's newline.
     #[no_mangle]
     pub extern "C" fn fi_dbg_end() {
         with(|line, name, out| line.end(name, &mut |b| out(b)));
@@ -180,27 +152,21 @@ mod tests {
     use std::string::String;
     use std::vec::Vec;
 
-    use super::{Line, LINE};
+    use super::Line;
 
-    /// What `f` writes out, as text, and each burst's length.
-    fn printed(f: impl FnOnce(&mut Line, &mut dyn FnMut(&[u8]))) -> (String, Vec<usize>) {
+    /// What `f` writes out, as text.
+    fn printed(f: impl FnOnce(&mut Line, &mut dyn FnMut(u8))) -> String {
         let mut line = Line::new();
         let mut bytes = Vec::new();
-        let mut bursts = Vec::new();
-        let mut out = |b: &[u8]| {
-            bursts.push(b.len());
-            bytes.extend_from_slice(b);
-        };
-        f(&mut line, &mut out);
-        (String::from_utf8(bytes).expect("text"), bursts)
+        f(&mut line, &mut |b| bytes.push(b));
+        String::from_utf8(bytes).expect("text")
     }
 
-    fn one(f: impl FnOnce(&mut Line, &mut dyn FnMut(&[u8]))) -> String {
+    fn one(f: impl FnOnce(&mut Line, &mut dyn FnMut(u8))) -> String {
         printed(|line, out| {
             f(line, out);
             line.end(b"pd", &mut |b| out(b));
         })
-        .0
     }
 
     #[test]
@@ -237,8 +203,8 @@ mod tests {
     }
 
     #[test]
-    fn a_line_is_its_parts_after_the_prefix_written_at_once() {
-        let (text, bursts) = printed(|l, out| {
+    fn each_line_is_its_parts_after_the_prefix() {
+        let text = printed(|l, out| {
             l.str(b"n=", b"ping", &mut |b| out(b));
             l.int(-5, b"ping", &mut |b| out(b));
             l.str(b" ok ", b"ping", &mut |b| out(b));
@@ -248,18 +214,17 @@ mod tests {
             l.end(b"ping", &mut |b| out(b));
         });
         assert_eq!(text, "ping: n=-5 ok true\nping: 1099511627776\n");
-        assert_eq!(bursts, [19, 20], "one burst per line");
     }
 
     #[test]
-    fn a_line_longer_than_the_buffer_is_written_in_pieces() {
-        let long = [b'x'; LINE * 2];
-        let (text, bursts) = printed(|l, out| {
+    fn a_long_line_is_written_whole() {
+        let long = [b'x'; 1000];
+        let text = printed(|l, out| {
             l.str(&long, b"pd", &mut |b| out(b));
             l.end(b"pd", &mut |b| out(b));
         });
-        assert_eq!(text.len(), "pd: ".len() + LINE * 2 + 1, "nothing lost");
+        assert_eq!(text.len(), "pd: ".len() + long.len() + 1, "nothing lost");
         assert!(text.starts_with("pd: x") && text.ends_with("x\n"));
-        assert_eq!(bursts, [LINE, LINE, 5]);
+        assert_eq!(text.matches("pd: ").count(), 1, "one prefix");
     }
 }

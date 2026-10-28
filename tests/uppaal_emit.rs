@@ -229,8 +229,7 @@ fn test_pingpong_rally_always_completes() {
     }
     let (xml, q) = emit_to_temp();
     // Query 4: `A<> ping.rounds == ROUNDS` — the rally finishes on every
-    // path: each direction of `ball` is its own channel, and no PD idles
-    // while it can move.
+    // path.
     let out = run_verifyta(&xml, &q, 4);
     assert!(
         out.contains("Formula is satisfied") && !out.contains("NOT satisfied"),

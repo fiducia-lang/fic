@@ -13,6 +13,5 @@ A[] ping.rounds <= ROUNDS
 /* Pong receives the ball (L2: after the receive). */
 E<> pong.L2
 
-/* The rally finishes on every path: no PD idles while it can move, so the
-   ball is always delivered. */
+/* The rally finishes on every path. */
 A<> ping.rounds == ROUNDS

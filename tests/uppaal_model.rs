@@ -82,9 +82,8 @@ const RETURN: &str = "
         proc Notified() { ball? -> ball! -> Notified(); }
     ";
 
-/// A bidirectional channel is two unidirectional ones, one toward each end:
-/// each PD sends on the half toward the other and receives from its own, so
-/// no PD takes back its own notification.
+/// A bidirectional channel is two unidirectional ones: each PD sends on the
+/// half toward the other and receives from its own.
 #[test]
 fn a_bidirectional_channel_is_two_unidirectional_ones() {
     let nta = model(FIS, &[("pd", RETURN), ("peer", RETURN)]);

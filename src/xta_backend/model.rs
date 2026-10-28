@@ -4,17 +4,15 @@
 //! 1. data-layer constants → global declarations;
 //! 2. channels → global declarations (async ones relayed by the
 //!    `ChannelAutogen` template, a bidirectional one as two unidirectional
-//!    halves, one toward each end);
+//!    ones);
 //! 3. each PD → one template: its `Orchestration` (one graph per entry
 //!    point) is printed by [`handler`]
 //!    under the platform's two rules — `init` once, committed (MK-Init), then
 //!    `notified`, its exit wired back to its head (MK-Restart). Interleaving
 //!    between PDs is UPPAAL's parallel composition, as it is the glts's.
-//!    Every `notified` location is urgent: the model has no clocks, so time
-//!    passing could only mean staying put forever; with it gone, a run ends
-//!    only when no PD can move, so a pending notification is delivered and a
-//!    running handler keeps running. This is progress, not fairness: a PD
-//!    may still loop forever while another could move.
+//!    Every `notified` location is urgent: with no clocks, a delay could
+//!    only last forever, so a run ends only when no PD can move. Progress,
+//!    not fairness.
 //!
 //! The model is a slight over-approximation of the application, not a
 //! bisimulation of it: constructors run in any order rather than by
@@ -113,9 +111,6 @@ fn transpile_channel(nta: &mut Nta, tenv: &TyEnv, ch: &Channel, ch_b: &mut Templ
     match ch.kind {
         // Unbuffered and synchronous: a UPPAAL rendezvous.
         ChannelKind::SyncUni => nta.global_declarations.push(chan_decl(&ch.name)),
-        // Asynchronous: each unidirectional half relayed by the
-        // `ChannelAutogen` template. A send on `<h>_c` sets `<h>_c_rx`; while
-        // it is set, the relay offers `c_<h>` to the receiver and clears it.
         ChannelKind::AsyncUni => relay(nta, &ch.name, ch_b),
         ChannelKind::AsyncBi => {
             relay(nta, &toward(tenv, ch, ch.receiver.pd), ch_b);
@@ -133,8 +128,9 @@ fn toward(tenv: &TyEnv, ch: &Channel, pd: PdId) -> String {
     }
 }
 
-/// One unidirectional async channel `half`: its two global channels and its
-/// relay flag and transitions in the channel template.
+/// One unidirectional async channel `half`, relayed by the channel template:
+/// a send on `<h>_c` sets `<h>_c_rx`; while it is set, the relay offers
+/// `c_<h>` to the receiver and clears it.
 fn relay(nta: &mut Nta, half: &str, ch_b: &mut Template) {
     let (offer, take, flag) = (
         format!("{half}_c"),
@@ -475,9 +471,8 @@ fn transpile_event(names: ProgramView<'_>, event: &Event) -> (Option<String>, Op
         Event::Comm(comm @ (Comm::Send { chan, .. } | Comm::Recv { chan, .. })) => {
             let ch = names.chan(*chan);
             let send = matches!(comm, Comm::Send { .. });
-            // An async channel is relayed by the `ChannelAutogen` template:
-            // a send offers on `<h>_c` of the half toward the other end, a
-            // receive takes from `c_<h>` of the half toward this one.
+            // A send goes on the half toward the other end, a receive on the
+            // half toward this one.
             let other = if ch.sender.pd == names.pd {
                 ch.receiver.pd
             } else {

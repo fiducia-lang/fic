@@ -1,2 +1,0 @@
-// One PD whose imported file uses Microkit directly.
-ProtectionDomain p(100);

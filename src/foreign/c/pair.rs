@@ -1,5 +1,5 @@
 //! A `.h` import's paired `.c`: the driver source compiled beside the
-//! unit, and scanned with the header.
+//! unit.
 
 use std::path::{Path, PathBuf};
 

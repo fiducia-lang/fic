@@ -14,12 +14,16 @@ use std::ops::Range;
 
 use serde::Serialize;
 
+#[cfg(test)]
+use crate::ast::RawAst;
 use crate::ast::{ChannelKind, MemoryRegionDecl, ProtectionDomainDecl};
 use crate::base::{
     Buffer, ChanId, ChannelEnd, Composition, ConstId, Endpoint, FfnId, IdVec, Idx, LocalVarId,
     Mapping, MappingId, MrId, PdId, StructId,
 };
 use crate::error::{Diagnostic, Diagnostics};
+#[cfg(test)]
+use crate::foreign::ForeignModules;
 use crate::rast::{self, Env, Rast};
 use crate::ty::value::ConstValue;
 
@@ -420,6 +424,24 @@ fn complete<I: Idx, T: Clone>(arena: &IdVec<I, Option<T>>) -> IdVec<I, T> {
     arena.iter().map(|n| n.clone().expect("built")).collect()
 }
 
+/// Test support: `rawast` typed, its calls resolved against `foreign`:
+/// every stage of both layers, as the front end runs them, its shape
+/// checks aside. Returns it and every stage's warnings.
+#[cfg(test)]
+pub(crate) fn typed(
+    rawast: &RawAst,
+    foreign: &mut ForeignModules,
+) -> Result<(Tast, Diagnostics), Diagnostics> {
+    let (env, mut warnings) = rast::build_data(rawast)?;
+    let (tenv, more) = build_data(&env)?;
+    warnings.0.extend(more.0);
+    let (rast, more) = rast::build(rawast, env, foreign)?;
+    warnings.0.extend(more.0);
+    let (tast, more) = build(rast, tenv)?;
+    warnings.0.extend(more.0);
+    Ok((tast, warnings))
+}
+
 /// Test support: the typed environment and bodies of inline sources with
 /// no imports read.
 #[cfg(test)]
@@ -427,11 +449,9 @@ pub(crate) fn built(
     fis: &str,
     programs: &[(&str, &str)],
 ) -> Result<(Tast, Diagnostics), Diagnostics> {
-    use crate::rast::env::built;
+    use crate::rast::env::ast_of;
 
-    let (rast, _) = built(fis, programs)?;
-    let (tenv, _) = build_data(&rast.env)?;
-    build(rast, tenv)
+    typed(&ast_of(fis, programs), &mut ForeignModules::new())
 }
 
 /// Test support: as [`built`], with `source` read as the imported file
@@ -446,10 +466,7 @@ pub(crate) fn built_with(
     use crate::rast::env::{ast_of, store};
 
     let rawast = ast_of(fis, programs);
-    let mut foreign = store(&rawast, &[(path, source)]);
-    let (env, _) = rast::build_data(&rawast)?;
-    let (tenv, _) = build_data(&env)?;
-    build(rast::build(&rawast, env, &mut foreign)?.0, tenv)
+    typed(&rawast, &mut store(&rawast, &[(path, source)]))
 }
 
 #[cfg(test)]

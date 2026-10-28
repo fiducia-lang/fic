@@ -104,12 +104,8 @@ fire run     demo/pingpong/  # boots the image under QEMU
   Q2  E<> ping.rounds == ROUNDS                            PASS
   Q3  A[] ping.rounds <= ROUNDS                            PASS
   Q4  E<> pong.L2                                          PASS
-  Q5  A<> ping.rounds == ROUNDS                            FAIL
+  Q5  A<> ping.rounds == ROUNDS                            PASS
 ```
-
-Q5 fails, as in the Pancake twin: the UPPAAL channel translation does not
-force a pending message to be delivered, so `verifyta` finds a path with the
-ball in flight.
 
 and `fire run` prints `ping: ping 0` to `ping: ping 4` (each line after the PD
 that printed it) before both handlers park.

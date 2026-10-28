@@ -55,7 +55,7 @@ The user-facing language reference is maintained as an mdBook under [../book/](.
 
 </td><td>
 
-![Fiducia architecture POC](fiducia_arc_poc.png)
+![What fic implements today](fiducia_arc_current.png)
 
 </td></tr></table>
 

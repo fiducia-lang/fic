@@ -493,9 +493,11 @@ mod tests {
     use crate::ast::RawAst;
     use crate::ccfg::build as build_ccfg;
     use crate::foreign::{ForeignLang, ForeignModules};
+    use crate::frontend::data_layer;
     use crate::parser::parse_foreign;
+    use crate::rast::build as build_rast;
     use crate::rast::env::ast_of;
-    use crate::tast::env::typed;
+    use crate::tast::build as build_tast;
 
     /// A Fiducia project from inline sources, every protection domain
     /// given no program implemented by an empty one.
@@ -506,7 +508,9 @@ mod tests {
     /// The front end over `foreign`, then the C files.
     fn generated(rawast: &RawAst, mut foreign: ForeignModules) -> Result<Vec<CFile>> {
         foreign.bind(rawast);
-        let (tast, _) = typed(rawast, &mut foreign).map_err(|e| anyhow!("{e}"))?;
+        let (env, tenv) = data_layer(rawast).expect("data layer");
+        let (rast, _) = build_rast(rawast, env, &mut foreign).expect("resolved AST");
+        let (tast, _) = build_tast(rast, tenv).map_err(|e| anyhow!("{e}"))?;
         let ccfg = build_ccfg(&tast)?;
         generate(&tast, &ccfg, &foreign)
     }

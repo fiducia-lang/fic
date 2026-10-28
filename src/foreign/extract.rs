@@ -139,9 +139,11 @@ mod tests {
     use super::*;
     use crate::foreign::contract::Term;
     use crate::foreign::{ForeignLang, ForeignModules};
+    use crate::frontend::data_layer;
     use crate::parser::parse_foreign;
+    use crate::rast::build;
     use crate::rast::env::ast_of;
-    use crate::tast::env::typed;
+    use crate::tast::build as build_tast;
 
     const SOURCE: &str = "\
 export fun 1 say_ping() { @dbg(0, 0, 0, 1); return 0; }
@@ -187,7 +189,9 @@ fun 1 hidden(1 r) { return r; }
             .unwrap(),
         );
         foreign.bind(&rawast);
-        let (tast, _) = typed(&rawast, &mut foreign).expect("types");
+        let (env, tenv) = data_layer(&rawast).expect("data layer");
+        let (rast, _) = build(&rawast, env, &mut foreign).expect("builds");
+        let (tast, _) = build_tast(rast, tenv).expect("types");
         Ok((extract(&tast, &foreign)?, tast.tenv))
     }
 

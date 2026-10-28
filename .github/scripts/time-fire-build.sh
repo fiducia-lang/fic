@@ -5,7 +5,9 @@
 # release binaries in target/release, and appends one line per demo to
 # <report>:
 #
-#   image <demo>  build_s: <median>      or      image <demo>  build_s: FAIL
+#   image <demo>  build_s: <median>  img_bytes: <size of build/<demo>.img>
+#
+# or `build_s: FAIL  img_bytes: FAIL` when a build did not complete.
 #
 # A failure prints the build's log tail and moves on to the next demo.
 set -u
@@ -27,8 +29,10 @@ for demo in "$@"; do
   done
   if [ ${#times[@]} -eq 3 ]; then
     median=$(printf '%s\n' "${times[@]}" | sort -n | sed -n 2p)
+    bytes=$(wc -c < "demo/$demo/build/$demo.img" | tr -d ' ')
   else
     median=FAIL
+    bytes=FAIL
   fi
-  echo "image $demo  build_s: $median" | tee -a "$report"
+  echo "image $demo  build_s: $median  img_bytes: $bytes" | tee -a "$report"
 done

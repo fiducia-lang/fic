@@ -178,11 +178,9 @@ jobs:
             export GCC="${GCC:-$CC}"
             export CC_x86_64_unknown_linux_gnu=cc
             cargo build --release -p fic -p fire &&
-              /tmp/time-fire-build.sh bench_images_main.txt datadiode pingpongpan pingpong
+              /tmp/time-fire-build.sh bench_images_main.txt datadiode
             FIRE_FIC="$PWD/target/release/fic" \
-              target/release/fire verify demo/pingpongpan -o bench_verify_main.txt || true
-            FIRE_FIC="$PWD/target/release/fic" \
-              target/release/fire verify demo/pingpong -o bench_verify_pingpong_main.txt || true
+              target/release/fire verify demo/pingpong -o bench_verify_main.txt || true
           ' || true
           # cargo may rewrite Cargo.lock; `git checkout -` needs a clean tree.
           git restore Cargo.lock benches/compile.rs
@@ -218,20 +216,17 @@ jobs:
           if [ "$BENCH_STATUS" -ne 0 ]; then
             echo "::warning::cargo bench exited non-zero — see job output above for the failing checkpoint"
           fi
-          # Images, then (PR review) `fire verify` on the two contract demos'
-          # builds the timing left behind, whose models are up to date. Each
-          # -o report ends in the tools' statistics lines. A failing query
-          # must not fail the job, hence `|| true`.
+          # The image, then (PR review) `fire verify` on pingpong, the
+          # contract demo. The -o report ends in the tools' statistics
+          # lines. A failing query must not fail the job, hence `|| true`.
           export RECORD="${{ steps.mode.outputs.record }}"
           nix develop --command bash -c '
             export CC_x86_64_unknown_linux_gnu=cc
             cargo build --release -p fic -p fire &&
-              .github/scripts/time-fire-build.sh bench_images.txt datadiode pingpongpan pingpong
+              .github/scripts/time-fire-build.sh bench_images.txt datadiode
             if [ "$RECORD" != true ]; then
               FIRE_FIC="$PWD/target/release/fic" \
-                target/release/fire verify demo/pingpongpan -o bench_verify.txt || true
-              FIRE_FIC="$PWD/target/release/fic" \
-                target/release/fire verify demo/pingpong -o bench_verify_pingpong.txt || true
+                target/release/fire verify demo/pingpong -o bench_verify.txt || true
             fi
           ' || true
 
@@ -396,14 +391,43 @@ jobs:
               ("rast",     "rast"),       # resolution: the resolved AST
               ("tast",     "tast"),       # typing: the typed AST
               ("ccfg",     "ccfg"),       # the front end + flattening: the Ccfg
+              ("gen_img",  "gen_img"),    # `fire build demo/datadiode`: time; the image's size in the heap column
               ("contract", "contract"),   # foreign::extract (Frama-C, pancake2viper); skipped without Frama-C
           ]
 
           run_url = os.environ.get("RUN_URL", "")
 
+          # The image: `image datadiode  build_s: <median | FAIL>  img_bytes:
+          # <size | FAIL>` from .github/scripts/time-fire-build.sh, one file
+          # per side. It is the `gen_img` row: the build's wall time, and the
+          # image's size where the others show peak heap.
+          def add_image(path, timing, heap):
+              try:
+                  text = open(path).read()
+              except OSError:
+                  return
+              m = re.search(r'^image datadiode\s+build_s: (\S+)\s+img_bytes: (\S+)$', text, re.M)
+              if not m:
+                  return
+              timing["gen_img"] = f"{m.group(1)} s" if m.group(1) != "FAIL" else "FAIL"
+              if m.group(2).isdigit():
+                  n = int(m.group(2))
+                  heap["gen_img"] = {"bytes": n, "pretty": f"{n / 1024 ** 2:.2f} MB"}
+
+          if len(sys.argv) > 8:
+              add_image(sys.argv[7], pr_timing, pr_heap)
+              add_image(sys.argv[8], main_timing, main_heap)
+          try:
+              change["gen_img"] = build_delta(
+                  float(main_timing["gen_img"].split()[0]),
+                  float(pr_timing["gen_img"].split()[0]),
+              )
+          except (KeyError, ValueError):
+              pass
+
           # Side-by-side table covering time and peak heap.
-          tbl  = "| Checkpoint | Time (main → PR) | Time Δ | Peak heap (main → PR) | Heap Δ |\n"
-          tbl += "| ---------- | ---------------- | ------ | --------------------- | ------ |\n"
+          tbl  = "| Checkpoint | Time (main → PR) | Time Δ | Peak heap, `gen_img`: image size (main → PR) | Heap Δ |\n"
+          tbl += "| ---------- | ---------------- | ------ | ------------------------------------------- | ------ |\n"
           for label, key in rows:
               t_main = main_timing.get(key, "—")
               t_pr   = pr_timing.get(key,   "—")
@@ -417,34 +441,6 @@ jobs:
           build_tbl += "| ------ | ---- | -- | - |\n"
           build_tbl += f"| SLOC (excl. tests/comments) | {main_sloc} | {pr_sloc} | {build_delta(main_sloc, pr_sloc)} |\n"
 
-          # Image builds: `image <demo>  build_s: <median | FAIL>` lines
-          # from .github/scripts/time-fire-build.sh, one file per side.
-          def image_rows(path):
-              try:
-                  text = open(path).read()
-              except OSError:
-                  return {}
-              return dict(re.findall(r'^image (\S+)\s+build_s: (\S+)$', text, re.M))
-
-          pr_images   = image_rows(sys.argv[7]) if len(sys.argv) > 7 else {}
-          main_images = image_rows(sys.argv[8]) if len(sys.argv) > 8 else {}
-
-          def secs(v):
-              return f"{v} s" if v not in ("—", "FAIL") else v
-
-          def image_delta(before, after):
-              try:
-                  return build_delta(float(before), float(after))
-              except ValueError:
-                  return "—"
-
-          img_tbl  = "| Image build (`fire build`, median of 3) | main | PR | Δ |\n"
-          img_tbl += "| --------------------------------------- | ---- | -- | - |\n"
-          for demo in ("datadiode", "pingpongpan", "pingpong"):
-              m_val = main_images.get(demo, "—")
-              p_val = pr_images.get(demo, "—")
-              img_tbl += f"| `demo/{demo}` | {secs(m_val)} | {secs(p_val)} | {image_delta(m_val, p_val)} |\n"
-
           print("## Benchmark Results\n")
           print(f"> `ubuntu-latest` (Linux x86-64) · [workflow run]({run_url})\n")
           print(build_tbl)
@@ -455,15 +451,11 @@ jobs:
               "baseline — the two statistics can move in opposite "
               "directions. *n.s.* marks a Δ criterion itself reports as no "
               "significant change (p > 0.05). A `—` Δ is a checkpoint with "
-              "no `main` baseline yet."
-          )
-          print("\n### Images\n")
-          print(img_tbl)
-          print(
-              "Wall time of the whole `fire build` — fic, the cross "
+              "no `main` baseline yet. `gen_img` is the median wall time of "
+              "three `fire build demo/datadiode` runs — fic, the cross "
               "compiler, cake for Pancake sources, the Microkit tool — and "
-              "the UPPAAL model `fire verify` reuses. `FAIL` is a "
-              "build that did not complete; the job log has its tail."
+              "the size of the image it writes, `datadiode.img`; `FAIL` is a "
+              "build that did not complete (the job log has its tail)."
           )
 
           # ---------------------------------------------------------------
@@ -488,16 +480,9 @@ jobs:
               ("Deadlock — CPU time (ms)",     "model",     "cpu_time_ms"),
           ]
           # (demo, PR report argv, main report argv, the contract rows the
-          # demo's verifier writes): pancake2viper transpiles and times Silicon,
-          # Frama-C's WP counts goals.
+          # demo's verifier writes): Frama-C's WP counts goals.
           demos = [
-              ("pingpongpan", 5, 6, [
-                  ("Contracts — result",           "contracts", "result"),
-                  ("Contracts — functions",        "contracts", "functions"),
-                  ("Contracts — transpiled",       "contracts", "transpiled"),
-                  ("Contracts — prover time (s)",  "contracts", "prover_time_s"),
-              ]),
-              ("pingpong", 9, 10, [
+              ("pingpong", 5, 6, [
                   ("Contracts — result",           "contracts", "result"),
                   ("Contracts — files",            "contracts", "files"),
                   ("Contracts — WP goals proved",  "contracts", "goals"),
@@ -521,10 +506,10 @@ jobs:
               for vt in tables:
                   print(vt)
               print(
-                  "Both parts report the tools' own figures — Silicon's "
-                  "verification time, WP's proved-goal count, verifyta's state "
-                  "counts — never wall clock, which JVM startup makes swing "
-                  "~78% run to run — from `fire verify -o`'s report. The "
+                  "Both parts report the tools' own figures — WP's "
+                  "proved-goal count, verifyta's state counts — never wall "
+                  "clock, which JVM startup makes swing ~78% run to run — "
+                  "from `fire verify -o`'s report. The "
                   "deadlock rows are the `.q` file's first query, its deadlock "
                   "property. `SKIPPED` means the tool is not provisioned on this "
                   "runner; the function count (the source's exports) still "
@@ -537,7 +522,6 @@ jobs:
               "$SLOC" "$MAIN_SLOC" \
               bench_verify.txt bench_verify_main.txt \
               bench_images.txt bench_images_main.txt \
-              bench_verify_pingpong.txt bench_verify_pingpong_main.txt \
               > /tmp/comment.md
           gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md --edit-last 2>/dev/null || \
           gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md
@@ -574,7 +558,8 @@ jobs:
           # checkpoint (the foreign readers) folds into `ast`, time and heap
           # summed; `contract` (the verifiers) is not recorded.
           # `gen_img`'s time is the median `fire build demo/datadiode` wall
-          # time (bench_images.txt), with no heap figure.
+          # time (bench_images.txt) and its last cell the size of
+          # `datadiode.img`.
           CHECKPOINTS = ["ast", "rast", "tast", "ccfg", "gen_img"]
           TIMED_CHECKPOINTS = ["ast", "rast", "tast", "ccfg", "gen_img"]
           FOLD_INTO = {"load": "ast"}
@@ -633,9 +618,10 @@ jobs:
               images = open("bench_images.txt").read()
           except OSError:
               images = ""
-          m = re.search(r"^image datadiode\s+build_s: ([\d.]+)$", images, re.M)
+          m = re.search(r"^image datadiode\s+build_s: ([\d.]+)\s+img_bytes: (\d+)$", images, re.M)
           if m:
               timing["gen_img"] = fmt_time(float(m.group(1)))
+              heap["gen_img"] = fmt_heap(int(m.group(2)))
           sloc = {
               "ast": os.environ["SLOC_AST"],
               "rast": os.environ["SLOC_RAST"],
@@ -647,7 +633,7 @@ jobs:
           out_path = "METRICS.md"
           if not os.path.exists(out_path):
               cols = ["Version", "Date", "Build(s)/SLOC"]
-              cols += [f"{c} (SLOC/time/heap)" for c in CHECKPOINTS]
+              cols += [f"{c} (SLOC/time/{'size' if c == 'gen_img' else 'heap'})" for c in CHECKPOINTS]
               header = "| " + " | ".join(cols) + " |\n" + "|" + "---|" * len(cols) + "\n"
               intro = (
                   "# fic metrics history\n\n"
@@ -662,12 +648,14 @@ jobs:
                   "seconds run-to-run on shared runners with no code changes). "
                   "SLOC excludes comments, blank lines, and `#[cfg(test)]` "
                   "modules — see the bucket_sloc() step in this workflow. "
-                  "Each checkpoint column is SLOC/time/heap for one IR "
+                  "Each checkpoint column is SLOC/time/peak heap for one IR "
                   "(ast -> AST, rast -> resolved AST, tast -> typed AST, "
                   "ccfg -> the Ccfg) and the image (gen_img); the alternate "
                   "emit targets (emit_dot/emit_xta) aren't broken out. "
                   "From v2.28, `gen_img`'s time is the median wall time of "
-                  "`fire build demo/datadiode`, with no heap figure.\n\n"
+                  "`fire build demo/datadiode`; its last cell is, from the "
+                  "release after v2.42, the size of `datadiode.img`, not a "
+                  "heap peak (`—` before).\n\n"
               )
               with open(out_path, "w") as f:
                   f.write(intro + header)

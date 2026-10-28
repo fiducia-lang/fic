@@ -10,9 +10,8 @@
 //!    under the platform's two rules — `init` once, committed (MK-Init), then
 //!    `notified`, its exit wired back to its head (MK-Restart). Interleaving
 //!    between PDs is UPPAAL's parallel composition, as it is the glts's.
-//!    Every `notified` location is urgent: with no clocks, a delay could
-//!    only last forever, so a run ends only when no PD can move. Progress,
-//!    not fairness.
+//!    Every `notified` location is urgent: the model does not count time, so
+//!    no PD waits while it can move. Progress, not fairness.
 //!
 //! The model is a slight over-approximation of the application, not a
 //! bisimulation of it: constructors run in any order rather than by

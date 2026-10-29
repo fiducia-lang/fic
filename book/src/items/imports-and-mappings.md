@@ -9,16 +9,24 @@ the `.fis` into the protection domain's address space.
 
 ```text
 ImportDecl ::= 'import' '"' FilePath '"' 'as' ident ';'
-FilePath   ::= ident '.' ('c' | 'h' | 'pnk')
+FilePath   ::= any text up to the closing quote   -- one line, relative to the project
 ```
 
 An *import declaration* names the external implementation that backs the
-PD's [computation events](event-blocks.md). The path is a single bare file
-name (no directories) ending in `.c`, `.h` or `.pnk`; the parser dispatches on
-the extension to record it as a C or Pancake source. These are the
-languages fic reads, so every `alias.f(..)` call resolves to a function
-the file exports, or the build fails. The alias becomes the
-prefix on every external call inside the PD.
+PD's [computation events](event-blocks.md). The parser takes the path as written,
+up to the closing quote, and decides nothing about it; the front end reads
+it relative to the project directory (`import "c/channel.h" as chan;` is
+valid) and picks the reader from the extension: `.c` and `.h` are C, `.pnk`
+is Pancake. Any other extension is rejected when the project loads. Every
+`alias.f(..)` call then resolves to a function the file exports, or the
+build fails. The alias becomes the prefix on every external call inside
+the PD.
+
+What counts as exported depends on the language. For C, fic reads the file
+with libclang: every function that is neither `static` nor `inline`.
+For Pancake it scans the source for `export fun` declarations, which take
+at most four word arguments and return one word; their `/@ ... @/`
+contract blocks are read alongside.
 
 ```text
 import "eth.c" as eth;             // call: eth.send_frame(...)
@@ -35,10 +43,10 @@ file.
 ```text
 MappingDecl ::= SecurityLabel? 'Mapping' ident '(' region (',' vaddr)? ',' perms (',' cached)? ')' ';'
 
-region      ::= ident                      // a MemoryRegion declared in .fis
-vaddr       ::= hex                        // explicit virtual address (optional)
-perms       ::= string_literal             // 'r', 'rw', 'rx', 'rwx', 'x', 'wx'
-cached      ::= bool_literal               // default: true
+region      ::= ident                      -- a MemoryRegion declared in .fis
+vaddr       ::= hex                        -- explicit virtual address (optional)
+perms       ::= string_literal             -- 'r', 'rw', 'rx', 'rwx', 'x', 'wx'
+cached      ::= bool_literal               -- default: true
 ```
 
 A *mapping declaration* installs a `MemoryRegion` into the PD's address
@@ -48,10 +56,10 @@ space. The mapping's name derives the auto-emitted setvar symbols
 
 ### Fields
 
-- **Security label** — `High` or `Low` prefix, default `Low`. The mapping
-  inherits the region's confidentiality; the type-checker rejects a `Low`
-  mapping over a `High` region. See
-  [Information-flow labels](#information-flow-labels) below.
+- **Security label** — `High` or `Low` prefix, default `Low`. A mapping's
+  label must be at least its region's: a `Low` mapping of a `High` region
+  is rejected. See [Information-flow labels](#information-flow-labels)
+  below.
 - **Name** — the mapping's own identifier. Distinct from the region's name;
   one region can have multiple mappings under different names.
 - **Region** — the `MemoryRegion` declared in the `.fis` file.
@@ -77,8 +85,8 @@ Mapping packet_buffer(packet_buffer_outer, "rw");
 // shared layout that pre-allocates virtual addresses.
 Low Mapping eth0(eth0, 0x2_000_000, "rw");
 
-// High-side mapping. Backed by a High MemoryRegion; rejected if the PD
-// or the region's label disagrees.
+// High-side mapping of a High MemoryRegion. A Low mapping of that region
+// would be rejected.
 High Mapping eth_clk(eth_clk, 0x2_200_000, "rw");
 
 // Read-only mapping (data-diode input).
@@ -101,9 +109,14 @@ In source: `Low` is the default — omitting the prefix is equivalent to
 writing `Low`. Place the prefix **before** the `MemoryRegion` / `Mapping`
 keyword; placing it elsewhere is a parse error.
 
-The validator runs after parsing and rejects any mapping that violates
-`flows_to(region.label, mapping.label)`. The data-diode demo uses this to
-enforce one-way information flow at the type-checker.
+This is the one information-flow rule: the information-flow check, run
+after typing, rejects any mapping that violates
+`flows_to(region.label, mapping.label)`, so a `High` region is never read
+through a `Low` mapping. Protection domains carry no labels of their own.
+The data-diode demo uses this to enforce one-way information flow. A
+dedicated information-flow chapter will own the detail; the
+[Memory Region Declarations](../system/memory-regions.md) chapter states
+the same rule from the region's side.
 
 ## A mapping's addresses
 

@@ -26,8 +26,8 @@ Variables can appear in three positions inside a `.fi` file:
   `import` declarations. Globals are visible everywhere in the PD,
   read/write inside event bodies.
 - **Event local** — inside a computation [event body](event-blocks.md),
-  from its declaration to the end of the event (the next top-level item,
-  since there is no explicit terminator keyword).
+  from its declaration to the end of the event body (the statement's `;`,
+  or the closing `}`).
 - **Process variable** — inside a [process body](process-blocks.md): a
   parameter (`proc Drain(pkt: Slot)`, read-only, in scope for the whole
   body), a declaration `x: T;` (in scope for the rest of its sequence),
@@ -61,7 +61,8 @@ The primitive types accepted in declarations are:
 
 `int` and `uint` are aliases of `int64` and `uint64` on every target.
 `byte` is an alias for `uint8`. There is no `void` type — every
-declared variable has a concrete, storable type.
+declared variable has a concrete, storable type; `void` is a reserved word,
+so `v: void;` is a parse error.
 
 ## Struct types and arrays
 

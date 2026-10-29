@@ -11,12 +11,6 @@ Boot-time behaviour of a protection domain is expressed in two ways:
    with `@bind(microkit.init)` — the model-level counterpart of Microkit's
    `void init(void)` entrypoint, which the imported source file implements.
 
-> ℹ️ Earlier versions of Fiducia used a special `(): { ... }`
-> *constructor block* for both purposes. It was removed in [#168];
-> `(): {` is now a parse error.
-
-[#168]: https://github.com/fiducia-lang/fic/issues/168
-
 ## The boot process
 
 The boot process is the one annotated `@bind(microkit.init)`. Its *name*
@@ -47,6 +41,9 @@ optional). A PD with no boot work still declares a no-op:
 @bind(microkit.init)
 proc Init() { Skip; }
 ```
+
+The `@bind(microkit.notified)` process, in turn, must be receive-headed;
+see [Annotations](process-blocks.md#annotations-bind).
 
 > The requirement is enforced on the C / image path only. Pure
 > verification models (`--emit=xta`) do not require kernel entry points.
@@ -90,10 +87,7 @@ implementation uses.
 `setvar` only supports literal-substitution patching: it cannot
 evaluate arithmetic. Values derived from a mapping address (for
 example, an offset into a ring buffer) are computed at runtime inside
-the implementation's `init` function — or, in future, in `proc Init`
-once compile-time expression evaluation ([#111]) lands.
-
-[#111]: https://github.com/fiducia-lang/fic/issues/111
+the implementation's `init` function.
 
 ## Validation
 

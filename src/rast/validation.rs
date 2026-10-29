@@ -2,8 +2,8 @@
 //! name resolving. Each rule on one declaration is called by
 //! `system.rs`'s walk as that declaration resolves: an IRQ belongs to one
 //! PD; a struct's fields are distinct; a channel joins two distinct PDs, a
-//! sync one from the lower priority to the higher, a buffered one one-way,
-//! its payload a struct or a scalar. The two rules over a whole set run once each, over the arena,
+//! sync one from the lower priority to the higher, its payload a struct or
+//! a scalar. The two rules over a whole set run once each, over the arena,
 //! when the set is complete: no struct contains itself, once the structs
 //! resolve; a channel's buffer region backs that channel alone and is not
 //! also mapped, once every program's mappings are in.
@@ -60,8 +60,7 @@ pub(super) fn distinct_fields(s: &ast::StructDecl) -> Vec<Fault> {
 }
 
 /// A channel joins two distinct PDs, a sync one runs from the lower
-/// priority to the higher, a buffered one is one-way (`-->`), and a
-/// buffer's payload is a struct or a scalar.
+/// priority to the higher, and a buffer's payload is a struct or a scalar.
 pub(super) fn channel(ch: &ast::ChannelDecl, chan: &Channel, env: &Env) -> Vec<Fault> {
     let mut faults = Vec::new();
     let (sender, receiver) = (&env.pds[chan.sender.pd], &env.pds[chan.receiver.pd]);
@@ -81,15 +80,6 @@ pub(super) fn channel(ch: &ast::ChannelDecl, chan: &Channel, env: &Env) -> Vec<F
                 ch.name, sender.name, sender.priority, receiver.name, receiver.priority
             ),
             ch.sender_offset..ch.sender_offset + ch.sender.len(),
-        ));
-    }
-    if ch.kind == ChannelKind::AsyncBi && chan.buffer.is_some() {
-        faults.push((
-            format!(
-                "channel '{}': a buffered channel is one-way — declare it with '-->'; a '<->' channel carries no buffer",
-                ch.name
-            ),
-            ch.span.clone(),
         ));
     }
     if let Some(Buffer {
@@ -297,18 +287,6 @@ mod tests {
             &[],
         )
         .is_ok());
-    }
-
-    #[test]
-    fn a_buffered_channel_is_one_way() {
-        let fis = "MemoryRegion ring(0x1000);\nProtectionDomain a(10);\nProtectionDomain b(20);\n";
-        let e = errors(&format!("{fis}Chan c = a <-> b via ring<byte>;"), &[]);
-        assert!(
-            e.contains("channel 'c': a buffered channel is one-way"),
-            "{e}"
-        );
-        assert!(built(&format!("{fis}Chan c = a --> b via ring<byte>;"), &[]).is_ok());
-        assert!(built(&format!("{fis}Chan c = a <-> b;"), &[]).is_ok());
     }
 
     #[test]

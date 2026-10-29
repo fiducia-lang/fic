@@ -28,7 +28,7 @@
 
 use std::path::PathBuf;
 
-use winnow::combinator::{alt, cut_err, delimited, opt, preceded, separated, seq};
+use winnow::combinator::{alt, cut_err, delimited, not, opt, preceded, separated, seq};
 use winnow::error::{AddContext, ContextError, ErrMode, StrContext, StrContextValue};
 
 use winnow::prelude::*;
@@ -215,10 +215,12 @@ fn sync_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
 ///
 /// The `Async` keyword is optional — `Chan` without `Sync` is always async.
 /// The `via` clause is optional; when present it names the backing [`MemoryRegion`]
-/// and the slot type, which every buffer names.
+/// and the slot type, which every buffer names. A buffered channel is one-way:
+/// `via` after `<->` is an error at the `via`.
 /// The trailing `;` is optional.
 fn async_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
-    let (mut decl, span) = seq! {
+    let start = offset(input)?;
+    let mut decl = seq! {
         ChannelDecl {
             _: (ws, opt(reserved(keyword::ASYNC)), ws),
             _: reserved(keyword::CHAN),
@@ -242,24 +244,36 @@ fn async_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
             receiver: cut_err(identifier.map(str::to_string))
                 .context(StrContext::Label("second protection domain")),
             _: ws,
-            buffer: opt(preceded(
-                (reserved(keyword::VIA), ws),
-                cut_err(seq!(ChannelBuffer {
-                    region: identifier.map(str::to_string),
-                    payload: delimited(('<', ws), parse_type, (ws, '>')),
-                }))
-                .context(StrContext::Expected(StrContextValue::Description(
-                    "a buffer and its payload type: `via region<T>`",
-                ))),
-            ))
-                .context(StrContext::Label("channel buffer")),
-            _: opt((";", ws)),
+            buffer: "".value(None),
             span: "".value(0..0usize),
         }
     }
-    .with_span()
     .parse_next(input)?;
-    decl.span = span;
+    decl.buffer = match decl.kind {
+        ChannelKind::AsyncBi => {
+            cut_err(not(reserved(keyword::VIA)))
+                .context(StrContext::Label("channel buffer"))
+                .context(StrContext::Expected(StrContextValue::Description(
+                    "no buffer on a '<->' channel: a buffered channel is one-way, declare it with '-->'",
+                )))
+                .parse_next(input)?;
+            None
+        }
+        _ => opt(preceded(
+            (reserved(keyword::VIA), ws),
+            cut_err(seq!(ChannelBuffer {
+                region: identifier.map(str::to_string),
+                payload: delimited(('<', ws), parse_type, (ws, '>')),
+            }))
+            .context(StrContext::Expected(StrContextValue::Description(
+                "a buffer and its payload type: `via region<T>`",
+            ))),
+        ))
+        .context(StrContext::Label("channel buffer"))
+        .parse_next(input)?,
+    };
+    opt((";", ws)).parse_next(input)?;
+    decl.span = start..offset(input)?;
     Ok(decl)
 }
 
@@ -588,19 +602,18 @@ mod tests {
         );
     }
 
+    // A buffered channel is one-way: `via` after `<->` is rejected at the `via`.
     #[test]
-    fn test_parse_async_channel_bidirectional_typed_buffer() {
+    fn a_bidirectional_channel_has_no_buffer() {
         let input = "Chan c = pd1 <-> pd2 via buf<Packet>;";
-        let mut remaining = LocatingSlice::new(input);
-        let r = async_channel_decl(&mut remaining).unwrap();
-        assert_eq!(r.kind, ChannelKind::AsyncBi);
-        assert_eq!(
-            r.buffer,
-            Some(ChannelBuffer {
-                region: "buf".to_string(),
-                payload: Type::Struct("Packet".to_string()),
-            })
-        );
+        let errors = parse(input).unwrap_err();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        let message = errors[0].message();
+        assert!(message.contains("a buffered channel is one-way"), "{message}");
+        let via = input.find("via").unwrap();
+        assert_eq!(errors[0].span().start, via);
+        // The same declaration with `-->` parses.
+        assert!(parse("Chan c = pd1 --> pd2 via buf<Packet>;").is_ok());
     }
 
     // Guard: payload requires a buffer — `<Type>` without `via buf` must not be silently

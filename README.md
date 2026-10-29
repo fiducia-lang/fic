@@ -41,6 +41,9 @@ fire build demo/datadiode/
 
 # Emit UPPAAL model and verify with verifyta
 fire verify demo/datadiode/
+
+# Remove the generated files (build/, include/gen/)
+fire clean demo/datadiode/
 ```
 
 A minimal `fire.toml`:

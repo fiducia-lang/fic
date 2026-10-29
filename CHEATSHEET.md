@@ -24,7 +24,8 @@ fire --version
 ## `fire` — Build, Run, and Verify
 
 `fire` reads a `fire.toml` manifest and dispatches to a subcommand —
-`build`, `run`, or `verify` (mimicking the `cargo` tools).
+`build`, `run`, `verify`, or `clean` (mimicking the `cargo` tools). Each takes
+the project directory, or runs in the current one when it holds a `fire.toml`.
 
 ### `fire build` — produce the image and the model
 
@@ -71,6 +72,14 @@ fire verify demo/datadiode/ -q path/to/custom.q
 # statistics: `verify contracts …` (exports, transpiled, Silicon's time) and
 # `verify model …` (the first query's verifyta -u state counts, CPU time)
 fire verify demo/datadiode/ -o results.txt
+```
+
+### `fire clean` — remove the generated files
+
+```bash
+# Remove build/ (the image, the model, and anything the UPPAAL GUI saved
+# beside it, such as .ugi layouts) and include/gen/; sources stay
+fire clean demo/datadiode/
 ```
 
 ```bash

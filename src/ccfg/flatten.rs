@@ -307,8 +307,8 @@ mod tests {
                        ProtectionDomain peer(101);\n\
                        Chan c = peer <-> pd;\n\
                        Chan ball = peer <-> pd;\n\
-                       Chan o2d = peer <-> pd via rx<uint8>;\n\
-                       Chan d2i = pd <-> peer via tx<uint8>;";
+                       Chan o2d = peer --> pd via rx<uint8>;\n\
+                       Chan d2i = pd --> peer via tx<uint8>;";
 
     /// The events and guard variables the fixtures use, and an `Init`.
     const DECLS: &str = "hm: bool; full: bool; b: bool;\n\

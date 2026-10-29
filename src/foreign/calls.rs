@@ -136,7 +136,7 @@ evt nested:   io.log(io.peek(1) + 1);
 proc Init() { ball!(io.first() as uint8) -> Skip; }
 @bind(microkit.notified)
 proc Notified() {
-    ball?x -> say_ping -> tally -> Skip;
+    back?x -> say_ping -> tally -> Skip;
     [io.keep_playing(rounds) != 0 && io.done() == 0] ball!0 -> Notified()
  default Skip;
 }
@@ -155,9 +155,10 @@ proc Notified() {
 
     #[test]
     fn finds_calls_with_their_usage() {
-        let fis = "MemoryRegion court(0x1000);\n\
+        let fis = "MemoryRegion court(0x1000);\nMemoryRegion back_court(0x1000);\n\
                    ProtectionDomain ping(100); ProtectionDomain pong(101);\n\
-                   Chan ball = ping <-> pong via court<uint8>;";
+                   Chan ball = ping --> pong via court<uint8>;\n\
+                   Chan back = pong --> ping via back_court<uint8>;";
         let (tast, _) = built_with(fis, &[("ping", PROGRAM)], "pingpong.pnk", PNK).expect("builds");
         let body = &tast.bodies[PdId::new(0)];
         let summary: Vec<(&str, Usage)> = call_sites(body)

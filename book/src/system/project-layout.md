@@ -9,7 +9,6 @@ datadiode/
     eth_outer.fi      the program of protection domain eth_outer
     dd.fi             the program of protection domain dd
     eth_inner.fi      the program of protection domain eth_inner
-    c/channel.h       a file a .fi imports
     fire.toml         read by fire, not by fic
 ```
 

@@ -14,6 +14,8 @@ const FOREIGN_EXTENSIONS: &[&str] = &["pnk", "c", "h", "rs"];
 
 /// Where `fic` writes its generated headers: not sources.
 const GENERATED: &str = "include/gen";
+/// The hand-written system property specifications: the query files.
+const SPEC: &str = "spec";
 
 /// Everything `fire` needs to know about one project.
 pub struct Project {
@@ -105,6 +107,28 @@ impl Project {
             eprintln!("  \u{2713} removed {}", include.display());
         }
         Ok(())
+    }
+
+    /// The query files `fire verify` checks: every `.q` in the project's
+    /// `spec/` directory, in name order. They are hand-written, so `clean`
+    /// never touches them.
+    pub fn queries(&self) -> Result<Vec<PathBuf>> {
+        let dir = self.sources.src.join(SPEC);
+        let mut found: Vec<PathBuf> = match fs::read_dir(&dir) {
+            Ok(entries) => entries
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.extension().is_some_and(|x| x == "q"))
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+        found.sort();
+        if found.is_empty() {
+            bail!(
+                "no query files found: write <name>.q in {} or pass -q <QUERY_FILE>",
+                dir.display()
+            );
+        }
+        Ok(found)
     }
 
     /// The UPPAAL model `fire build` writes and `fire verify` checks: the

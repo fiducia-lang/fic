@@ -1,8 +1,8 @@
-//! `verifyta`, the model checker: runs the UPPAAL query file against the
+//! `verifyta`, the model checker: runs each UPPAAL query file against the
 //! emitted XTA model and turns its output into one pass/fail row per query,
 //! with a counterexample trace on a failure.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{bail, Context, Result};
@@ -13,7 +13,8 @@ use crate::verify::{print_row, CheckResult, Report, Verifier};
 pub struct ModelChecker<'a> {
     pub path: Option<&'a str>,
     pub args: &'a [String],
-    pub query: &'a Path,
+    /// Every query file to check, each against the same model.
+    pub queries: &'a [PathBuf],
 }
 
 impl Verifier for ModelChecker<'_> {
@@ -30,33 +31,46 @@ impl Verifier for ModelChecker<'_> {
         "verifyta not found — set `path` in [verify.model_checker], $VERIFYTA, or add it to PATH"
             .to_string()
     }
-    fn spec(&self) -> Option<&Path> {
-        Some(self.query)
-    }
 }
 
 impl ModelChecker<'_> {
     pub(crate) fn check(&self, model: &Path, report: &mut Report) -> Result<()> {
-        let q_content = std::fs::read_to_string(self.query)
-            .with_context(|| format!("failed to read {}", self.query.display()))?;
-        let query_texts = extract_query_texts(&q_content);
-
         let verifyta = self.find().inspect_err(|_| {
             report.stat("model", "result: SKIPPED (verifyta not found)");
         })?;
         report.note(format!("  ✓ Running verifyta: {}", verifyta.display()));
-        if let Some(spec) = self.spec() {
-            report.note(format!("  ✓ Query file: {}", spec.display()));
+
+        let mut failed = false;
+        for query in self.queries {
+            failed |= !self.check_file(&verifyta, model, query, report)?;
         }
+        if failed {
+            bail!("one or more queries failed");
+        }
+        Ok(())
+    }
+
+    /// One query file against the model; whether every query held.
+    fn check_file(
+        &self,
+        verifyta: &Path,
+        model: &Path,
+        query: &Path,
+        report: &mut Report,
+    ) -> Result<bool> {
+        let q_content = std::fs::read_to_string(query)
+            .with_context(|| format!("failed to read {}", query.display()))?;
+        let query_texts = extract_query_texts(&q_content);
+        report.note(format!("  ✓ Query file: {}", query.display()));
 
         // -t 0 requests "some trace" (counterexample / witness path); -u the
         // exploration statistics of each formula.
-        let output = Command::new(&verifyta)
+        let output = Command::new(verifyta)
             .arg("-u")
             .arg("-t")
             .arg("0")
             .arg(model)
-            .arg(self.query)
+            .arg(query)
             .args(self.args)
             .output()
             .with_context(|| format!("failed to run {}", verifyta.display()))?;
@@ -64,9 +78,9 @@ impl ModelChecker<'_> {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
 
-        for line in stderr.lines() {
+        for line in stderr.lines().chain(stdout.lines()) {
             let clean = strip_ansi(line);
-            if clean.contains("[error]") {
+            if clean.contains("[error]") || clean.starts_with("License") {
                 report.note(format!("  {clean}"));
             }
         }
@@ -77,10 +91,17 @@ impl ModelChecker<'_> {
             report.stat("model", &first.stat());
         }
 
-        if results.iter().any(|r| !r.satisfied) {
-            bail!("one or more queries failed");
+        // A run that answered fewer formulas than the file holds, or none
+        // (a refused licence, a crash), has proved nothing.
+        if results.len() < query_texts.len() {
+            report.note(format!(
+                "  ✗ verifyta answered {} of {} queries",
+                results.len(),
+                query_texts.len()
+            ));
+            return Ok(false);
         }
-        Ok(())
+        Ok(results.iter().all(|r| r.satisfied))
     }
 }
 

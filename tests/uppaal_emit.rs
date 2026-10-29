@@ -6,7 +6,7 @@
 //! 1. **Snapshot test (always run):** generate the UPPAAL XTA model for
 //!    `demo/pingpong/` via the CLI and assert byte-equality with the
 //!    committed `tests/uppaal/pingpong/expected.xta`. Queries are
-//!    user-authored (`demo/pingpong/pingpong.q`), not generated, so they
+//!    user-authored (`demo/pingpong/spec/pingpong.q`), not generated, so they
 //!    have no snapshot. To regenerate after an intentional change:
 //!
 //!    ```text
@@ -160,12 +160,12 @@ fn run_verifyta(model: &Path, query: &Path, query_index: u32) -> String {
 }
 
 /// Emit the model to a temp file; return it with the fixture's
-/// user-authored query file (`demo/pingpong/pingpong.q`).
+/// user-authored query file (`demo/pingpong/spec/pingpong.q`).
 fn emit_to_temp() -> (PathBuf, PathBuf) {
     let dir = source();
     let out = env::temp_dir().join("fic-xta-pingpong-verifyta.xta");
     run_emit_xta(&dir, &out, false);
-    let q = dir.join(format!("{DEMO}.q"));
+    let q = dir.join("spec").join(format!("{DEMO}.q"));
     assert!(q.exists(), "expected query file at {}", q.display());
     (out, q)
 }
@@ -181,7 +181,7 @@ fn test_pingpong_layout_is_the_same_model() {
     let dir = source();
     let out = env::temp_dir().join("fic-xta-pingpong-layout-verifyta.xml");
     run_emit_xta(&dir, &out, true);
-    let q = dir.join(format!("{DEMO}.q"));
+    let q = dir.join("spec").join(format!("{DEMO}.q"));
     let report = run_verifyta(&out, &q, 0);
     assert!(
         report.contains("Formula is satisfied") && !report.contains("NOT satisfied"),

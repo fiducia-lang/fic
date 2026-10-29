@@ -58,11 +58,11 @@ fire run -o /tmp/my.img demo/datadiode/
 ### `fire verify` — emit UPPAAL model and run verifyta
 
 Queries are user-authored (application-dependent): `fire verify` checks
-`<src>/<name>.q` next to the sources, or the file passed with `-q`.
+every `.q` in `<src>/spec/`, or the file passed with `-q`. The model is rewritten
+from the sources on every run.
 
 ```bash
-# Emit the XTA model (unless `fire build` left it up to date), then run
-# verifyta on <src>/<name>.q
+# Rewrite the XTA model, then run verifyta on each <src>/spec/*.q
 fire verify demo/datadiode/
 
 # Check a different query file
@@ -250,12 +250,12 @@ fic path/to/project/ --emit=xta
 fic path/to/project/ --emit=xta --layout
 
 # Emit and verify in one step (requires verifyta on PATH or $VERIFYTA);
-# checks <src>/<name>.q, or the file passed with -q:
+# checks every <src>/spec/*.q, or the file passed with -q:
 fire verify path/to/project/
 fire verify path/to/project/ -q path/to/custom.q
 
 # Worked example — ping-pong (demo/pingpong/): two PDs bounce a bounded
-# notification. Ships a hand-written pingpong.q proving deadlock-freedom
+# notification. Ships a hand-written spec/pingpong.q proving deadlock-freedom
 # until the rally completes; the model snapshot lives in
 # tests/uppaal/pingpong/expected.xta.
 fire verify demo/pingpong/

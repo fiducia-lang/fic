@@ -19,7 +19,7 @@ fire verify [PROJECT_DIR] [-q <QUERY_FILE>] [-o <OUTPUT_FILE>]
 | Argument / flag | Description |
 |-----------------|-------------|
 | `PROJECT_DIR` | Directory containing `fire.toml`. Defaults to the current directory. |
-| `-q, --query <QUERY_FILE>` | Query file to check (defaults to the hand-written `<src>/<name>.q` next to the sources). |
+| `-q, --query <QUERY_FILE>` | Query file to check (defaults to every hand-written `.q` in `<src>/spec/`). |
 | `-o, --output <OUTPUT_FILE>` | Save the verification report as plain text (the same content printed to stderr, without ANSI color). Written even when the run fails. |
 
 ## Writing queries
@@ -27,8 +27,9 @@ fire verify [PROJECT_DIR] [-q <QUERY_FILE>] [-o <OUTPUT_FILE>]
 Queries are **user-authored** — which properties matter is
 application-dependent, so `fic` emits only the model and you state the
 properties. Write a [UPPAAL query file](https://docs.uppaal.org/language-reference/requirements-specification/)
-named `<name>.q` next to your sources (it is part of the project, so
-commit it). The customary first line is deadlock-freedom:
+in `<src>/spec/` (it is part of the project, so commit it; `fire clean`
+never touches it). `fire verify` runs every `.q` there, against a model it
+rewrites from the sources on each run. The customary first line is deadlock-freedom:
 
 ```text
 /* the system never gets permanently stuck */
@@ -46,15 +47,15 @@ Queries reference the process *instance* names from the emitted model
 
 1. Reads `fire.toml` and resolves the source directory.
 2. Invokes `fic <src> --emit=xta`, writing `build/<name>.xml` (the UPPAAL
-   model) — skipped when it's already newer than every source file,
-   incremental like `fire build`'s own image check.
-3. Locates the query file: the `-q` flag, or `<src>/<name>.q`. Errors
-   if neither exists.
+   model) — rewritten on every run, never reused from an earlier one.
+3. Locates the query files: the `-q` flag, or every `.q` in `<src>/spec/`.
+   Errors if there are none.
 4. Locates `verifyta` — `[verify.model_checker] path` → `$VERIFYTA` → `PATH` —
    and runs it with `-t 0` (request a counterexample / witness trace),
-   the model, the query file, and any `[verify.model_checker] args`.
+   the model, each query file, and any `[verify.model_checker] args`.
 5. Parses the output and prints one PASS / FAIL line per query.
-   Exits non-zero if any query fails.
+   Exits non-zero if any query fails, or if `verifyta` answered fewer
+   queries than a file holds (a refused licence, a crash).
 
 ## Reading the output
 

@@ -112,7 +112,8 @@ fic path/to/project/ --emit=c
 fic path/to/project/ --emit=xta
 
 # Emit and verify in one step (requires verifyta on PATH or $VERIFYTA);
-# checks the hand-written <src>/<name>.q, or the file passed with -q.
+# rewrites the model, then checks every hand-written query in <src>/spec/
+# (*.q), or the file passed with -q.
 # A project that imports Pancake (.pnk) additionally proves each PD's
 # Pancake program against its contracts with pancake2viper first — the
 # model declares each contract as a function (requires as assert, ensures
@@ -120,7 +121,7 @@ fic path/to/project/ --emit=xta
 fire verify path/to/project/
 
 # Worked example — ping-pong (demo/pingpong/). Two PDs bounce a bounded
-# notification; `pingpong.q` proves it is deadlock-free until the rally
+# notification; `spec/pingpong.q` proves it is deadlock-free until the rally
 # completes (ping<->pong is a channel cycle, so WF2 is bypassed via
 # `allow_wf2_cycles` in fire.toml, with `fire verify` as the authority).
 fire verify demo/pingpong/

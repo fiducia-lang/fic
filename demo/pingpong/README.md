@@ -24,7 +24,7 @@ language and verifier.
 | `ping.fi` | The serving side: prints and counts each round with `io.tally`, serves while `io.keep_playing` holds |
 | `pong.fi` | The returning side: returns every ball |
 | `pingpong.c` | The computation, with its ACSL contracts on the definitions |
-| `pingpong.q` | The queries `verifyta` checks |
+| `spec/pingpong.q` | The queries `verifyta` checks |
 
 ### Debug output
 

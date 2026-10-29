@@ -27,7 +27,7 @@ the exports directly.
 | `ping.fi` | The serving side: prints and counts each round with `io.tally`, serves while `io.keep_playing` |
 | `pong.fi` | The returning side: returns every ball |
 | `pingpong.pnk` | Pancake device code — two `export fun`s, both with contracts |
-| `pingpongpan.q` | The four `demo/pingpong` properties, now resting on the contracts |
+| `spec/pingpongpan.q` | The four `demo/pingpong` properties, now resting on the contracts |
 | `fire.toml` | `fire verify`'s config — `[[verify.code_verifier]]` (`language = "pnk"`) is where `pancake2viper` is configured |
 
 There is no C. `ping` prints each round with `dbg`, which `fic` lowers to
@@ -76,7 +76,7 @@ fic demo/pingpongpan/ --check --allow-wf2-cycles
 fic demo/pingpongpan/ --emit=xta
 
 # Proves the contracts with pancake2viper, then checks the model against
-# pingpongpan.q — needs the Pancake toolchain, including PANCAKE2VIPER_CAKE
+# spec/pingpongpan.q — needs the Pancake toolchain, including PANCAKE2VIPER_CAKE
 # at rev 2960 (see CONTRIBUTING.md).
 fire verify demo/pingpongpan/
 

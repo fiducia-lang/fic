@@ -12,18 +12,19 @@ A *protection-domain declaration* introduces one named seL4 Microkit
 protection domain (PD): an isolated thread of execution with its own
 address space, scheduling parameters, and (optionally) one IRQ binding.
 Each `ProtectionDomain` listed in a `.fis` system file pairs with one
-`.fi` program file by name.
+`.fi` program file, `<name>.fi` beside the `.fis`.
 
 ## Fields
 
 - **Name** — `snake_case` identifier. The matching `<name>.fi` file holds
   the PD's mappings, events, and processes.
-- **Priority** — required, range `0..=254`. Out-of-range values are
-  rejected with a parse-time error. Higher numbers run first under the
+- **Priority** — required, range `0..=254` (it is read as a `u8` below 255).
+  Out-of-range values are rejected with a parse-time error. Higher numbers run first under the
   Microkit fixed-priority scheduler.
 - **IRQ** — optional; any value fitting a `u16` parses (no range check is
   enforced by the compiler — pick a number the target board's IRQ
-  controller actually has). When present, the PD is wired to
+  controller actually has), but one IRQ may be claimed by only one PD.
+  When present, the PD is wired to
   receive that hardware interrupt on the reserved `irq` channel and can
   observe it via [`irq?N` / `irq!N`](../items/event-blocks.md#hardware-interrupt-events)
   events.
@@ -39,11 +40,14 @@ The trailing fields are positional: to pin only the period, both `irq`
 ## Validation
 
 - `priority` must be in `0..=254`.
-- A PD name is unique within the system file.
+- A PD name is unique within the system file; a second declaration is an
+  error at the later one.
+- An IRQ number belongs to one PD.
 - A PD that is referenced from a `Channel` or from the `System =`
   composition must be declared.
-- A PD without a corresponding `<name>.fi` is rejected at link time (not
-  at parse time).
+- A PD without a `<name>.fi` beside the `.fis` is an error when the
+  project is loaded, not when the `.fis` is parsed. A `.fi` that no PD
+  names is only a warning, and the file is never opened.
 
 ## Examples
 
@@ -63,8 +67,7 @@ ProtectionDomain monitor(120, 0, 200, 1000);  // priority 120, IRQ 0, 200 µs / 
 ## System composition
 
 A `.fis` file ends with a `System = ...` clause that names the PDs to
-include and their composition operator (currently always `|||`,
-interleave). Every PD referenced in `System` must be declared above:
+include, joined by the interleave operator `|||`, the only composition. Every PD referenced in `System` must be declared above:
 
 ```text
 System = eth_outer ||| dd ||| eth_inner ||| simulate;

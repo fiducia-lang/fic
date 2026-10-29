@@ -84,9 +84,10 @@ proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }
   return to the kernel.
 - Both a `@bind(microkit.init)` **and** a `@bind(microkit.notified)`
   process are **mandatory** for every PD with a program when targeting
-  Microkit (`--emit=c` or image generation) — Microkit invokes both on
-  every PD. See [Boot Initialisation](init-process.md). `--emit=xta`
-  (verification only) does not require them. Other platform entry points
+  Microkit — Microkit invokes both on every PD, and the front end
+  reports a PD that lacks one whatever the output (`--check`, `--emit=xta`,
+  `--emit=c`, an image). See [Boot Initialisation](init-process.md) and
+  [Entry Points](../semantics/entry-points.md). Other platform entry points
   are optional.
 - **Each entry point binds at most one process.** Two processes both
   `@bind(microkit.notified)` is an error — resolution rejects the second

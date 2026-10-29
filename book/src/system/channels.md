@@ -41,7 +41,7 @@ require the unidirectional `-->` form.
   `via packet_buffer_outer<int>` or a declared
   [data-layer struct](data-layer.md) (`via eth_outer_output<Slot>`); a
   raw byte buffer is `via ring<byte>`. The slot type is a struct or a
-  scalar, never an array. is the value the
+  scalar, never an array; it is the value the
   channel carries, `Σ(c)`. Without `via`, the channel is a Microkit
   notification: a pure synchronisation point that carries no value. A
   struct payload is the channel's

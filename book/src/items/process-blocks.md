@@ -27,8 +27,8 @@ Each `proc` declaration introduces one named process; all `proc`
 declarations in the same `.fi` file are mutually visible and may reference
 each other by name.
 
-`proc` definitions must appear **after** all `evt` declarations in the
-same file; the compiler rejects a `proc` that is followed by an `evt`.
+`proc` definitions and `evt` declarations may appear in any order in the
+file.
 
 Following CoreFi paper §4.2, a process expression is one of:
 
@@ -76,6 +76,12 @@ proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }
   process name: the `microkit.init`-bound process becomes `init()` (the
   boot body) and the `microkit.notified`-bound process becomes the
   `notified()` event loop.
+- The process bound to `microkit.notified` must be *receive-headed*: every
+  path at its head, through `[]`, the left of `;` and a helper's body,
+  begins with a receive (`c?x`) or an IRQ await (`irq?N`), with no guard
+  and no `default` at the top. The kernel invokes it for a message, which
+  the head consumes; a handler that could run without one would never
+  return to the kernel.
 - Both a `@bind(microkit.init)` **and** a `@bind(microkit.notified)`
   process are **mandatory** for every PD with a program when targeting
   Microkit (`--emit=c` or image generation) — Microkit invokes both on
@@ -137,7 +143,20 @@ e -> P()                // event prefix
 c?x -> ...              // channel-event prefix
 ```
 
-The optional `default` arm is taken when no branch's guard succeeds.
+A branch that is bare `Skip`, `Div` or a variable declaration is a parse
+error: it is always enabled, so it discriminates nothing. A branch that is
+a sequence is judged by its first item.
+
+The optional `default` arm is taken when no branch's guard succeeds. It
+needs no discriminator of its own, but when a choice has a `default`, no
+branch may begin with a receive (`c?x`, `irq?N`), through guards and
+nested plain choices: a guard cannot see that a buffer is empty, so the
+default could fire while a message waits.
+
+```text
+// Rejected: the second branch begins with a receive, and a default follows.
+[ready] c! -> Skip [] c? -> Skip default Skip;
+```
 
 ### Examples
 
@@ -158,13 +177,15 @@ proc Reply(pkt: int) {
 ## Guards
 
 ```text
-Guard ::= ident | '!' ident
+Guard ::= Expr   -- boolean-shaped: comparison, &&, ||, !, a boolean
+                 -- variable, call or field access; not arithmetic
 ```
 
-A *guard* gates the next process expression on a boolean variable. Today
-the parser accepts only `[var]` (variable read) and `[!var]` (negation);
-the variable must be a [global](variable-declarations.md) declared in the
-same `.fi` file. The guard binds tighter than `[]`:
+A *guard* gates the next process expression on a boolean
+[expression](../expressions.md): `[rounds < 3]`, `[!ready]`,
+`[io.keep_playing(rounds) != 0]`. A guard whose top node is arithmetic (`[a + b]`),
+an integer literal or `sizeof` is rejected; arithmetic inside a comparison
+(`[a + b == c]`) is fine. The guard binds tighter than `[]`:
 
 ```text
 [b] e -> P [] e2 -> Q   ≡   ([b] (e -> P)) [] (e2 -> Q)
@@ -172,12 +193,20 @@ same `.fi` file. The guard binds tighter than `[]`:
 
 The guard applies only to the first branch.
 
-> 🚧 *Full boolean / relational guard expressions (`[x == 3]`, `[x && y]`,
-> etc.) land with the [expression grammar](../expressions.md) — see
-> [#105]. Until then, decompose with intermediate globals if a guard
-> needs richer logic.*
+## Recursion
 
-[#105]: https://github.com/fiducia-lang/fic/issues/105
+A process refers to itself, or to another process, only in *tail
+position*: as the last thing it does, so the reference is a jump back to
+that process's head and the control graph stays finite. A reference
+followed by more work is rejected:
+
+```text
+proc Notified() { ball? -> Notified(); tally -> Skip; }   // error: non-tail
+proc Notified() { ball? -> tally -> Notified(); }         // ok
+```
+
+Inside a non-final operand of `;`, no enclosing process may be referenced:
+its continuation would need a return stack.
 
 ## Sequential composition
 
@@ -227,13 +256,13 @@ proc Stuck() { Div; }
 - Argument lists for `ProcessRef` and computation-event references are
   restricted to identifiers. Channel-receive RHS accepts identifiers *or*
   integer literals (so `irq?159` parses).
-- Guards accept `[var]` / `[!var]` only.
 - Currently only variable declarations (`x: int;`) are permitted as inline
   body items alongside process expressions. Assignment statements and external
   calls must live in `evt` declarations. This restriction is planned to be
   lifted: future versions will allow statements directly in `proc` bodies,
   with flexible interleaving of statements and process expressions.
-- Recursion is modeled as a sub-process call by name.
+- Recursion is modeled as a sub-process call by name, in tail position
+  only (see [Recursion](#recursion)).
 - A receive binder does not reach a referenced process: pass it as an
   argument, `c?x -> Drain(x)` with `proc Drain(x: T)` (see
   [Scopes](variable-declarations.md#scopes)). An entry point (`@bind`)

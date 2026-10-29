@@ -11,10 +11,8 @@ An *event declaration* introduces one named atom of computation at the
 top level of a `.fi` file using the `evt` keyword. Processes reference
 it by name on the left of a prefix (`my_event -> ...`).
 
-`evt` declarations must appear **before** any `proc` definition in the
-same file; the compiler rejects an `evt` that follows a `proc` with a
-diagnostic. (Single-pass files are scannable top-to-bottom: all events
-visible before the processes that use them.)
+`evt` declarations and `proc` definitions may appear in any order in a
+`.fi` file: a process can use an event declared below it.
 
 Computation events are one of three event kinds in CoreFi (paper §4.2);
 the other two — *channel events* (`c?x` / `c!e`, or `c?` / `c!`) and *hardware-interrupt
@@ -106,8 +104,8 @@ evt ack.|chan: int|.|slot: int|:                // chained carriers (equivalent)
 syntax uses pipes (`.|...|`) — chosen over parentheses so the visual
 boundary is distinct from sub-process parameter lists. Multiple carriers
 may be **grouped** in a single `.|x: int, y: int|` clause or **chained**
-across multiple `.|x: int|.|y: int|` clauses; both forms parse to the
-same `Vec<(Type, String)>` and behave identically.
+across multiple `.|x: int|.|y: int|` clauses; both forms behave
+identically.
 
 Inside the body, carriers are read like any other variable: passed to
 external calls (`eth.handle_rx(idx)`) or read in expressions
@@ -125,6 +123,26 @@ the system's constants, never a process variable; lookup and shadowing
 are in [Scopes](variable-declarations.md#scopes). To carry
 mutable state across event invocations, use a [global](variable-declarations.md);
 to carry mutable scratch within one invocation, declare a local variable.
+
+### Referencing an event
+
+```text
+EventRef ::= ident ('.' ident)*
+```
+
+A process runs an event by naming it, followed by one `.ident` per
+carrier, written without whitespace around the dots. The identifiers are
+the process's own variables (a parameter, a receive binder, a declaration
+or a global), supplied in the order the event declares its carriers:
+
+```text
+evt forward.|pkt: Slot|: { ... }
+evt ack.|chan: int, slot: int|: eth.ack_slot(chan, slot);
+
+proc Relay(pkt: Slot, c: int, s: int) {
+    forward.pkt -> ack.c.s -> Skip;
+}
+```
 
 ### Examples
 
@@ -223,7 +241,9 @@ IRQEvent ::= 'irq' '?' integer_literal       // irq?N — await
 A *hardware-interrupt event* is a special-cased channel event on the
 reserved channel name `irq`. The integer is the IRQ number declared on
 the [protection domain](../system/protection-domains.md). `irq?N` blocks
-until the IRQ fires; `irq!N` acknowledges the IRQ back to the kernel.
+until the IRQ fires; `irq!N` acknowledges the IRQ back to the kernel. The
+literal is not checked against the IRQ the protection domain declares: a
+mismatch is not reported.
 
 Like channel events, IRQ events appear only inside process expressions
 and have no top-level declaration:

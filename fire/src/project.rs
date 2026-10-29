@@ -84,6 +84,29 @@ impl Project {
             .with_context(|| format!("could not create build dir: {}", self.build_dir.display()))
     }
 
+    /// Remove what `fire` and `fic` generate: `build/` (and so anything the
+    /// UPPAAL GUI saved beside the model) and `include/gen/`, then
+    /// `include/` if that leaves it empty. A directory that is not there is
+    /// skipped.
+    pub fn clean(&self) -> Result<()> {
+        let src = &self.sources.src;
+        let generated = src.join(GENERATED);
+        for dir in [&self.build_dir, &generated] {
+            if dir.is_dir() {
+                fs::remove_dir_all(dir)
+                    .with_context(|| format!("could not remove {}", dir.display()))?;
+                eprintln!("  \u{2713} removed {}", dir.display());
+            }
+        }
+        let include = src.join("include");
+        if include.is_dir() && fs::read_dir(&include)?.next().is_none() {
+            fs::remove_dir(&include)
+                .with_context(|| format!("could not remove {}", include.display()))?;
+            eprintln!("  \u{2713} removed {}", include.display());
+        }
+        Ok(())
+    }
+
     /// The UPPAAL model `fire build` writes and `fire verify` checks: the
     /// textual form verifyta reads.
     pub fn model(&self) -> PathBuf {

@@ -26,6 +26,7 @@ Subcommands:
   build   Build a Microkit image and its UPPAAL model
   run     Build a Microkit image and launch it on QEMU or hardware
   verify  Emit a UPPAAL model and run verifyta on it
+  clean   Remove a project's generated files
 
 Environment variables (build, run):
   FIRE_FIC        Override the path to the `fic` binary
@@ -111,6 +112,16 @@ enum Command {
         /// Save the verification report (plain text) to this file
         #[arg(short, long, value_name = "OUTPUT_FILE")]
         output: Option<PathBuf>,
+    },
+
+    /// Remove a project's generated files.
+    ///
+    /// Removes `build/` (the image, the model, and anything the UPPAAL GUI
+    /// saved beside it, such as `.ugi` layouts) and `include/gen/`, then
+    /// `include/` if that leaves it empty. Sources are never touched.
+    Clean {
+        /// Directory containing `fire.toml` (defaults to current directory)
+        project_dir: Option<PathBuf>,
     },
 }
 
@@ -214,6 +225,8 @@ fn main() -> Result<()> {
                 other => bail!("unknown run.mode \"{other}\" (expected: qemu, hardware)"),
             }
         }
+
+        Command::Clean { project_dir } => Project::load(project_dir)?.clean()?,
 
         Command::Verify {
             project_dir,

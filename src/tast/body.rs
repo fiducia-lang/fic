@@ -472,7 +472,7 @@ mod tests {
         Chan uni = a --> b via ring<Slot>;
         Chan bi = a <-> b;
         Chan far = b --> c;
-        Chan bbuf = a <-> b via ring2<uint8>;";
+        Chan bbuf = a --> b via ring2<uint8>;";
 
     /// The diagnostics of program `pd`'s `rest`, around the entry points.
     fn errors(pd: &str, rest: &str) -> Vec<String> {

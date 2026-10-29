@@ -318,7 +318,7 @@ mod tests {
         // `bc` buffered too, its payload a scalar.
         let fis = FIS.replace(
             "Chan bc = b <-> c;",
-            "MemoryRegion ring2(0x1000);\n Chan bc = b <-> c via ring2<uint8>;",
+            "MemoryRegion ring2(0x1000);\n Chan bc = c --> b via ring2<uint8>;",
         );
         let (tast, _) = built(
             &fis,

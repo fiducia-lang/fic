@@ -37,3 +37,18 @@
 # Semantics
 
 - [Entry Points](semantics/entry-points.md)
+
+---
+
+# Foreign Functions
+
+- [Foreign Functions](ffi/foreign-functions.md)
+- [Contracts](ffi/contracts.md)
+- [Generated Headers](ffi/generated-headers.md)
+
+---
+
+# Checks
+
+- [Well-Formedness](checks/well-formedness.md)
+- [Information Flow](checks/information-flow.md)

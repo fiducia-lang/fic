@@ -97,7 +97,8 @@ bidirectional channel adds the edge in both directions, so every `<->`
 channel fails the check unless `--allow-wf2-cycles` is given (or
 `allow_wf2_cycles = true` in `fire.toml`), which defers deadlock-freedom to
 an external authority such as `fire verify`. The demos `pingpong` and
-`pingpongpan` use `<->` this way.
+`pingpongpan` use `<->` this way. See [Well-Formedness](../checks/well-formedness.md#wf2-the-channel-dependency-graph-is-acyclic)
+for the check and its error.
 
 ## Limitations
 

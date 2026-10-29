@@ -7,7 +7,6 @@ Design and reference material for the Fiducia language and its compiler, `fic`. 
 | File | What it is |
 |---|---|
 | [corefi.pdf](corefi.pdf) | The CoreFi paper: the core calculus, its syntax and semantics |
-| [fiducia.pdf](fiducia.pdf) | *Fiducia: Formalisation* (January 2026): the language and its type system as first formalised |
 | [fiducia_arc_current.png](fiducia_arc_current.png) | What `fic` implements today: the inputs, the passes, and the verification and image outputs |
 | [glossary.md](glossary.md) | The design vocabulary used in issues, PRs, the tech report and the source |
 

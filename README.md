@@ -132,10 +132,10 @@ fire verify demo/pingpong/
 fire verify demo/pingpongpan/
 
 # Generate a bootable Microkit image (fic's default mode) — each PD's
-# event loop is C generated from its .fi; only .h/.c imports are linked in
-# today (.pnk is read and its contracts checked, but not yet built into the
-# image; .rs has no reader yet) — --check already verifies every
-# alias.fn() call against the imported header's exported prototypes
+# event loop is C generated from its .fi; imported .h/.c files are linked
+# in and imported .pnk files are compiled by CakeML into the image (.rs has
+# no reader yet) — --check already verifies every alias.fn() call against
+# the imported header's exported prototypes
 fic path/to/project/ --board=qemu_virt_aarch64 --build-profile=debug -o output.img
 
 # Target a specific platform (optional; errors if unsupported). Omit to
@@ -183,8 +183,6 @@ Syntax highlighting, syntax-error diagnostics and hover for `.fis` and `.fi` fil
    ```
 
 ## Publications
-
-- [CoreFi](devdoc/corefi.pdf) \[submitted to OOPSLA26\]
 
 ## Version History
 

@@ -1,11 +1,12 @@
 # Data Layer: Structs and Constants
 
 ```text
-StructDecl ::= 'struct' UIdent '{' Field* '}'
+StructDecl ::= 'struct' ident '{' Field* '}'
 Field      ::= ident ':' Type ';'
-Type       ::= ScalarType | Type '[' ArrayLen ']'
-ArrayLen   ::= integer-literal | CONST_NAME
-ConstDecl  ::= 'const' UPPER_IDENT ':' Type '=' Expr ';'
+Type       ::= BaseType ('[' ArrayLen ']')?
+BaseType   ::= ScalarType | ident            // ident names a declared struct
+ArrayLen   ::= integer-literal | ident       // ident names a declared constant
+ConstDecl  ::= 'const' ident ':' Type '=' Expr ';'
 ```
 
 The *data layer* is the system-wide vocabulary of payload struct types
@@ -38,16 +39,24 @@ const RING_BYTES: int = 64 * sizeof(Packet);
 - **No recursion**: a struct may not contain itself, directly or
   indirectly. This guarantees `sizeof` is computable at compile time by
   recursive field traversal.
-- Fields must have **fixed-width** types (`uint32`, not `int`; arrays of
-  fixed-width elements) so the layout is well-defined.
+- Fields must have **fixed-width** types so the layout is well-defined:
+  `int`, `uint` and `Address` have no fixed size and are rejected in a
+  struct (`uint32`, not `uint`), as is a struct nesting one that has none.
+  An array has one length: `T[N]`, not `T[N][M]`.
+- Field names within a struct are distinct.
+- Layout is **packed**, fields in declaration order with no padding.
+  The generated headers assert it (a `_Static_assert` on each struct's
+  size in `types.h`), so a C compiler that would pad the struct differently
+  fails the build; order fields so the natural C layout is the packed one.
 - Struct names are usable wherever a type is expected — variable
   declarations, [typed channel buffers](channels.md) (`via buf<Packet>`),
   and `sizeof`.
 
 ## Constants
 
-- Names use `SCREAMING_SNAKE_CASE` by convention; a declared type is
-  required.
+- Names use `SCREAMING_SNAKE_CASE` by convention (any identifier is
+  accepted); a declared type is required. Unlike a struct field, a
+  constant may have an unsized type such as `int` or `uint`.
 - The right-hand side is a full [expression](../expressions.md), folded
   at **compile time** (rustc-style, before any lowering). The const
   subset covers: literals, references to *previously declared*
@@ -59,7 +68,7 @@ const RING_BYTES: int = 64 * sizeof(Packet);
 - The folded value must match the declared type (`bool` constants take
   boolean values; integer-family types take integers).
 
-## Structs are the `.fis`'s
+## One home for structs
 
 Every struct is declared in the `.fis`. A program names them as any
 other type, for its locals and body variables, and so do the C and
@@ -71,8 +80,10 @@ Pancake, `include/gen/types.pnk`), included as `"gen/types.h"` with
 
 ## Global state
 
-The data layer declares *types and constants*, not mutable state. In
-CoreFi, shared global state is exactly the channel-buffer view: mutable
+The data layer declares *types and constants*, not mutable state. A
+program's own variables are its protection domain's state (see
+[Variable Declarations](../items/variable-declarations.md)); state shared
+across domains is exactly the channel-buffer view: mutable
 data lives in declared [memory regions](memory-regions.md), mapped
 explicitly into the PDs that may touch it and labelled for information
 flow. A shared scalar is a typed slot of a declared region — never an

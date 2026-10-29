@@ -18,16 +18,20 @@ they are pure topology and carry no per-PD program logic.
 ## Fields
 
 - **Security label** (optional, defaults to `Low`). Tags information-flow
-  level. `High` regions can be mapped only into PDs that themselves carry
-  flow restrictions consistent with the `flows_to` lattice — see
-  [Information-flow labels](../items/imports-and-mappings.md#information-flow-labels).
+  level. The one rule is on mappings: a mapping's label must be at least
+  its region's, so a `High` region is never mapped at `Low`; protection
+  domains carry no labels. See
+  [Information-flow labels](../items/imports-and-mappings.md#information-flow-labels);
+  a dedicated chapter on the check is planned.
 - **Name** — `snake_case` identifier; the same name is referenced from
   `Mapping` declarations in `.fi` files.
 - **Size** — required, hex literal, in bytes. Must be a multiple of the
-  region's page size (validation runs post-parse and reports a `size not
-  aligned` error if not).
+  region's page size; the parser rejects a size that is not.
 - **Page size** — optional, defaults to `0x1000` (4 KiB). The other accepted
-  value is `0x200000` (2 MiB / Large).
+  value is `0x200000` (2 MiB / Large). The slot may be left empty to give
+  a physical address alone (`MemoryRegion mmio(0x1000, , 0xfe000000);`),
+  and any other value is not an error: it silently falls back to 4 KiB, so
+  a mistyped page size changes which alignment is checked.
 - **Physical address** — optional. When present, must be aligned to the
   region's page size. Used for device MMIO regions (clock controller,
   ethernet registers) where the seL4 loader maps a fixed physical frame
@@ -47,14 +51,21 @@ High MemoryRegion eth_clk(0x1000, 0x1000, 0x5b200000);   // High MMIO
 
 ## Validation
 
-The following checks run after parsing:
+Two checks run in the parser, each reported at the declaration:
 
-1. `size` is a positive multiple of `page_size`.
+1. `size` is a multiple of `page_size`.
 2. `phys_addr` (if present) is aligned to `page_size`.
-3. The region name is unique within the system file.
 
-A region is referenced from `.fi` files by its name; the validator confirms
+Resolution then checks that the region name is unique within the system
+file. A region is referenced from `.fi` files by its name; the validator confirms
 each `Mapping`'s `mem_region` points at a declared `MemoryRegion`.
+
+## Channel buffers
+
+A region named in a channel's [`via` clause](channels.md#fields) is a
+channel buffer. It is mapped into both endpoint PDs implicitly, backs one
+channel only, and must not also appear in an explicit `Mapping`; each of
+these is an error otherwise. Any other region may be mapped by several PDs.
 
 ## Examples
 
@@ -71,7 +82,7 @@ Low MemoryRegion eth_outer_register(0x1000, 0x1000, 0xf000000);
 // 64 KiB device register window.
 Low MemoryRegion eth0(0x10000, 0x10000, 0x5b040000);
 
-// High-side region (any access from a Low PD will be rejected by the
+// High-side region (a `Low` mapping of it is rejected by the
 // information-flow check).
 High MemoryRegion eth_clk(0x1000, 0x1000, 0x5b200000);
 ```

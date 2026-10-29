@@ -170,7 +170,7 @@ plus the deploy-on-`main` workflow.
 
 ## Editor Support
 
-Syntax highlighting and real-time diagnostics for `.fis` and `.fi` files in VSCode and Cursor.
+Syntax highlighting, syntax-error diagnostics and hover for `.fis` and `.fi` files in VSCode and Cursor. Resolution and type errors are reported by `fic --check` and `fire build`, not yet in the editor.
 
 1. Download `fic-lsp` and `fiducia-<version>.vsix` from the [latest release](https://github.com/fiducia-lang/fic/releases).
 2. Install the extension:

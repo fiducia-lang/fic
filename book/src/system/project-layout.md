@@ -47,9 +47,10 @@ unless `-o` says so:
 
 | Path | Written by | Holds |
 | ---- | ---------- | ----- |
-| `include/gen/types.h` | every run that reads the project | the data layer as C: structs with `_Static_assert` layout checks, constants |
+| `include/gen/types.h` | `fic`, `--check` included | the data layer as C: structs with `_Static_assert` layout checks, constants |
 | `include/gen/types.pnk` | the same, when a program imports Pancake | the same constants and structs for Pancake |
 | `build/` | `--emit=c`, `fire build`, `fire verify` | the generated C (`build/gen/`), the image and the UPPAAL model |
+| `<dir>.xta`, `<dir>.dot` | `fic --emit=xta`, `--emit=dot` | the UPPAAL model and the topology graph, named after the project directory `<dir>` |
 
 Both are generated on every run and are not to be edited or committed.
 `fire clean` removes `build/` and `include/gen/`, and `include/` if that

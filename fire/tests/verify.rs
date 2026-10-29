@@ -31,6 +31,16 @@ fn fic() -> Option<PathBuf> {
     beside.exists().then_some(beside)
 }
 
+/// The files directly in `from`, copied into `to`.
+fn copy_files(from: &Path, to: &Path) {
+    for entry in fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            fs::copy(&path, to.join(path.file_name().unwrap())).unwrap();
+        }
+    }
+}
+
 /// A fixture project copied to a fresh temporary directory: `fire` writes
 /// `include/gen/` and `build/` into the project, and the source tree may
 /// be read-only. `fire.toml` names the C verifier, as `demo/pingpong`'s does.
@@ -41,11 +51,11 @@ fn fresh_project(fixture: &str) -> PathBuf {
     let dir = env::temp_dir().join(format!("fire-{fixture}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    for entry in fs::read_dir(&src).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_file() {
-            fs::copy(&path, dir.join(path.file_name().unwrap())).unwrap();
-        }
+    copy_files(&src, &dir);
+    // The queries live in the project's `spec/`.
+    if src.join("spec").is_dir() {
+        fs::create_dir_all(dir.join("spec")).unwrap();
+        copy_files(&src.join("spec"), &dir.join("spec"));
     }
     fs::write(
         dir.join("fire.toml"),

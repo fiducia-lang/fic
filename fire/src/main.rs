@@ -94,9 +94,9 @@ enum Command {
     /// Emit a UPPAAL model via `fic --emit=xta` and run `verifyta` on it.
     ///
     /// Reads `fire.toml` from `PROJECT_DIR` to locate the source directory,
-    /// emits `build/<name>.xta` (skipped when already up to date, like
-    /// `fire build`'s image), then runs verifyta on the user-authored query
-    /// file and pretty-prints per-query PASS/FAIL results. When the project
+    /// rewrites `build/<name>.xta` from the sources on every run, then runs
+    /// verifyta on every query file in `<src>/spec/` (or the one passed with
+    /// `-q`) and pretty-prints per-query PASS/FAIL results. When the project
     /// has any Pancake (`.pnk`) files, the project's combined Pancake
     /// program is first verified against its contracts with pancake2viper —
     /// the model assumes those contracts, so both halves must pass. Pass
@@ -105,7 +105,7 @@ enum Command {
         /// Directory containing `fire.toml` (defaults to current directory)
         project_dir: Option<PathBuf>,
 
-        /// Query file to check (defaults to `<src>/<name>.q` next to the sources)
+        /// Query file to check (defaults to every `.q` in `<src>/spec/`)
         #[arg(short, long, value_name = "QUERY_FILE")]
         query: Option<PathBuf>,
 
@@ -165,12 +165,12 @@ fn build_image(project: &Project, output: Option<PathBuf>) -> Result<PathBuf> {
 /// XML beside it; each skipped when newer than every source.
 fn build_models(project: &Project, layout: bool) -> Result<()> {
     let model = project.model();
-    if verify::build_model(&project.sources, &model, false)? {
+    if verify::build_model(&project.sources, &model, false, false)? {
         eprintln!("  \u{2713} model up to date: {}", model.display());
     }
     if layout {
         let laid_out = project.laid_out_model();
-        if verify::build_model(&project.sources, &laid_out, true)? {
+        if verify::build_model(&project.sources, &laid_out, true, false)? {
             eprintln!(
                 "  \u{2713} laid-out model up to date: {}",
                 laid_out.display()
@@ -239,26 +239,15 @@ fn main() -> Result<()> {
 
             let model = project.model();
 
-            let query = if let Some(q) = query {
-                q
-            } else {
-                let conventional = project
-                    .sources
-                    .src
-                    .join(format!("{}.q", config.project.name));
-                if !conventional.exists() {
-                    bail!(
-                        "no query file found: write {} or pass -q <QUERY_FILE>",
-                        conventional.display()
-                    );
-                }
-                conventional
+            let queries = match query {
+                Some(q) => vec![q],
+                None => project.queries()?,
             };
 
+            // Verification never trusts an earlier model: the model is
+            // rewritten from the sources on every run.
             eprintln!("fire: verifying {}", config.project.name);
-            if verify::build_model(&project.sources, &model, false)? {
-                eprintln!("  \u{2713} model up to date: {}", model.display());
-            }
+            verify::build_model(&project.sources, &model, false, true)?;
             let (model_checker_path, model_checker_args, code_verifiers) =
                 match config.verify.as_ref() {
                     Some(v) if v.model_checker.mode != "verifyta" => {
@@ -281,7 +270,7 @@ fn main() -> Result<()> {
                 verify::ModelChecker {
                     path: model_checker_path,
                     args: model_checker_args,
-                    query: &query,
+                    queries: &queries,
                 },
                 &verify::CodeVerifiers::from_sections(&project.sources, code_verifiers),
                 output.as_deref(),

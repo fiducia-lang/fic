@@ -33,6 +33,7 @@ pub struct ChannelBuffer {
 /// | Sync unidirectional | `Sync Chan name = sender --> receiver;` | sender → receiver only | sync call/reply |
 ///
 /// The `Async` keyword is optional for async channels; `Chan` without `Sync` is always async.
+/// A channel with a buffer (`via region<T>`) must be `-->`; `<->` carries no buffer.
 /// The trailing `;` is optional.
 ///
 /// ```text

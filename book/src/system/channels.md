@@ -44,6 +44,8 @@ require the unidirectional `-->` form.
   scalar, never an array; it is the value the
   channel carries, `Σ(c)`. Without `via`, the channel is a Microkit
   notification: a pure synchronisation point that carries no value. A
+  buffered channel is one-way: `via` requires `-->`, and `<->` with `via`
+  is rejected. A
   struct payload is the channel's
   **communication type**, a [data-layer struct](data-layer.md), and the C
   backend types receive binders from it (`o2d?pkt` declares
@@ -69,7 +71,7 @@ Chan d2i = dd <-> eth_inner;
 Async Chan s2o = simulate <-> eth_outer;
 
 // Buffer-backed channel, typed slot.
-Chan packet = eth_outer <-> eth_inner via packet_buffer_outer<int>;
+Chan packet = eth_outer --> eth_inner via packet_buffer_outer<int>;
 
 // Buffer-backed, raw bytes.
 Chan ring = eth_outer --> eth_inner via ring_buffer_outer<byte>;

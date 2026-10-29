@@ -33,7 +33,8 @@ param     ::= ident ':' type
 | `X \| Y`    | Either `X` or `Y`. Listed alternatives appear on separate lines for readability when the disjunction is long. |
 | `(X Y)`     | Grouping; otherwise meta-operators bind tighter than juxtaposition. |
 
-Literals in a production are named by their lexical class:
+Literals in a production are named by their lexical class (the
+[lexical structure](lexical-structure.md) has the full rules):
 
 | Name             | Matches                                                          |
 |------------------|------------------------------------------------------------------|

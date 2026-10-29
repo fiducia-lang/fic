@@ -56,7 +56,11 @@ expression language:
 - [**Expressions**](expressions.md) — the expression language available to
   carriers, guards, and send payloads.
 
-Not yet covered here: the lexical structure, the type system as a whole,
+The lexical structure, the types and the project layout have their own
+chapters ([Lexical Structure](lexical-structure.md), [Types](types.md),
+[Project Layout](system/project-layout.md)), as do [debug
+output](items/debug-output.md) and the platform [entry
+points](semantics/entry-points.md). Not yet covered here:
 foreign-function contracts and the well-formedness and information-flow
 checks beyond what the items above state. Until those chapters land, the
 inline `///` doc comments in `src/parser/` and `src/tast/` are the

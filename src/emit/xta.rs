@@ -4,7 +4,7 @@
 //! The text is what the model prints of itself; the XML is the one
 //! container that carries coordinates.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::{self, Write as _};
 use std::fs;
 use std::io;
@@ -39,19 +39,51 @@ pub fn laid_out(nta: &Nta) -> String {
     xml
 }
 
-/// Horizontal distance between depths, vertical between branches.
+/// Horizontal distance between depths at least, vertical between branches.
 const DX: i32 = 180;
 const DY: i32 = 120;
+/// What the GUI's label font takes per character, and per line.
+const CHAR_W: i32 = 7;
+const LINE_H: i32 = 16;
+/// Clear space kept on both sides of a label.
+const MARGIN: i32 = 60;
+/// How far a self-loop reaches up, and how far apart the loops of one
+/// location sit side by side: wide enough for their labels.
+const LOOP_H: i32 = 70;
+const LOOP_W: i32 = 220;
 /// Where the first location sits.
 const ORIGIN: (i32, i32) = (100, 100);
+
+/// The width the labels of a transition take.
+fn label_width(t: &Transition) -> i32 {
+    [&t.guard, &t.sync, &t.update]
+        .into_iter()
+        .flatten()
+        .map(|l| CHAR_W * i32::try_from(l.chars().count()).unwrap_or(i32::MAX / CHAR_W))
+        .max()
+        .unwrap_or(0)
+}
+
+/// How many labels a transition carries.
+fn label_count(t: &Transition) -> i32 {
+    [&t.guard, &t.sync, &t.update]
+        .into_iter()
+        .flatten()
+        .count()
+        .try_into()
+        .unwrap_or(0)
+}
 
 /// Where each location of a template sits: x by depth from the initial
 /// location, breadth first over the transitions, y by the order of
 /// discovery within a depth; what no transition reaches sits past the
-/// last depth.
+/// last depth. A depth is as far from the next as its widest label
+/// needs, so the labels of one row never meet.
 struct Placement<'a> {
     at: HashMap<&'a str, (i32, i32)>,
     depth: HashMap<&'a str, usize>,
+    /// The locations with a self-loop, whose name moves out of its way.
+    looped: HashSet<&'a str>,
 }
 
 impl<'a> Placement<'a> {
@@ -83,16 +115,40 @@ impl<'a> Placement<'a> {
                 order.push(&loc.id);
             }
         }
+        // The loops above the first row need room to hang, and to the
+        // left of the first column to fan out.
+        let mut loops: HashMap<&str, i32> = HashMap::new();
+        for t in template.transitions.iter().filter(|t| t.source == t.target) {
+            *loops.entry(&t.source).or_default() += 1;
+        }
+        let widest = loops.values().max().copied().unwrap_or(0);
+        let top = ORIGIN.1 + if widest > 0 { 80 } else { 0 };
+        let mut gap = vec![DX; beyond + 1];
+        for t in &template.transitions {
+            let (Some(&from), Some(&to)) =
+                (depth.get(t.source.as_str()), depth.get(t.target.as_str()))
+            else {
+                continue;
+            };
+            if to > from {
+                gap[from] = gap[from].max(label_width(t) + 2 * MARGIN);
+            }
+        }
+        let left = ORIGIN.0 + (widest - 1).max(0) * LOOP_W / 2;
+        let mut column = vec![left; beyond + 1];
+        for d in 1..column.len() {
+            column[d] = column[d - 1] + gap[d - 1];
+        }
         let mut rows: HashMap<usize, i32> = HashMap::new();
         let mut at = HashMap::new();
         for id in order {
             let d = depth[id];
             let row = rows.entry(d).or_insert(0);
-            let x = ORIGIN.0 + DX * i32::try_from(d).unwrap_or(i32::MAX);
-            at.insert(id, (x, ORIGIN.1 + DY * *row));
+            at.insert(id, (column[d], top + DY * *row));
             *row += 1;
         }
-        Placement { at, depth }
+        let looped = loops.keys().copied().collect();
+        Placement { at, depth, looped }
     }
 
     fn at(&self, id: &str) -> (i32, i32) {
@@ -103,6 +159,20 @@ impl<'a> Placement<'a> {
     fn backward(&self, t: &Transition) -> bool {
         self.depth.get(t.target.as_str()) <= self.depth.get(t.source.as_str())
     }
+
+    /// How many depths a backward transition climbs back.
+    fn span(&self, t: &Transition) -> i32 {
+        let of = |id: &str| self.depth.get(id).copied().unwrap_or(0);
+        i32::try_from(of(&t.source).saturating_sub(of(&t.target))).unwrap_or(0)
+    }
+}
+
+/// Where a transition runs: the nails it bends through, and where its
+/// labels go (the nail or midpoint, and whether they hang below it).
+struct Route {
+    nails: Vec<(i32, i32)>,
+    anchor: (i32, i32),
+    below: bool,
 }
 
 type Xml = Writer<Vec<u8>>;
@@ -145,8 +215,16 @@ fn template(w: &mut Xml, t: &Template) -> io::Result<()> {
         w.create_element("init")
             .with_attribute(("ref", t.init.as_str()))
             .write_empty()?;
+        let mut seen: HashMap<(&str, &str), usize> = HashMap::new();
+        let mut group: HashMap<(&str, &str), usize> = HashMap::new();
         for tr in &t.transitions {
-            transition(w, tr, &placement)?;
+            *group.entry((&tr.source, &tr.target)).or_default() += 1;
+        }
+        for tr in &t.transitions {
+            let key = (tr.source.as_str(), tr.target.as_str());
+            let nth = seen.entry(key).or_default();
+            transition(w, tr, &placement, (*nth, group[&key]))?;
+            *nth += 1;
         }
         Ok(())
     })?;
@@ -155,8 +233,13 @@ fn template(w: &mut Xml, t: &Template) -> io::Result<()> {
 
 fn location(w: &mut Xml, loc: &Location, placement: &Placement<'_>) -> io::Result<()> {
     let (x, y) = placement.at(&loc.id);
+    let name = if placement.looped.contains(loc.id.as_str()) {
+        (x - 10, y + 36)
+    } else {
+        (x - 10, y - 34)
+    };
     placed(w, "location", &[("id", &loc.id)], (x, y)).write_inner_content(|w| {
-        placed(w, "name", &[], (x - 10, y - 34)).write_text_content(BytesText::new(&loc.name))?;
+        placed(w, "name", &[], name).write_text_content(BytesText::new(&loc.name))?;
         if let Some(inv) = &loc.invariant {
             placed(w, "label", &[("kind", "invariant")], (x - 10, y + 18))
                 .write_text_content(BytesText::new(&inv.to_string()))?;
@@ -171,22 +254,65 @@ fn location(w: &mut Xml, loc: &Location, placement: &Placement<'_>) -> io::Resul
     Ok(())
 }
 
-fn transition(w: &mut Xml, t: &Transition, placement: &Placement<'_>) -> io::Result<()> {
+/// Route one transition, the `nth` of the `of` that share its ends. Each
+/// of them gets a nail of its own, or they would be one line with the
+/// labels written over each other.
+fn route(t: &Transition, placement: &Placement<'_>, nth: usize, of: usize) -> Route {
     let (sx, sy) = placement.at(&t.source);
     let (tx, ty) = placement.at(&t.target);
-    // A backward edge bends through a nail below the row, a self-loop
-    // through two above; labels sit on the nail, else at the midpoint.
-    let nails: Vec<(i32, i32)> = if t.source == t.target {
-        vec![(sx - 30, sy - 70), (sx + 30, sy - 70)]
+    let (mx, my) = (i32::midpoint(sx, tx), i32::midpoint(sy, ty));
+    let rank = i32::try_from(nth).unwrap_or(0);
+    let fan = i32::try_from(of).unwrap_or(1) - 1;
+    if t.source == t.target {
+        // The loops of a location fan out above it, side by side.
+        let cx = sx + (2 * rank - fan) * LOOP_W / 2;
+        let far = sy - LOOP_H;
+        Route {
+            nails: vec![(cx - 30, far), (cx + 30, far)],
+            anchor: (cx, far),
+            below: false,
+        }
     } else if placement.backward(t) {
-        vec![(i32::midpoint(sx, tx), sy.max(ty) + 90)]
+        // Down, across beneath the row, up: it never crosses the edges
+        // of the row, and nests outward the further it climbs back.
+        let low = sy.max(ty) + 50 + 30 * placement.span(t) + 60 * rank;
+        Route {
+            nails: vec![(sx, low), (tx, low)],
+            anchor: (mx, low),
+            below: true,
+        }
+    } else if fan == 0 {
+        Route {
+            nails: Vec::new(),
+            anchor: (mx, my),
+            below: false,
+        }
     } else {
-        Vec::new()
-    };
-    let (lx, ly) = match nails.as_slice() {
-        [] => (i32::midpoint(sx, tx), i32::midpoint(sy, ty)),
-        [nail] => *nail,
-        [a, b, ..] => (i32::midpoint(a.0, b.0), a.1),
+        // Fan out around the straight line: the first above, the last below.
+        let off = (2 * rank - fan) * 35;
+        Route {
+            nails: vec![(mx, my + off)],
+            anchor: (mx, my + off),
+            below: off > 0,
+        }
+    }
+}
+
+fn transition(
+    w: &mut Xml,
+    t: &Transition,
+    placement: &Placement<'_>,
+    (nth, of): (usize, usize),
+) -> io::Result<()> {
+    let route = route(t, placement, nth, of);
+    let width = label_width(t);
+    let height = LINE_H * label_count(t);
+    // Labels are centred on the anchor, above it or below.
+    let lx = route.anchor.0 - width / 2;
+    let top = if route.below {
+        route.anchor.1 + 6
+    } else {
+        route.anchor.1 - 6 - height
     };
     w.create_element("transition").write_inner_content(|w| {
         w.create_element("source")
@@ -196,17 +322,19 @@ fn transition(w: &mut Xml, t: &Transition, placement: &Placement<'_>) -> io::Res
             .with_attribute(("ref", t.target.as_str()))
             .write_empty()?;
         let labels = [
-            ("guard", &t.guard, -44),
-            ("synchronisation", &t.sync, -28),
-            ("assignment", &t.update, -12),
+            ("guard", &t.guard),
+            ("synchronisation", &t.sync),
+            ("assignment", &t.update),
         ];
-        for (kind, label, dy) in labels {
+        let mut line = 0;
+        for (kind, label) in labels {
             if let Some(label) = label {
-                placed(w, "label", &[("kind", kind)], (lx - 20, ly + dy))
+                placed(w, "label", &[("kind", kind)], (lx, top + LINE_H * line))
                     .write_text_content(BytesText::new(label))?;
+                line += 1;
             }
         }
-        for nail in nails {
+        for nail in route.nails {
             placed(w, "nail", &[], nail).write_empty()?;
         }
         Ok(())
@@ -331,18 +459,63 @@ mod tests {
         });
         assert!(
             xml.contains(
-                "<source ref=\"exit\"/>\n      <target ref=\"a\"/>\n      <nail x=\"460\" y=\"190\"/>"
+                "<source ref=\"exit\"/>\n      <target ref=\"a\"/>\n      <nail x=\"640\" y=\"290\"/>\n      <nail x=\"280\" y=\"290\"/>"
             ),
             "{xml}"
         );
         assert!(
-            xml.contains("<nail x=\"430\" y=\"30\"/>\n      <nail x=\"490\" y=\"30\"/>"),
+            xml.contains("<nail x=\"430\" y=\"110\"/>\n      <nail x=\"490\" y=\"110\"/>"),
             "{xml}"
         );
         assert!(
-            xml.contains("<label kind=\"assignment\" x=\"440\" y=\"18\">tick()</label>"),
+            xml.contains("<label kind=\"assignment\" x=\"439\" y=\"88\">tick()</label>"),
             "{xml}"
         );
+    }
+
+    #[test]
+    fn parallel_edges_and_loops_each_get_a_route_of_their_own() {
+        let mut template = handler();
+        let guarded = |guard: &str| Transition {
+            guard: Some(guard.to_string()),
+            ..edge("b", "exit")
+        };
+        template.transitions.push(guarded("x < 1"));
+        template.transitions.push(Transition {
+            sync: Some("tick!".to_string()),
+            ..edge("c", "c")
+        });
+        template.transitions.push(Transition {
+            sync: Some("tock!".to_string()),
+            ..edge("c", "c")
+        });
+        let xml = laid_out(&Nta {
+            templates: vec![template],
+            ..Nta::default()
+        });
+        // b -> exit twice: one nail above the straight line, one below.
+        assert_eq!(
+            xml.matches("<nail x=\"660\" y=\"145\"/>").count(),
+            1,
+            "{xml}"
+        );
+        assert_eq!(
+            xml.matches("<nail x=\"660\" y=\"215\"/>").count(),
+            1,
+            "{xml}"
+        );
+        // The two loops at c sit side by side, not on top of each other.
+        assert!(xml.contains("<nail x=\"430\" y=\"230\"/>"), "{xml}");
+        assert!(xml.contains("<nail x=\"710\" y=\"230\"/>"), "{xml}");
+    }
+
+    #[test]
+    fn a_wide_label_pushes_the_next_depth_out() {
+        let mut template = handler();
+        template.transitions[1].guard = Some("g".repeat(40));
+        let p = Placement::of(&template);
+        // 40 characters, a margin each side: 280 + 60 + 60 > 180.
+        assert_eq!(p.at("b"), (100 + 180 + 400, 100));
     }
 
     #[test]

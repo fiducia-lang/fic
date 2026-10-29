@@ -1,0 +1,100 @@
+# Well-Formedness
+
+After typing, `fic` checks four structural conditions that no typing rule
+expresses. Each one is a property the later stages rely on, and each is
+reported with the declaration it concerns. They are the checks of the
+CoreFi paper's well-formedness, restricted to what a program text can
+violate: **WF2** over the whole system, and three conditions on process
+bodies. (WF1 and the rest of WF3 are not checked here.)
+
+## WF2: the channel dependency graph is acyclic
+
+A protection domain that receives from another waits for it. Draw an edge
+from each receiver to the sender it waits for: a cycle is a circular wait,
+a deadlock by construction. A unidirectional channel contributes one edge,
+receiver to sender; a bidirectional channel (`<->`) contributes both, so
+**every bidirectional channel fails WF2**. Parallel channels between one
+ordered pair of PDs are one edge.
+
+```text
+error: WF2 violation: channel dependency graph contains a cycle:
+ping → pong → ping (via channels: ball, ball)
+ --> pingpong.fis:9:1
+  | Chan ball = ping <-> pong;
+```
+
+The chain of the data-diode demo, `eth_outer --> dd --> eth_inner`, has no
+cycle and passes.
+
+WF2 is a structural over-approximation: it also rejects programs that are
+deadlock-free under a fair scheduler. When deadlock-freedom is established
+another way, typically by model-checking the emitted UPPAAL model with
+`fire verify`, skip the check with `--allow-wf2-cycles` (or
+`allow_wf2_cycles = true` under `[run.target]` in `fire.toml`). The
+`pingpong` and `pingpongpan` demos do exactly this, and their `.q` files
+state the deadlock property instead.
+
+## Tail recursion
+
+A process may refer to itself or to another process only as the last thing
+it does. The reference then compiles to a jump back to a process's head
+and the control graph stays finite; a reference followed by more work
+would need a return stack.
+
+```text
+proc Notified() { ball? -> Notified(); ball! -> Skip; }   // rejected
+proc Notified() { ball? -> ball! -> Notified(); }         // accepted
+```
+
+```text
+error: process `Notified` is referenced in non-tail position inside
+`Notified` — its continuation would need a return stack
+```
+
+## A `default` branch and receives
+
+The `default` arm of a choice runs when no branch's guard holds. A guard
+cannot see whether a channel's buffer is empty, so if any other branch
+begins with a receive, the default could fire while a message is waiting.
+No branch of a choice with a `default` may therefore begin with a receive
+(`c?x` or `irq?N`), through guards and nested choices.
+
+```text
+proc Pick() { [ready] c? -> Skip default Skip; }      // rejected
+proc Pick() { [ready] bump -> Skip default Skip; }    // accepted: bump is an event
+```
+
+```text
+error: process `Pick`: a branch of a `default` choice may not begin with a
+receive (`c?…`) — the default's guard cannot see an empty buffer
+```
+
+## The `notified` handler is receive-headed
+
+Microkit invokes `notified` with a message to handle. The process bound to
+`microkit.notified` must therefore begin, on every path, with a receive
+(`c?x`) or an interrupt await (`irq?N`), through `[]`, the left of `;` and
+a helper process's body, and with no guard and no `default` at the top.
+Otherwise the handler could run without consuming the message that woke it
+and never return to the kernel.
+
+```text
+@bind(microkit.notified)
+proc Notified() { ball! -> ball? -> Skip; }   // rejected: starts with a send
+@bind(microkit.notified)
+proc Notified() { Skip; }                     // rejected: starts with nothing
+@bind(microkit.notified)
+proc Notified() { ball? -> ball! -> Notified(); }   // accepted
+```
+
+```text
+error: process `Notified` bound to `microkit.notified` is not receive-headed:
+each path at its head must begin with a receive (`c?x`) or an IRQ await
+(`irq?N`) — the kernel invokes it for a message
+```
+
+## Where the checks run
+
+`fic --check` runs all four after typing, and every backend assumes them.
+The process-body checks run first, then the entry-point binding, the
+contract read and [information flow](information-flow.md); WF2 runs last.

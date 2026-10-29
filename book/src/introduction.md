@@ -19,23 +19,33 @@ the parser actually accepts today.
 
 A Fiducia project is two parallel surfaces that the compiler reads together:
 
-- **System description (`.fis`)** — the static topology: memory regions,
-  protection domains, channels, the system composition. One per project.
+- **System description (`.fis`)** — the static topology: the data layer
+  (`struct` and `const` items), memory regions, protection domains,
+  channels, the system composition. One per project; it is the project.
 - **Program implementations (`.fi`)** — per-PD logic: imports of external
-  C / Pancake files, memory mappings, global variable
-  declarations, flat `evt` declarations, and flat `proc` definitions
-  covered by this reference. One per protection domain.
+  C / Pancake files, memory mappings, program variable declarations,
+  `evt` declarations, and `proc` definitions. One per protection domain.
 
-The two are linked by name: a `Mapping` in a `.fi` file refers to a
-`MemoryRegion` declared in the `.fis`; a channel reference in a process
-expression resolves against the `.fis` channel declarations; a computation
-event referenced by name from a process is declared in the same `.fi` with
-`evt`.
+The two are linked by name. Each protection domain `p` declared in the
+`.fis` is implemented by `p.fi` beside it: a PD without that file is an
+error at its declaration, and so is a PD declared twice; a `.fi` that no
+PD names is a warning and is never read. Within a program, a `Mapping`
+refers to a `MemoryRegion` declared in the `.fis`; a channel reference in a
+process expression resolves against the `.fis` channel declarations; a
+computation event referenced by name from a process is declared in the
+same `.fi` with `evt`.
 
 ## Scope of this revision
 
-This revision covers the three constructs that participate in the Fiducia
-process algebra:
+The chapters so far cover the `.fis` items, the `.fi` items and the
+expression language:
+
+- [**System items**](system/data-layer.md) — the data layer, memory
+  regions, protection domains and channels declared in the `.fis`.
+- [**Imports and Mappings**](items/imports-and-mappings.md), [**Boot
+  Initialisation**](items/init-process.md) and [**Variable
+  Declarations**](items/variable-declarations.md) — what a `.fi` brings in
+  and declares before its events and processes.
 
 - [**Event Declarations**](items/event-blocks.md) — `evt` declarations
   for computation events, plus the inline channel and IRQ events used
@@ -46,10 +56,11 @@ process algebra:
 - [**Expressions**](expressions.md) — the expression language available to
   carriers, guards, and send payloads.
 
-Other surfaces (lexical structure, system items, types, validation, the
-type system) belong in chapters that have not yet been ported into this
-revision; they remain in the inline `///` doc comments in `src/parser/`
-and on their tracking issues until the corresponding chapters land.
+Not yet covered here: the lexical structure, the type system as a whole,
+foreign-function contracts and the well-formedness and information-flow
+checks beyond what the items above state. Until those chapters land, the
+inline `///` doc comments in `src/parser/` and `src/tast/` are the
+reference for them.
 
 ## Conventions
 

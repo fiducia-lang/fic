@@ -23,6 +23,7 @@ Expr    ::= Lit | ident | CExpr | 'sizeof' '(' Type ')'
 FieldBase ::= ident | CExpr | FieldBase '.' ident  -- var, call, or field chain
 
 Lit     ::= int_lit | hex_lit | bool_lit
+                                        -- hex_lit allows '_' (0xFE00_0000); int_lit does not
 UnOp    ::= '-' | '!' | '~'
 BinOp   ::= '+' | '-' | '*' | '/' | '%'
           | '==' | '!=' | '<' | '<=' | '>' | '>='
@@ -49,6 +50,18 @@ Loosest to tightest:
 | 11    | `as`                   |
 | 12    | unary `-`, `!`, `~`    |
 | 13    | primary atoms          |
+
+## Names, mappings and fields
+
+A variable is a program or body variable or a system `const`. A mapping is
+not a value: `m` alone is an error, and only `m.vaddr` and `m.paddr` are
+expressions, the two [addresses of a mapping](items/imports-and-mappings.md#a-mappings-addresses).
+Any other `x.f` is field access on a struct value (a variable, a call, or
+a chain of fields).
+
+A constant subexpression is folded at compile time in the checked
+arithmetic of its type; a constant that overflows is a compile error, not
+a wrapped value.
 
 ## Casts
 
@@ -102,3 +115,7 @@ boolean-shaped expressions.
 [true]                     // OK
 [a + b]                    // rejected — arithmetic isn't boolean-shaped
 ```
+
+A call in a guard must be side-effect free, because the generated C may
+evaluate a guard more than once. For a Pancake function with a contract,
+`fic --check` and `--emit=xta` reject a call whose contract is impure.

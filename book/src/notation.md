@@ -24,12 +24,26 @@ param     ::= ident ':' type
 | Form        | Meaning                                                    |
 |-------------|------------------------------------------------------------|
 | `'literal'` | A literal token (keyword, symbol). Matches verbatim.       |
-| `ident`     | An identifier, defined in the lexical structure chapter.   |
+| `ident`     | An identifier: an ASCII letter or `_`, then letters, digits or `_`, and not a reserved keyword. |
+| `UIdent`    | An `ident` whose first character is an uppercase ASCII letter (`UpperCamelCase`); process names and references. |
+| `UPPER_IDENT` | An `ident` written in upper case by convention (constants such as `SLOT_SIZE`); the parser accepts any `ident`. |
 | `X?`        | Zero or one of `X`.                                        |
 | `X*`        | Zero or more of `X`.                                       |
 | `X+`        | One or more of `X`.                                        |
-| `X | Y`     | Either `X` or `Y`. Listed alternatives appear on separate lines for readability when the disjunction is long. |
+| `X \| Y`    | Either `X` or `Y`. Listed alternatives appear on separate lines for readability when the disjunction is long. |
 | `(X Y)`     | Grouping; otherwise meta-operators bind tighter than juxtaposition. |
+
+Literals in a production are named by their lexical class:
+
+| Name             | Matches                                                          |
+|------------------|------------------------------------------------------------------|
+| `int_lit`        | A decimal integer (`42`); digits only, no `_` separators.        |
+| `hex` / `hex_lit`| `0x` then hex digits; `_` may separate them (`0xFE00_0000`).      |
+| `bool_lit` / `bool_literal` | `true` or `false`.                                    |
+| `string_literal` / `text_literal` | `"..."` of printable ASCII, with the escapes `\\`, `\"`, `\n` and `\t`. |
+
+Comments inside a production start with `--`; examples, which are Fiducia
+source, use the language's own `//` and `/* */`.
 
 Whitespace between symbols in a production is significant only when called
 out — most productions allow inter-token whitespace and comments, exactly

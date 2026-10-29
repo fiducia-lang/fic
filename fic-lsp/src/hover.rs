@@ -1,7 +1,7 @@
 //! Hover support for the Fiducia language server (#272).
 //!
 //! Resolves the byte offset under the cursor against the already-parsed
-//! `System`/`PdProgram`s: reference sites (channel endpoints, `System = ...`
+//! `System` and `Fi`s (each `.fi`, parsed): reference sites (channel endpoints, `System = ...`
 //! PD lists, a mapping's memory-region argument) resolve to the *referenced*
 //! declaration's info; anywhere else inside a declaration's own span shows
 //! that declaration's own info. Returns `None` for anything else (keywords,
@@ -10,7 +10,13 @@
 use std::fmt::Display;
 use std::ops::Range;
 
-use fic::ast::{MemoryRegionDecl, PdProgram, ProtectionDomainDecl, System};
+use fic::ast::{MemoryRegionDecl, Program, ProtectionDomainDecl, System};
+
+/// A parsed `.fi` and the path it was read from.
+pub struct Fi {
+    pub filename: String,
+    pub program: Program,
+}
 
 fn contains(span: &Range<usize>, offset: usize) -> bool {
     span.start <= offset && offset < span.end
@@ -30,18 +36,13 @@ fn describe<T: Display>(kind: &str, name: &str, decl: &T) -> String {
 /// Resolve hover info for a byte `offset` in the file named `filename`.
 ///
 /// `filename` must match either `system.filename` (a `.fis` file) or one of
-/// `programs`' `program.filename` (a `.fi` file).
-pub fn hover_at(
-    system: &System,
-    programs: &[PdProgram],
-    filename: &str,
-    offset: usize,
-) -> Option<String> {
+/// one of `programs`' `filename`s (a `.fi` file).
+pub fn hover_at(system: &System, programs: &[Fi], filename: &str, offset: usize) -> Option<String> {
     if filename == system.filename {
         return hover_in_system(system, offset);
     }
-    let pd = programs.iter().find(|p| p.program.filename == filename)?;
-    hover_in_program(system, pd, offset)
+    let fi = programs.iter().find(|p| p.filename == filename)?;
+    hover_in_program(system, &fi.program, offset)
 }
 
 fn find_pd<'s>(system: &'s System, name: &str) -> Option<&'s ProtectionDomainDecl> {
@@ -107,8 +108,8 @@ fn hover_in_system(system: &System, offset: usize) -> Option<String> {
     None
 }
 
-fn hover_in_program(system: &System, pd: &PdProgram, offset: usize) -> Option<String> {
-    for mapping in &pd.program.mappings {
+fn hover_in_program(system: &System, program: &Program, offset: usize) -> Option<String> {
+    for mapping in &program.mappings {
         if contains(
             &(mapping.mem_region_offset..mapping.mem_region_offset + mapping.mem_region.len()),
             offset,
@@ -118,11 +119,6 @@ fn hover_in_program(system: &System, pd: &PdProgram, offset: usize) -> Option<St
         }
         if contains(&mapping.span, offset) {
             return Some(describe("Mapping", &mapping.name, mapping));
-        }
-    }
-    for s in &pd.program.structs {
-        if contains(&s.span, offset) {
-            return Some(describe("struct", &s.name, s));
         }
     }
     None
@@ -139,12 +135,10 @@ mod tests {
         system
     }
 
-    fn pd(src: &str, name: &str) -> PdProgram {
-        let mut prog = parse_program(src).unwrap();
-        prog.filename = "test.fi".into();
-        PdProgram {
-            pd_name: name.into(),
-            program: prog,
+    fn fi(src: &str) -> Fi {
+        Fi {
+            filename: "test.fi".into(),
+            program: parse_program(src).unwrap(),
         }
     }
 
@@ -180,7 +174,7 @@ mod tests {
     #[test]
     fn test_hover_on_mapping_mem_region_resolves_to_mr() {
         let system = sys("High MemoryRegion mr(0x1000);");
-        let program = pd(r#"Mapping m(mr, "rw");"#, "pd1");
+        let program = fi(r#"Mapping m(mr, "rw");"#);
         let offset = program.program.mappings[0].mem_region_offset;
         let hover = hover_at(&system, std::slice::from_ref(&program), "test.fi", offset).unwrap();
         assert!(hover.contains("MemoryRegion"));

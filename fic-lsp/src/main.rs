@@ -1,8 +1,11 @@
 //! Language server for the Fiducia language.
 //!
-//! Provides real-time diagnostics (parse, validate, typecheck errors) via
-//! the Language Server Protocol over stdio. On any file change, the server
-//! re-runs the full project pipeline and publishes diagnostics for all files.
+//! Provides syntax diagnostics, semantic tokens and hover via the Language
+//! Server Protocol over stdio. On any file change, the server re-parses the
+//! project's `.fis` and `.fi` files (open buffers over disk) and publishes
+//! diagnostics for each. Resolution and type errors are not reported: the
+//! compiler's front end reads a project directory and renders its errors as
+//! text, so there is no span-carrying `Diagnostic` to surface yet.
 //!
 //! Ships as a standalone `fic-lsp` binary (analogous to `rust-analyzer` vs
 //! `rustc`) that depends on the `fic` crate as a library, so the default
@@ -24,10 +27,11 @@ use tower_lsp::lsp_types::{
 };
 use tower_lsp::{Client, LanguageServer, LspService, Server};
 
-use fic::ast::{PdProgram, System};
-use fic::error::{Diagnostic, Diagnostics};
+use fic::ast::System;
+use fic::error::{Diagnostic, Severity};
 use fic::parser::{parse_program, parse_system};
-use fic::pass::{resolve, typecheck};
+
+use hover::Fi;
 
 mod hover;
 mod semantic_tokens;
@@ -71,9 +75,13 @@ fn diagnostic_to_lsp(diag: &Diagnostic, source: &str) -> LspDiagnostic {
         byte_offset_to_position(source, diag.span().start),
         byte_offset_to_position(source, diag.span().end),
     );
+    let severity = match diag.severity() {
+        Severity::Error => DiagnosticSeverity::ERROR,
+        Severity::Warning => DiagnosticSeverity::WARNING,
+    };
     LspDiagnostic {
         range,
-        severity: Some(DiagnosticSeverity::ERROR),
+        severity: Some(severity),
         source: Some("fic".into()),
         message: diag.message().to_string(),
         ..Default::default()
@@ -103,25 +111,6 @@ fn discover_files(dir: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
     Some((fis_files.remove(0), fi_files))
 }
 
-/// Collect pipeline diagnostics (from validate/typecheck) into per-file LSP diagnostics.
-fn collect_diagnostics(
-    diagnostics: &Diagnostics,
-    uri_map: &HashMap<String, Url>,
-    source_map: &HashMap<String, String>,
-    file_diagnostics: &mut HashMap<Url, Vec<LspDiagnostic>>,
-) {
-    for diag in &diagnostics.0 {
-        if let Some(filename) = diag.filename() {
-            if let (Some(uri), Some(src)) = (uri_map.get(filename), source_map.get(filename)) {
-                file_diagnostics
-                    .entry(uri.clone())
-                    .or_default()
-                    .push(diagnostic_to_lsp(diag, src));
-            }
-        }
-    }
-}
-
 impl Backend {
     /// Get source text for a file: from open documents first, then disk.
     fn get_source(&self, path: &Path) -> Option<String> {
@@ -134,7 +123,7 @@ impl Backend {
 
     /// Parse every file in a project directory, ignoring diagnostics —
     /// used by hover, which only needs a best-effort AST to resolve against.
-    fn parse_project(&self, project_dir: &Path) -> Option<(System, Vec<PdProgram>)> {
+    fn parse_project(&self, project_dir: &Path) -> Option<(System, Vec<Fi>)> {
         let (fis_path, fi_paths) = discover_files(project_dir)?;
 
         let fis_source = self.get_source(&fis_path)?;
@@ -146,22 +135,19 @@ impl Backend {
             let Some(fi_source) = self.get_source(fi_path) else {
                 continue;
             };
-            let Ok(mut program) = parse_program(&fi_source) else {
+            let Ok(program) = parse_program(&fi_source) else {
                 continue;
             };
-            program.filename = fi_path.display().to_string();
-            let pd_name = fi_path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("unknown")
-                .to_string();
-            programs.push(PdProgram { pd_name, program });
+            programs.push(Fi {
+                filename: fi_path.display().to_string(),
+                program,
+            });
         }
 
         Some((system, programs))
     }
 
-    /// Run the full pipeline and publish diagnostics for all project files.
+    /// Re-parse every project file and publish its diagnostics (clears stale ones).
     async fn on_change(&self, uri: &Url) {
         let Ok(file_path) = uri.to_file_path() else {
             return;
@@ -173,82 +159,38 @@ impl Backend {
             return;
         };
 
-        let mut uri_map: HashMap<String, Url> = HashMap::new();
-        let mut source_map: HashMap<String, String> = HashMap::new();
         let mut file_diagnostics: HashMap<Url, Vec<LspDiagnostic>> = HashMap::new();
 
-        // Parse .fis file
         let Ok(fis_uri) = Url::from_file_path(&fis_path) else {
             return;
         };
-        let fis_filename = fis_path.display().to_string();
         let Some(fis_source) = self.get_source(&fis_path) else {
             return;
         };
-
-        uri_map.insert(fis_filename.clone(), fis_uri.clone());
-        source_map.insert(fis_filename.clone(), fis_source.clone());
-        file_diagnostics.insert(fis_uri.clone(), Vec::new());
-
-        let system = match parse_system(&fis_source) {
-            Ok(mut sys) => {
-                sys.filename = fis_filename;
-                Some(sys)
-            }
-            Err(errors) => {
-                let lsp_errors = errors
-                    .iter()
-                    .map(|e| diagnostic_to_lsp(e, &fis_source))
-                    .collect();
-                file_diagnostics.insert(fis_uri.clone(), lsp_errors);
-                None
-            }
+        let fis_diagnostics = match parse_system(&fis_source) {
+            Ok(_) => Vec::new(),
+            Err(errors) => errors
+                .iter()
+                .map(|e| diagnostic_to_lsp(e, &fis_source))
+                .collect(),
         };
+        file_diagnostics.insert(fis_uri, fis_diagnostics);
 
-        // Parse .fi files
-        let mut programs = Vec::new();
         for fi_path in &fi_paths {
             let Ok(fi_uri) = Url::from_file_path(fi_path) else {
                 continue;
             };
-            let fi_filename = fi_path.display().to_string();
             let Some(fi_source) = self.get_source(fi_path) else {
                 continue;
             };
-
-            let pd_name = fi_path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("unknown")
-                .to_string();
-
-            uri_map.insert(fi_filename.clone(), fi_uri.clone());
-            source_map.insert(fi_filename.clone(), fi_source.clone());
-            file_diagnostics.entry(fi_uri.clone()).or_default();
-
-            match parse_program(&fi_source) {
-                Ok(mut program) => {
-                    program.filename = fi_filename;
-                    programs.push(PdProgram { pd_name, program });
-                }
-                Err(errors) => {
-                    let lsp_errors = errors
-                        .iter()
-                        .map(|e| diagnostic_to_lsp(e, &fi_source))
-                        .collect();
-                    file_diagnostics.insert(fi_uri, lsp_errors);
-                }
-            }
-        }
-
-        // Run resolution + typecheck if system parsed successfully
-        if let Some(ref system) = system {
-            if let Err(ref diags) = resolve(system, &programs) {
-                collect_diagnostics(diags, &uri_map, &source_map, &mut file_diagnostics);
-            }
-            if let Err(ref diags) = typecheck(system, &programs) {
-                collect_diagnostics(diags, &uri_map, &source_map, &mut file_diagnostics);
-            }
+            let fi_diagnostics = match parse_program(&fi_source) {
+                Ok(_) => Vec::new(),
+                Err(errors) => errors
+                    .iter()
+                    .map(|e| diagnostic_to_lsp(e, &fi_source))
+                    .collect(),
+            };
+            file_diagnostics.insert(fi_uri, fi_diagnostics);
         }
 
         // Publish diagnostics for all project files (clears stale errors)

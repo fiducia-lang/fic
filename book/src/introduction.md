@@ -6,6 +6,14 @@ describes a [`seL4 Microkit`](https://github.com/seL4/microkit) system: its
 memory regions, protection domains, channels, the per-PD program logic, and
 the communication / computation events those programs orchestrate.
 
+Fiducia has two layers. The **orchestration** layer is written in Fiducia
+itself: it says which channel events occur in a protection domain and in what
+order, and `fic` generates the event loop and every Microkit call from it.
+The **computation** layer is *foreign* code (C or Pancake) that the
+orchestration calls from computation events; it holds the data flow.
+Orchestration communicates; foreign functions compute. The two meet at a
+narrow boundary that the compiler checks and the verifier reads.
+
 The reference is organised after the [Rust Reference]: each chapter pairs a
 formal grammar production with the prose semantics that surround it, then
 expands per syntactic feature with focused subsections and short examples.
@@ -17,54 +25,109 @@ the parser actually accepts today.
 
 ## Source surfaces
 
-A Fiducia project is two parallel surfaces that the compiler reads together:
+A Fiducia project is one directory holding the files the compiler reads
+together:
 
 - **System description (`.fis`)** — the static topology: the data layer
   (`struct` and `const` items), memory regions, protection domains,
   channels, the system composition. One per project; it is the project.
-- **Program implementations (`.fi`)** — per-PD logic: imports of external
-  C / Pancake files, memory mappings, program variable declarations,
+- **Program implementations (`.fi`)** — per-PD orchestration: imports of
+  foreign C / Pancake files, memory mappings, program variable declarations,
   `evt` declarations, and `proc` definitions. One per protection domain.
+- **Foreign implementations (`.c`, `.h`, `.pnk`)** — the code a `.fi`
+  imports. Not Fiducia source, but its signatures and contracts are read.
 
-The two are linked by name. Each protection domain `p` declared in the
-`.fis` is implemented by `p.fi` beside it: a PD without that file is an
-error at its declaration, and so is a PD declared twice; a `.fi` that no
-PD names is a warning and is never read. Within a program, a `Mapping`
-refers to a `MemoryRegion` declared in the `.fis`; a channel reference in a
-process expression resolves against the `.fis` channel declarations; a
-computation event referenced by name from a process is declared in the
-same `.fi` with `evt`.
+The `.fis` and the `.fi` files are linked by name. Each protection domain
+`p` declared in the `.fis` is implemented by `p.fi` beside it: a PD without
+that file is an error at its declaration, and so is a PD declared twice; a
+`.fi` that no PD names is a warning and is never read. Within a program, a
+`Mapping` refers to a `MemoryRegion` declared in the `.fis`; a channel
+reference in a process expression resolves against the `.fis` channel
+declarations; a computation event referenced by name from a process is
+declared in the same `.fi` with `evt`. The [Project
+Layout](system/project-layout.md) chapter gives the full rules.
 
-## Scope of this revision
+## What the compiler does with a project
 
-The chapters so far cover the `.fis` items, the `.fi` items and the
-expression language:
+`fic` reads the sources, resolves every name, types the result and runs the
+checks, then lowers each protection domain's orchestration once into a
+control-flow graph that every backend reads. From that graph it produces:
 
-- [**System items**](system/data-layer.md) — the data layer, memory
-  regions, protection domains and channels declared in the `.fis`.
+- a **bootable Microkit image**: generated C per protection domain, built
+  with the foreign code and assembled with the generated system
+  description; and
+- a **system model** for UPPAAL, in which each protection domain is one
+  template and each foreign function's contract stands for its body, so
+  that queries about the whole system (deadlock freedom, ordering,
+  reachability) can be model-checked.
+
+The same checks run whichever output is asked for. Running the model checker
+and the code verifiers, and building and launching the image, are covered by
+the [manual](https://fiducia-lang.github.io/docs/manual/); this reference
+covers the language those tools read.
+
+> 🚧 Type checking and well-formedness checking are not yet complete: the
+> chapters on [well-formedness](checks/well-formedness.md) and [information
+> flow](checks/information-flow.md) state exactly what is checked today.
+
+## How this reference is organised
+
+The chapters follow the project, outside in.
+
+**Foundations**
+
+- [**Notation**](notation.md) — the BNF dialect the productions use.
+- [**Lexical Structure**](lexical-structure.md) and [**Types**](types.md) —
+  tokens, and the types shared by both source surfaces.
+
+**System (`.fis`) items**
+
+- [**Project Layout**](system/project-layout.md) — which files make a
+  project and how a PD finds its program.
+- [**Data Layer**](system/data-layer.md), [**Memory
+  Regions**](system/memory-regions.md), [**Protection
+  Domains**](system/protection-domains.md) and
+  [**Channels**](system/channels.md) — what the `.fis` declares.
+
+**Program (`.fi`) items**
+
 - [**Imports and Mappings**](items/imports-and-mappings.md), [**Boot
   Initialisation**](items/init-process.md) and [**Variable
   Declarations**](items/variable-declarations.md) — what a `.fi` brings in
   and declares before its events and processes.
-
 - [**Event Declarations**](items/event-blocks.md) — `evt` declarations
   for computation events, plus the inline channel and IRQ events used
   on the left of a process prefix.
+- [**Debug Output**](items/debug-output.md) — `dbg`, `fic`'s own output.
 - [**Process Definitions**](items/process-blocks.md) — `proc` definitions
   for CSP-style processes composed from events, guards, choices, and
   sequential composition.
+
+**Expressions and semantics**
+
 - [**Expressions**](expressions.md) — the expression language available to
   carriers, guards, and send payloads.
+- [**Entry Points**](semantics/entry-points.md) — how the platform reaches a
+  process, through `@bind`.
 
-The lexical structure, the types and the project layout have their own
-chapters ([Lexical Structure](lexical-structure.md), [Types](types.md),
-[Project Layout](system/project-layout.md)), as do [debug
-output](items/debug-output.md) and the platform [entry
-points](semantics/entry-points.md). Not yet covered here:
-foreign-function contracts and the well-formedness and information-flow
-checks beyond what the items above state. Until those chapters land, the
-inline `///` doc comments in `src/parser/` and `src/tast/` are the
-reference for them.
+**Foreign functions**
+
+- [**Foreign Functions**](ffi/foreign-functions.md) — what an import exposes
+  and how calls are checked.
+- [**Contracts**](ffi/contracts.md) — the `requires` / `ensures` subset `fic`
+  reads, and what the model assumes of it.
+- [**Generated Headers**](ffi/generated-headers.md) — the layout `fic`
+  generates for the data layer, shared with the foreign code.
+
+**Checks**
+
+- [**Well-Formedness**](checks/well-formedness.md) — the rules a system must
+  satisfy before it is accepted, with the messages for each.
+- [**Information Flow**](checks/information-flow.md) — the `High` / `Low`
+  lattice over regions and mappings.
+
+Where a chapter does not settle a point, the inline `///` doc comments in
+`src/parser/` and `src/tast/` are the reference for it.
 
 ## Conventions
 

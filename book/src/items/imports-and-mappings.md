@@ -113,10 +113,10 @@ This is the one information-flow rule: the information-flow check, run
 after typing, rejects any mapping that violates
 `flows_to(region.label, mapping.label)`, so a `High` region is never read
 through a `Low` mapping. Protection domains carry no labels of their own.
-The data-diode demo uses this to enforce one-way information flow. A
-dedicated information-flow chapter will own the detail; the
-[Memory Region Declarations](../system/memory-regions.md) chapter states
-the same rule from the region's side.
+The data-diode demo uses this to enforce one-way information flow. The
+[Information Flow](../checks/information-flow.md) chapter has the detail,
+and the [Memory Region Declarations](../system/memory-regions.md) chapter
+states the same rule from the region's side.
 
 ## A mapping's addresses
 

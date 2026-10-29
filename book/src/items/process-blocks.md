@@ -81,7 +81,8 @@ proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }
   begins with a receive (`c?x`) or an IRQ await (`irq?N`), with no guard
   and no `default` at the top. The kernel invokes it for a message, which
   the head consumes; a handler that could run without one would never
-  return to the kernel.
+  return to the kernel. See
+  [Well-Formedness](../checks/well-formedness.md#the-notified-handler-is-receive-headed).
 - Both a `@bind(microkit.init)` **and** a `@bind(microkit.notified)`
   process are **mandatory** for every PD with a program when targeting
   Microkit — Microkit invokes both on every PD, and the front end
@@ -152,7 +153,8 @@ The optional `default` arm is taken when no branch's guard succeeds. It
 needs no discriminator of its own, but when a choice has a `default`, no
 branch may begin with a receive (`c?x`, `irq?N`), through guards and
 nested plain choices: a guard cannot see that a buffer is empty, so the
-default could fire while a message waits.
+default could fire while a message waits (see
+[Well-Formedness](../checks/well-formedness.md#a-default-branch-and-receives)).
 
 ```text
 // Rejected: the second branch begins with a receive, and a default follows.
@@ -207,7 +209,8 @@ proc Notified() { ball? -> tally -> Notified(); }         // ok
 ```
 
 Inside a non-final operand of `;`, no enclosing process may be referenced:
-its continuation would need a return stack.
+its continuation would need a return stack. See
+[Well-Formedness](../checks/well-formedness.md#tail-recursion).
 
 ## Sequential composition
 

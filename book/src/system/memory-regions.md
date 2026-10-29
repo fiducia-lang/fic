@@ -22,7 +22,8 @@ they are pure topology and carry no per-PD program logic.
   its region's, so a `High` region is never mapped at `Low`; protection
   domains carry no labels. See
   [Information-flow labels](../items/imports-and-mappings.md#information-flow-labels);
-  a dedicated chapter on the check is planned.
+  the [Information Flow](../checks/information-flow.md) chapter covers the
+  check.
 - **Name** — `snake_case` identifier; the same name is referenced from
   `Mapping` declarations in `.fi` files.
 - **Size** — required, hex literal, in bytes. Must be a multiple of the

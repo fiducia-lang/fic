@@ -29,12 +29,22 @@ pub struct Project {
 
 impl Project {
     pub fn load(project_dir: Option<PathBuf>) -> Result<Self> {
+        let named = project_dir.is_some();
         let project_dir = project_dir.unwrap_or_else(|| PathBuf::from("."));
         let project_dir = project_dir
             .canonicalize()
             .with_context(|| format!("project directory not found: {}", project_dir.display()))?;
 
         let toml_path = project_dir.join("fire.toml");
+        if !toml_path.is_file() {
+            if named {
+                bail!("no fire.toml in {}", project_dir.display());
+            }
+            bail!(
+                "no fire.toml in {}: run fire in a project directory, or pass its path",
+                project_dir.display()
+            );
+        }
         let toml_str = fs::read_to_string(&toml_path)
             .with_context(|| format!("could not read {}", toml_path.display()))?;
         let config: ProjectConfig = toml::from_str(&toml_str)
@@ -50,10 +60,6 @@ impl Project {
         })?;
 
         let build_dir = src.join("build");
-        if !build_dir.exists() {
-            fs::create_dir_all(&build_dir)
-                .with_context(|| format!("could not create build dir: {}", build_dir.display()))?;
-        }
 
         let sources = Sources::discover(&src)?;
         let fis = sources
@@ -69,6 +75,13 @@ impl Project {
             fis,
             sources,
         })
+    }
+
+    /// Create `build/` if it is not there: the subcommands that write
+    /// into it call this, `fire clean` never does.
+    pub fn create_build_dir(&self) -> Result<()> {
+        fs::create_dir_all(&self.build_dir)
+            .with_context(|| format!("could not create build dir: {}", self.build_dir.display()))
     }
 
     /// The UPPAAL model `fire build` writes and `fire verify` checks: the

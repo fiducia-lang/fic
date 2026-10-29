@@ -186,6 +186,7 @@ fn main() -> Result<()> {
                 bail!("--layout lays out the model, but --target does not include xta");
             }
             let project = Project::load(project_dir)?;
+            project.create_build_dir()?;
             if target.contains(&Target::Img) {
                 build_image(&project, output)?;
             }
@@ -199,6 +200,7 @@ fn main() -> Result<()> {
             output,
         } => {
             let project = Project::load(project_dir)?;
+            project.create_build_dir()?;
             let img = build_image(&project, output)?;
 
             match project.config.run.mode.as_str() {
@@ -219,6 +221,7 @@ fn main() -> Result<()> {
             output,
         } => {
             let project = Project::load(project_dir)?;
+            project.create_build_dir()?;
             let config = &project.config;
 
             let model = project.model();

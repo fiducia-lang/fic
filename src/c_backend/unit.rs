@@ -681,8 +681,17 @@ mod tests {
                                           ProtectionDomain a(10);\n\
                                           ProtectionDomain b(20);\n\
                                           ProtectionDomain dd(30);\n\
-                                          Chan o2d = a <-> dd via ring_a<uint8>;\n\
-                                          Chan d2i = dd <-> b via ring_b<uint8>;";
+                                          Chan o2d = a --> dd via ring_a<uint8>;\n\
+                                          Chan d2i = dd --> b via ring_b<uint8>;";
+
+    /// Two buffered channels into `dd`, each carrying a `uint8`.
+    const BUFFERED_JOIN_FIS: &str = "MemoryRegion ring_a(0x1000);\n\
+                                     MemoryRegion ring_b(0x1000);\n\
+                                     ProtectionDomain a(10);\n\
+                                     ProtectionDomain b(20);\n\
+                                     ProtectionDomain dd(30);\n\
+                                     Chan left = a --> dd via ring_a<uint8>;\n\
+                                     Chan right = b --> dd via ring_b<uint8>;";
 
     #[test]
     fn forwarder_machine() {
@@ -755,8 +764,8 @@ mod tests {
                    ProtectionDomain dd(30);\n\
                    MemoryRegion ring_a(0x1000);\n\
                    MemoryRegion ring_b(0x1000);\n\
-                   Chan o2d = a <-> dd via ring_a<Slot>;\n\
-                   Chan d2i = dd <-> b via ring_b<Slot>;";
+                   Chan o2d = a --> dd via ring_a<Slot>;\n\
+                   Chan d2i = dd --> b via ring_b<Slot>;";
         let files = emit(&project(
             fis,
             &[(
@@ -786,8 +795,8 @@ mod tests {
                    ProtectionDomain dd(30);\n\
                    MemoryRegion ring_a(0x1000);\n\
                    MemoryRegion ring_b(0x1000);\n\
-                   Chan o2d = a <-> dd via ring_a<Slot>;\n\
-                   Chan d2i = dd <-> b via ring_b<uint8>;";
+                   Chan o2d = a --> dd via ring_a<Slot>;\n\
+                   Chan d2i = dd --> b via ring_b<uint8>;";
         let err = emit(&project(
             fis,
             &[(
@@ -814,7 +823,7 @@ mod tests {
                    ProtectionDomain dd(30);\n\
                    ProtectionDomain other(40);\n\
                    MemoryRegion ring(0x1000);\n\
-                   Chan o2d = a <-> dd via ring<Slot>;\n\
+                   Chan o2d = a --> dd via ring<Slot>;\n\
                    Chan x = dd <-> other;";
         let on_o2d = "@bind(microkit.init)\n\
                       proc Init() { Skip; }\n\
@@ -824,9 +833,15 @@ mod tests {
                     proc Init() { Skip; }\n\
                     @bind(microkit.notified)\n\
                     proc Notified() { x? -> Notified(); }";
+        // `a` sends on `o2d` but never uses it: the symbols follow the
+        // declaration.
+        let on_a = "@bind(microkit.init)\n\
+                    proc Init() { Skip; }\n\
+                    @bind(microkit.notified)\n\
+                    proc Notified() { Skip; }";
         let files = emit(&project(
             fis,
-            &[("a", on_o2d), ("dd", on_o2d), ("other", on_x)],
+            &[("a", on_a), ("dd", on_o2d), ("other", on_x)],
         ))
         .unwrap();
 
@@ -1052,15 +1067,15 @@ mod tests {
     #[test]
     fn blocking_choice_dispatches_both_channels() {
         let files = emit(&project(
-            BUFFERED_FORWARDER_FIS,
+            BUFFERED_JOIN_FIS,
             &[(
                 "dd",
                 "@bind(microkit.init)\n\
                  proc Init() { Skip; }\n\
                  @bind(microkit.notified)\n\
                  proc Notified() {\n\
-                     o2d?x -> d2i!x -> Skip\n\
-                  [] d2i?y -> o2d!y -> Skip;\n\
+                     left?x -> Skip\n\
+                  [] right?y -> Skip;\n\
                      Notified();\n\
                  }",
             )],
@@ -1068,12 +1083,12 @@ mod tests {
         .unwrap();
         let c = unit(&files, "dd.c");
         let dispatch = notified_of(c);
-        assert!(dispatch.contains("if (ch == (microkit_channel)o2d)"));
-        assert!(dispatch.contains("if (ch == (microkit_channel)d2i)"));
+        assert!(dispatch.contains("if (ch == (microkit_channel)left)"));
+        assert!(dispatch.contains("if (ch == (microkit_channel)right)"));
         // Both arms live under the one resume point.
         assert_eq!(dispatch.matches("case FIC_LOC_").count(), 1);
-        assert!(c.contains("static uint8_t x; /* receive binder on o2d */"));
-        assert!(c.contains("static uint8_t y; /* receive binder on d2i */"));
+        assert!(c.contains("static uint8_t x; /* receive binder on left */"));
+        assert!(c.contains("static uint8_t y; /* receive binder on right */"));
     }
 
     #[test]
@@ -1190,23 +1205,23 @@ mod tests {
         // is declared second and named `Handler`; `Other` is never
         // referenced, so nothing of it is generated.
         let files = emit(&project(
-            BUFFERED_FORWARDER_FIS,
+            BUFFERED_JOIN_FIS,
             &[(
                 "dd",
                 "@bind(microkit.init)\n\
                  proc Init() { Skip; }\n\
-                 proc Other() { o2d?x -> Other(); }\n\
+                 proc Other() { left?x -> Other(); }\n\
                  @bind(microkit.notified)\n\
-                 proc Handler() { d2i?y -> Handler(); }",
+                 proc Handler() { right?y -> Handler(); }",
             )],
         ))
         .unwrap();
         let c = unit(&files, "dd.c");
         assert!(c.contains("FIC_LOC_0, /* Handler */"));
         let dispatch = notified_of(c);
-        assert!(dispatch.contains("if (ch == (microkit_channel)d2i)"));
-        assert!(!dispatch.contains("if (ch == (microkit_channel)o2d)"));
-        assert!(c.contains("static uint8_t y; /* receive binder on d2i */"));
+        assert!(dispatch.contains("if (ch == (microkit_channel)right)"));
+        assert!(!dispatch.contains("if (ch == (microkit_channel)left)"));
+        assert!(c.contains("static uint8_t y; /* receive binder on right */"));
         assert!(!c.contains("static uint8_t x;"));
     }
 

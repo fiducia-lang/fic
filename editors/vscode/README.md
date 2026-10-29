@@ -1,6 +1,6 @@
 # Fiducia VSCode Extension
 
-Syntax highlighting and real-time diagnostics for `.fis` and `.fi` files in VSCode and Cursor.
+Syntax highlighting, syntax-error diagnostics and hover for `.fis` and `.fi` files in VSCode and Cursor.
 
 ## User Installation
 
@@ -36,11 +36,11 @@ To work on the extension itself:
 
 4. Reload the window (`Cmd+Shift+P` → `Developer: Reload Window`)
 
-5. Open any `.fis` or `.fi` file — syntax highlighting and diagnostics apply automatically.
+5. Open any `.fis` or `.fi` file — syntax highlighting, syntax-error diagnostics and hover apply automatically.
 
 ## LSP Server
 
-The extension launches the standalone `fic-lsp` binary as a language server over stdio. On any file change the server re-runs the full pipeline (parse, validate, typecheck) and reports errors as red squiggles.
+The extension launches the standalone `fic-lsp` binary as a language server over stdio. On any file change the server re-parses the project's `.fis` and `.fi` files (open buffers over disk) and reports syntax errors as red squiggles. Resolution and type errors are not reported yet: the compiler's front end reads a project directory and returns its errors as text, so they carry no span for the server to mark. `fic --check` and `fire build` report them.
 
 `fic-lsp` also serves `textDocument/semanticTokens/full`: highlighting is classified by `fic-lsp`'s own tokenizer (`fic-lsp/src/tokenize.rs`), which reuses the compiler's keyword/symbol tables (`src/parser/lexer.rs`) instead of a second hand-maintained grammar. Semantic tokens layer on top of (and can override, depending on your theme) the static TextMate grammars below.
 

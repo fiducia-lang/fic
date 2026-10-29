@@ -609,7 +609,10 @@ mod tests {
         let errors = parse(input).unwrap_err();
         assert_eq!(errors.len(), 1, "{errors:?}");
         let message = errors[0].message();
-        assert!(message.contains("a buffered channel is one-way"), "{message}");
+        assert!(
+            message.contains("a buffered channel is one-way"),
+            "{message}"
+        );
         let via = input.find("via").unwrap();
         assert_eq!(errors[0].span().start, via);
         // The same declaration with `-->` parses.

@@ -166,6 +166,21 @@ fn system_decl(input: &mut Input<'_>) -> PResult<SystemDecl> {
 // Declaration Parsers — Channel
 // ============================================================================
 
+/// What `via` after `<->` or on a sync channel is told.
+const BI_BUFFER: &str =
+    "no buffer on a '<->' channel: a buffered channel is one-way, declare it with '-->'";
+const SYNC_BUFFER: &str = "no buffer on a synchronous channel: only an async '-->' channel has one";
+
+/// A channel without a buffer: a `via` here is an error, at the `via`.
+fn no_buffer<'i>(
+    why: &'static str,
+) -> impl Parser<Input<'i>, Option<ChannelBuffer>, ErrMode<ContextError>> {
+    cut_err(not(reserved(keyword::VIA)))
+        .context(StrContext::Label("channel buffer"))
+        .context(StrContext::Expected(StrContextValue::Description(why)))
+        .value(None)
+}
+
 /// Parse a sync channel declaration (infix only).
 ///
 /// ```text
@@ -194,7 +209,8 @@ fn sync_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
             receiver_offset: offset,
             receiver: cut_err(identifier.map(str::to_string))
                 .context(StrContext::Label("target protection domain")),
-            buffer: "".value(None),
+            _: ws,
+            buffer: no_buffer(SYNC_BUFFER),
             _: opt((";", ws)),
             span: "".value(0..0usize),
         }
@@ -250,16 +266,9 @@ fn async_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
     }
     .parse_next(input)?;
     decl.buffer = match decl.kind {
-        ChannelKind::AsyncBi => {
-            cut_err(not(reserved(keyword::VIA)))
-                .context(StrContext::Label("channel buffer"))
-                .context(StrContext::Expected(StrContextValue::Description(
-                    "no buffer on a '<->' channel: a buffered channel is one-way, declare it with '-->'",
-                )))
-                .parse_next(input)?;
-            None
-        }
-        _ => opt(preceded(
+        ChannelKind::AsyncBi => no_buffer(BI_BUFFER).parse_next(input)?,
+        ChannelKind::SyncUni => no_buffer(SYNC_BUFFER).parse_next(input)?,
+        ChannelKind::AsyncUni => opt(preceded(
             (reserved(keyword::VIA), ws),
             cut_err(seq!(ChannelBuffer {
                 region: identifier.map(str::to_string),
@@ -617,6 +626,21 @@ mod tests {
         assert_eq!(errors[0].span().start, via);
         // The same declaration with `-->` parses.
         assert!(parse("Chan c = pd1 --> pd2 via buf<Packet>;").is_ok());
+    }
+
+    // A synchronous channel has no buffer either: `via` is rejected at the `via`.
+    #[test]
+    fn a_sync_channel_has_no_buffer() {
+        let input = "Sync Chan c = pd1 --> pd2 via buf<Packet>;";
+        let errors = parse(input).unwrap_err();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        let message = errors[0].message();
+        assert!(
+            message.contains("no buffer on a synchronous channel"),
+            "{message}"
+        );
+        assert_eq!(errors[0].span().start, input.find("via").unwrap());
+        assert!(parse("Sync Chan c = pd1 --> pd2 ;").is_ok());
     }
 
     // Guard: payload requires a buffer — `<Type>` without `via buf` must not be silently

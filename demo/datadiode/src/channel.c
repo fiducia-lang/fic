@@ -1,7 +1,7 @@
-#include "c/channel.h"
+#include "channel.h"
 
 
-#include "c/util.h"
+#include "util.h"
 
 /* Weak: eth_outer and eth_inner each map only one ring's region; the
  * other resolves to 0 and is never used there. */

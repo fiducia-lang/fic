@@ -1,9 +1,9 @@
 // Low-side NIC: forwards frames not addressed to us across the diode,
 // answers ARP/ping for us locally.
-import "c/eth.h" as eth;
-import "c/channel.h" as chan;
-import "c/util.h" as util;
-import "c/virtio_net.h" as vio;
+import "include/eth.h" as eth;
+import "include/channel.h" as chan;
+import "include/util.h" as util;
+import "include/virtio_net.h" as vio;
 
 // Mapping names match eth_inner's: one eth.c serves both PDs.
 Low Mapping vwin(virtio_window, 0x2_000_000, "rw", false);

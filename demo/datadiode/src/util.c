@@ -1,4 +1,4 @@
-#include "c/util.h"
+#include "util.h"
 
 void mycpy(volatile void *dst, volatile const void *src, unsigned int length)
 {

@@ -15,7 +15,7 @@ FilePath   ::= any text up to the closing quote   -- one line, relative to the p
 An *import declaration* names the external implementation that backs the
 PD's [computation events](event-blocks.md). The parser takes the path as written,
 up to the closing quote, and decides nothing about it; the front end reads
-it relative to the project directory (`import "c/eth.h" as eth;` is
+it relative to the project directory (`import "include/eth.h" as eth;` is
 valid) and picks the reader from the extension: `.c` and `.h` are C, `.pnk`
 is Pancake. Any other extension is rejected when the project loads. Every
 `alias.f(..)` call then resolves to a function the file exports, or the

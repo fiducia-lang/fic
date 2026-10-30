@@ -1,4 +1,4 @@
-#include "c/virtio_net.h"
+#include "virtio_net.h"
 
 
 /* ── virtio-mmio register block (VIRTIO 1.2 §4.2.2) ──────────────────── */

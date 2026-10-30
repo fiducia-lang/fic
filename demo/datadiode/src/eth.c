@@ -1,9 +1,9 @@
-#include "c/eth.h"
+#include "eth.h"
 
 
-#include "c/channel.h"
-#include "c/util.h"
-#include "c/virtio_net.h"
+#include "channel.h"
+#include "util.h"
+#include "virtio_net.h"
 
 /* The loader patches `_paddr` only if the symbol exists, so it is
  * defined here. */

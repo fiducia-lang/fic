@@ -1,6 +1,6 @@
 // Forwards slots one way, o2d → d2i.
-import "c/channel.h" as chan;
-import "c/util.h" as util;
+import "include/channel.h" as chan;
+import "include/util.h" as util;
 
 @bind(microkit.init)
 proc Init() {

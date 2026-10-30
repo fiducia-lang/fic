@@ -35,7 +35,7 @@ names the other. The directory is read for `.fi` files, not searched below:
 
 An [import](../items/imports-and-mappings.md) path is relative to the
 project directory, not to the `.fi` that writes it, so `import
-"c/eth.h" as eth;` reads `datadiode/c/eth.h` from any program in
+"include/eth.h" as eth;` reads `datadiode/include/eth.h` from any program in
 the project. The extension picks the reader: `.c` and `.h` are C, `.pnk`
 is Pancake.
 

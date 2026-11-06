@@ -21,8 +21,9 @@ to find out what the file offers.
 The language is the extension's: any other extension is rejected when the
 project loads (`import "x.rs": not a C or Pancake file`), and so is a file
 that cannot be read. A `.c` import is compiled into the protection
-domain's unit; a `.h` import is a driver whose `.c` sits beside it and is
-linked; a `.pnk` import is compiled by CakeML into the image.
+domain's unit; a `.h` import is a driver whose `.c` is found beside it, or in
+`src/` for a header under `include/` (`include/eth.h` is backed by
+`src/eth.c`), and is linked; a `.pnk` import is compiled by CakeML into the image.
 
 ## From a foreign signature to a Fiducia one
 

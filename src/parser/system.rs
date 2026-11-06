@@ -262,7 +262,9 @@ fn signal_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
                 )), ws)
                 .verify(|kind| (*kind == ChannelKind::SyncUni) == sync))
                 .context(StrContext::Label("channel notation"))
-                .context(StrContext::Expected(StrContextValue::Description("'<->' or '-->'"))),
+                .context(StrContext::Expected(StrContextValue::Description(
+                    if sync { "'-->'" } else { "'<->' or '-->'" },
+                ))),
             receiver_offset: offset,
             receiver: cut_err(identifier.map(str::to_string))
                 .context(StrContext::Label("second protection domain")),
@@ -645,8 +647,8 @@ mod tests {
     #[test]
     fn a_bad_channel_arrow_is_reported() {
         for (input, expected) in [
-            ("Chan c = pd1 => pd2;", "'<->' or '-->'"),
-            ("Sync Chan c = pd1 <-> pd2;", "'<->' or '-->'"),
+            ("Chan c = pd1 => pd2;", "expected '<->' or '-->'"),
+            ("Sync Chan c = pd1 <-> pd2;", "expected '-->'"),
         ] {
             let errors = parse(input).unwrap_err();
             assert_eq!(errors.len(), 1, "{input}: {errors:?}");

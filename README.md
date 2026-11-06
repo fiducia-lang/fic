@@ -39,7 +39,8 @@ fire run demo/datadiode/
 # (`--target=img` or `--target=xta` for just one)
 fire build demo/datadiode/
 
-# Emit UPPAAL model and verify with verifyta
+# Verify the model `fire build` wrote with verifyta (`fire verify` never
+# emits or rewrites it: build first, and again after a source changes)
 fire verify demo/datadiode/
 
 # Remove the generated files (build/, include/gen/)
@@ -108,11 +109,12 @@ dot -Tpng path/to/project/project.dot -o topology.png
 fic path/to/project/ --emit=c
 
 # Emit a UPPAAL timed-automata model (.xta); queries are user-authored.
-# --layout writes it laid out as the XML the UPPAAL GUI opens instead
+# --layout writes it instead as pretty-printed XML (laid out, with coordinates)
+# for the UPPAAL GUI; verification reads the .xta, never the XML
 fic path/to/project/ --emit=xta
 
-# Emit and verify in one step (requires verifyta on PATH or $VERIFYTA);
-# rewrites the model, then checks every hand-written query in <src>/spec/
+# Verify the built model (`fire build --target=xta` first; requires verifyta
+# on PATH or $VERIFYTA): checks every hand-written query in <src>/spec/
 # (*.q), or the file passed with -q.
 # A project that imports Pancake (.pnk) additionally proves each PD's
 # Pancake program against its contracts with pancake2viper first — the

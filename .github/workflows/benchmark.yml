@@ -180,6 +180,8 @@ jobs:
             cargo build --release -p fic -p fire &&
               /tmp/time-fire-build.sh bench_images_main.txt datadiode
             FIRE_FIC="$PWD/target/release/fic" \
+              target/release/fire build demo/pingpong --target=xta &&
+            FIRE_FIC="$PWD/target/release/fic" \
               target/release/fire verify demo/pingpong -o bench_verify_main.txt || true
           ' || true
           # cargo may rewrite Cargo.lock; `git checkout -` needs a clean tree.
@@ -225,6 +227,8 @@ jobs:
             cargo build --release -p fic -p fire &&
               .github/scripts/time-fire-build.sh bench_images.txt datadiode
             if [ "$RECORD" != true ]; then
+              FIRE_FIC="$PWD/target/release/fic" \
+                target/release/fire build demo/pingpong --target=xta &&
               FIRE_FIC="$PWD/target/release/fic" \
                 target/release/fire verify demo/pingpong -o bench_verify.txt || true
             fi

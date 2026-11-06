@@ -34,7 +34,8 @@ the project directory, or runs in the current one when it holds a `fire.toml`.
 # and build/<name>.xta, the UPPAAL model `fire verify` then reuses
 fire build demo/datadiode/
 
-# Also write the model laid out as build/<name>.xml, for the UPPAAL GUI
+# Also write the model pretty-printed as build/<name>.xml, laid out for the
+# UPPAAL GUI (verification reads the .xta, never the XML)
 fire build demo/datadiode/ --target=xta --layout
 
 # Only one of them: the image (img) or the model (xta); comma-separate for both
@@ -55,14 +56,16 @@ fire run demo/datadiode/
 fire run -o /tmp/my.img demo/datadiode/
 ```
 
-### `fire verify` — emit UPPAAL model and run verifyta
+### `fire verify` — run verifyta on the built model
 
 Queries are user-authored (application-dependent): `fire verify` checks
-every `.q` in `<src>/spec/`, or the file passed with `-q`. The model is rewritten
-from the sources on every run.
+every `.q` in `<src>/spec/`, or the file passed with `-q`. It only verifies: the
+model is `build/<name>.xta` from `fire build`, never emitted or rewritten here.
+Build first (and again after a source changes), or it stops with "no model".
 
 ```bash
-# Rewrite the XTA model, then run verifyta on each <src>/spec/*.q
+# Run verifyta on each <src>/spec/*.q against build/<name>.xta
+fire build demo/datadiode/ --target=xta
 fire verify demo/datadiode/
 
 # Check a different query file
@@ -246,11 +249,12 @@ fic path/to/project/ --emit=c
 # your own query file (.q) against the emitted automata (e.g. `A[] not deadlock`)
 fic path/to/project/ --emit=xta
 
-# The same model laid out as the XML the UPPAAL GUI opens (<project>.xml)
+# The same model pretty-printed as laid-out XML for the UPPAAL GUI
+# (<project>.xml); verifyta and `fire verify` use the .xta
 fic path/to/project/ --emit=xta --layout
 
-# Emit and verify in one step (requires verifyta on PATH or $VERIFYTA);
-# checks every <src>/spec/*.q, or the file passed with -q:
+# Verify the built model (`fire build --target=xta` first; requires verifyta
+# on PATH or $VERIFYTA); checks every <src>/spec/*.q, or the file passed with -q:
 fire verify path/to/project/
 fire verify path/to/project/ -q path/to/custom.q
 

@@ -35,6 +35,13 @@ impl Verifier for ModelChecker<'_> {
 
 impl ModelChecker<'_> {
     pub(crate) fn check(&self, model: &Path, report: &mut Report) -> Result<()> {
+        if !model.is_file() {
+            report.stat("model", "result: SKIPPED (no model)");
+            bail!(
+                "no model at {}: run `fire build` first (`fire verify` only checks it)",
+                model.display()
+            );
+        }
         let verifyta = self.find().inspect_err(|_| {
             report.stat("model", "result: SKIPPED (verifyta not found)");
         })?;
@@ -340,6 +347,20 @@ fn format_transition(line: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_model_is_an_error_that_names_fire_build() {
+        let queries = [PathBuf::from("spec/x.q")];
+        let checker = ModelChecker {
+            path: None,
+            args: &[],
+            queries: &queries,
+        };
+        let err = checker
+            .check(Path::new("/no/such/model.xta"), &mut Report::default())
+            .unwrap_err();
+        assert!(err.to_string().contains("run `fire build` first"), "{err}");
+    }
 
     // verifyta 5.0.0 `-u -t 0`, pingpongpan, abridged.
     const OUT: &str = "\

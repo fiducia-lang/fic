@@ -1,10 +1,10 @@
 # Verifying: `fire verify`
 
 `fire verify` checks a project's process-algebra model with the
-[UPPAAL](https://uppaal.org/) model checker. It emits a UPPAAL XTA
-model of the system (every PD's processes as timed automata, channels
-as synchronisations), then runs `verifyta` and pretty-prints
-per-query PASS / FAIL results.
+[UPPAAL](https://uppaal.org/) model checker. It runs `verifyta` on the UPPAAL
+XTA model `fire build` wrote (every PD's processes as timed automata, channels
+as synchronisations) and pretty-prints per-query PASS / FAIL results. It only
+verifies: it never emits or rewrites the model, so run `fire build` first.
 
 > 🚧 The `verify` subcommand lands with
 > [PR #174](https://github.com/fiducia-lang/fic/pull/174). On earlier
@@ -28,8 +28,8 @@ Queries are **user-authored** — which properties matter is
 application-dependent, so `fic` emits only the model and you state the
 properties. Write a [UPPAAL query file](https://docs.uppaal.org/language-reference/requirements-specification/)
 in `<src>/spec/` (it is part of the project, so commit it; `fire clean`
-never touches it). `fire verify` runs every `.q` there, against a model it
-rewrites from the sources on each run. The customary first line is deadlock-freedom:
+never touches it). `fire verify` runs every `.q` there, against the model
+`fire build` wrote. The customary first line is deadlock-freedom:
 
 ```text
 /* the system never gets permanently stuck */
@@ -41,13 +41,16 @@ E<> dd.L1
 
 Queries reference the process *instance* names from the emitted model
 (the PD names, snake_case) and template location names — inspect
-`build/<name>.xml` (or open it in the UPPAAL GUI) to find them.
+`build/<name>.xta` (or open the pretty-printed `build/<name>.xml` from
+`fire build --layout` in the UPPAAL GUI) to find them.
 
 ## What it does
 
 1. Reads `fire.toml` and resolves the source directory.
-2. Invokes `fic <src> --emit=xta`, writing `build/<name>.xml` (the UPPAAL
-   model) — rewritten on every run, never reused from an earlier one.
+2. Reads the model `fire build` wrote, `build/<name>.xta` (the UPPAAL
+   model, as text). `fire verify` never emits or rewrites it: run
+   `fire build` first, and again after a source changes. The laid-out XML
+   (`--layout`) is only for the GUI and is never read here.
 3. Locates the query files: the `-q` flag, or every `.q` in `<src>/spec/`.
    Errors if there are none.
 4. Locates `verifyta` — `[verify.model_checker] path` → `$VERIFYTA` → `PATH` —
@@ -91,7 +94,7 @@ notification `ROUNDS` times over a genuinely cyclic channel
 (`ping <-> pong`), then go quiescent — a real case where WF2's
 over-approximation would reject a topology that's actually
 deadlock-free. Its hand-written `pingpong.q` states that, verified
-against the real emitted model (see `tests/uppaal/pingpong/expected.xml`
+against the real emitted model (see `tests/uppaal/pingpong/expected.xta`
 for a known-good snapshot):
 
 ```bash

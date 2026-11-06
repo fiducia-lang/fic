@@ -36,13 +36,13 @@ fn source() -> PathBuf {
     manifest_dir().join("demo").join(DEMO)
 }
 
-/// Run `fic <input> --emit=xta [--layout] -o <out>` and return the captured
+/// Run `fic <input> --emit=xta [--pretty] -o <out>` and return the captured
 /// stderr (for diagnostics on failure). Asserts the exit status is success.
-fn run_emit_xta(input: &Path, out: &Path, layout: bool) -> String {
+fn run_emit_xta(input: &Path, out: &Path, pretty: bool) -> String {
     let mut cmd = Command::new(fic_bin());
     cmd.arg(input.as_os_str()).arg("--emit=xta");
-    if layout {
-        cmd.arg("--layout");
+    if pretty {
+        cmd.arg("--pretty");
     }
     let output = cmd
         .arg("-o")
@@ -116,11 +116,11 @@ fn snapshot(demo: &str) {
     );
 }
 
-/// `--layout` writes the GUI's XML with every location and name placed;
+/// `--pretty` writes the GUI's XML with every location and name placed;
 /// checked by shape, not byte for byte.
 #[test]
-fn test_pingpongpan_layout_places_every_location() {
-    let out = env::temp_dir().join("fic-xta-pingpongpan-layout.xml");
+fn test_pingpongpan_pretty_places_every_location() {
+    let out = env::temp_dir().join("fic-xta-pingpongpan-pretty.xml");
     run_emit_xta(&manifest_dir().join("demo/pingpongpan"), &out, true);
     let xml = fs::read_to_string(&out).expect("read laid-out model");
     let locations = xml.matches("<location id=").count();
@@ -173,13 +173,13 @@ fn emit_to_temp() -> (PathBuf, PathBuf) {
 /// The laid-out XML is the same model: verifyta proves the deadlock
 /// property on it as on the text.
 #[test]
-fn test_pingpong_layout_is_the_same_model() {
+fn test_pingpong_pretty_is_the_same_model() {
     if verifyta().is_none() {
-        eprintln!("verifyta not found ($VERIFYTA or PATH) — skipping verifyta layout test");
+        eprintln!("verifyta not found ($VERIFYTA or PATH) — skipping verifyta pretty test");
         return;
     }
     let dir = source();
-    let out = env::temp_dir().join("fic-xta-pingpong-layout-verifyta.xml");
+    let out = env::temp_dir().join("fic-xta-pingpong-pretty-verifyta.xml");
     run_emit_xta(&dir, &out, true);
     let q = dir.join("spec").join(format!("{DEMO}.q"));
     let report = run_verifyta(&out, &q, 0);

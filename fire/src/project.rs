@@ -139,7 +139,7 @@ impl Project {
     }
 
     /// The same model laid out as the XML the UPPAAL GUI opens
-    /// (`fire build --layout`).
+    /// (`fire build --pretty`).
     pub fn laid_out_model(&self) -> PathBuf {
         self.build_dir
             .join(format!("{}.xml", self.config.project.name))

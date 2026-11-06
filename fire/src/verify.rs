@@ -209,13 +209,13 @@ pub(crate) fn print_row(r: &impl CheckResult, report: &mut Report) {
 }
 
 /// Writes the model unless it is newer than every source; true if it was.
-/// `layout` asks for the GUI's laid-out XML instead of the text.
-pub fn build_model(sources: &Sources, model: &Path, layout: bool) -> Result<bool> {
+/// `pretty` asks for the GUI's laid-out XML instead of the text.
+pub fn build_model(sources: &Sources, model: &Path, pretty: bool) -> Result<bool> {
     let up_to_date = std::fs::metadata(model)
         .and_then(|m| m.modified())
         .is_ok_and(|model_mtime| model_mtime >= sources.latest_mtime());
     if !up_to_date {
-        invoke_fic_xta(&find_fic(), &sources.src, model, layout)?;
+        invoke_fic_xta(&find_fic(), &sources.src, model, pretty)?;
     }
     Ok(up_to_date)
 }

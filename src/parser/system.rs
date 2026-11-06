@@ -166,78 +166,22 @@ fn system_decl(input: &mut Input<'_>) -> PResult<SystemDecl> {
 // Declaration Parsers — Channel
 // ============================================================================
 
-/// What `via` after `<->` or on a sync channel is told.
-const BI_BUFFER: &str =
-    "no buffer on a '<->' channel: a buffered channel is one-way, declare it with '-->'";
-const SYNC_BUFFER: &str = "no buffer on a synchronous channel: only an async '-->' channel has one";
-
-/// A channel without a buffer: a `via` here is an error, at the `via`.
-fn no_buffer<'i>(
-    why: &'static str,
-) -> impl Parser<Input<'i>, Option<ChannelBuffer>, ErrMode<ContextError>> {
-    cut_err(not(reserved(keyword::VIA)))
-        .context(StrContext::Label("channel buffer"))
-        .context(StrContext::Expected(StrContextValue::Description(why)))
-        .value(None)
-}
-
-/// Parse a sync channel declaration (infix only).
+/// Parse a buffered-capable channel declaration: the async unidirectional channel.
 ///
 /// ```text
-/// Sync Chan name = pdA --> pdB;
-/// ```
-///
-/// Sync channels carry synchronous call/reply semantics. Only unidirectional (`-->`) is supported.
-/// The trailing `;` is optional.
-fn sync_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
-    let (mut decl, span) = seq! {
-        ChannelDecl {
-            kind: "".value(ChannelKind::SyncUni),
-            _: (reserved(keyword::SYNC), ws, reserved(keyword::CHAN), ws),
-
-            // After Sync Chan, commit
-            name: cut_err(identifier.map(str::to_string))
-                .context(StrContext::Label("channel name")),
-            _: cut_err((ws, '=', ws))
-                .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
-            sender_offset: offset,
-            sender: cut_err(identifier.map(str::to_string))
-                .context(StrContext::Label("source protection domain")),
-            _: cut_err((ws, reserved(symbol::CHANNEL_UNI), ws))
-                .context(StrContext::Label("channel notation"))
-                .context(StrContext::Expected(StrContextValue::StringLiteral("-->"))),
-            receiver_offset: offset,
-            receiver: cut_err(identifier.map(str::to_string))
-                .context(StrContext::Label("target protection domain")),
-            _: ws,
-            buffer: no_buffer(SYNC_BUFFER),
-            _: opt((";", ws)),
-            span: "".value(0..0usize),
-        }
-    }
-    .with_span()
-    .parse_next(input)?;
-    decl.span = span;
-    Ok(decl)
-}
-
-/// Parse an async channel declaration (uni or bidirectional, infix only).
-///
-/// ```text
-/// [Async] Chan name = pdA <-> pdB;                    // bidirectional, signal only
-/// [Async] Chan name = pdA --> pdB;                    // unidirectional, signal only
+/// [Async] Chan name = pdA --> pdB;                    // signal only
 /// [Async] Chan name = pdA --> pdB via buf<Type>;      // with a buffer
 /// ```
 ///
 /// The `Async` keyword is optional — `Chan` without `Sync` is always async.
 /// The `via` clause is optional; when present it names the backing [`MemoryRegion`]
-/// and the slot type, which every buffer names. A buffered channel is one-way:
-/// `via` after `<->` is an error at the `via`.
-/// The trailing `;` is optional.
+/// and the slot type, which every buffer names.
+/// The trailing `;` is optional. Any other arrow backtracks to [`signal_channel_decl`].
 fn async_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
     let start = offset(input)?;
     let mut decl = seq! {
         ChannelDecl {
+            kind: "".value(ChannelKind::AsyncUni),
             _: (ws, opt(reserved(keyword::ASYNC)), ws),
             _: reserved(keyword::CHAN),
             _: ws,
@@ -250,45 +194,108 @@ fn async_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
             sender_offset: offset,
             sender: cut_err(identifier.map(str::to_string))
                 .context(StrContext::Label("first protection domain")),
-            kind: cut_err(delimited(ws, alt((
-                reserved(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi),
-                reserved(symbol::CHANNEL_UNI).value(ChannelKind::AsyncUni),
-            )), ws))
-                .context(StrContext::Label("channel notation"))
-                .context(StrContext::Expected(StrContextValue::Description("'<->' or '-->'"))),
+            _: (ws, reserved(symbol::CHANNEL_UNI), ws),
             receiver_offset: offset,
             receiver: cut_err(identifier.map(str::to_string))
                 .context(StrContext::Label("second protection domain")),
             _: ws,
-            buffer: "".value(None),
+            buffer: opt(preceded(
+                (reserved(keyword::VIA), ws),
+                cut_err(seq!(ChannelBuffer {
+                    region: identifier.map(str::to_string),
+                    payload: delimited(('<', ws), parse_type, (ws, '>')),
+                }))
+                .context(StrContext::Expected(StrContextValue::Description(
+                    "a buffer and its payload type: `via region<T>`",
+                ))),
+            ))
+                .context(StrContext::Label("channel buffer")),
+            _: opt((";", ws)),
             span: "".value(0..0usize),
         }
     }
     .parse_next(input)?;
-    decl.buffer = match decl.kind {
-        ChannelKind::AsyncBi => no_buffer(BI_BUFFER).parse_next(input)?,
-        ChannelKind::SyncUni => no_buffer(SYNC_BUFFER).parse_next(input)?,
-        ChannelKind::AsyncUni => opt(preceded(
-            (reserved(keyword::VIA), ws),
-            cut_err(seq!(ChannelBuffer {
-                region: identifier.map(str::to_string),
-                payload: delimited(('<', ws), parse_type, (ws, '>')),
-            }))
-            .context(StrContext::Expected(StrContextValue::Description(
-                "a buffer and its payload type: `via region<T>`",
-            ))),
-        ))
-        .context(StrContext::Label("channel buffer"))
-        .parse_next(input)?,
-    };
-    opt((";", ws)).parse_next(input)?;
     decl.span = start..offset(input)?;
     Ok(decl)
 }
 
-/// Parse any channel declaration — dispatches to sync or async based on the leading keyword.
+/// Parse a channel declaration that carries no buffer: the sync channel and the
+/// async bidirectional one.
+///
+/// ```text
+/// Sync Chan name = pdA --> pdB;
+/// [Async] Chan name = pdA <-> pdB;
+/// ```
+///
+/// Sync channels carry synchronous call/reply semantics; only `-->` is supported.
+/// A `via` after either is an error at the `via`: a buffered channel is one-way
+/// and asynchronous, so it is [`async_channel_decl`]'s.
+/// The trailing `;` is optional.
+fn signal_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
+    let start = offset(input)?;
+    let sync = delimited(
+        ws,
+        opt(alt((
+            reserved(keyword::SYNC).value(true),
+            reserved(keyword::ASYNC).value(false),
+        ))),
+        ws,
+    )
+    .map(|sync| sync == Some(true))
+    .parse_next(input)?;
+    let (kind, arrow, expected, why) = if sync {
+        (
+            ChannelKind::SyncUni,
+            symbol::CHANNEL_UNI,
+            StrContextValue::StringLiteral("-->"),
+            "no buffer on a synchronous channel: only an async '-->' channel has one",
+        )
+    } else {
+        (
+            ChannelKind::AsyncBi,
+            symbol::CHANNEL_BI,
+            StrContextValue::Description("'<->' or '-->'"),
+            "no buffer on a '<->' channel: a buffered channel is one-way, declare it with '-->'",
+        )
+    };
+    let mut decl = seq! {
+        ChannelDecl {
+            kind: "".value(kind),
+            _: reserved(keyword::CHAN),
+            _: ws,
+
+            // After Chan keyword, commit
+            name: cut_err(identifier.map(str::to_string))
+                .context(StrContext::Label("channel name")),
+            _: cut_err((ws, '=', ws))
+                .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
+            sender_offset: offset,
+            sender: cut_err(identifier.map(str::to_string))
+                .context(StrContext::Label("first protection domain")),
+            _: cut_err((ws, reserved(arrow), ws))
+                .context(StrContext::Label("channel notation"))
+                .context(StrContext::Expected(expected.clone())),
+            receiver_offset: offset,
+            receiver: cut_err(identifier.map(str::to_string))
+                .context(StrContext::Label("second protection domain")),
+            _: ws,
+            _: cut_err(not(reserved(keyword::VIA)))
+                .context(StrContext::Label("channel buffer"))
+                .context(StrContext::Expected(StrContextValue::Description(why))),
+            buffer: "".value(None),
+            _: opt((";", ws)),
+            span: "".value(0..0usize),
+        }
+    }
+    .parse_next(input)?;
+    decl.span = start..offset(input)?;
+    Ok(decl)
+}
+
+/// Parse any channel declaration: the buffered-capable `-->` first, which backtracks
+/// on any other arrow or on `Sync`.
 fn channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
-    alt((sync_channel_decl, async_channel_decl)).parse_next(input)
+    alt((async_channel_decl, signal_channel_decl)).parse_next(input)
 }
 
 // ============================================================================
@@ -541,7 +548,7 @@ mod tests {
     fn test_parse_sync_channel() {
         let input = "Sync Chan notify = producer --> consumer;";
         let mut remaining = LocatingSlice::new(input);
-        let r = sync_channel_decl(&mut remaining).unwrap();
+        let r = signal_channel_decl(&mut remaining).unwrap();
         assert_eq!(r.kind, ChannelKind::SyncUni);
         assert_eq!(r.name, "notify");
         assert_eq!(r.sender, "producer");
@@ -556,7 +563,7 @@ mod tests {
             "Async Chan ch1 = pd_a <-> pd_b;",
         ] {
             let mut remaining = LocatingSlice::new(*input);
-            let r = async_channel_decl(&mut remaining).unwrap();
+            let r = channel_decl(&mut remaining).unwrap();
             assert_eq!(r.kind, ChannelKind::AsyncBi);
             assert_eq!(r.sender, "pd_a");
             assert_eq!(r.receiver, "pd_b");
@@ -641,6 +648,21 @@ mod tests {
         );
         assert_eq!(errors[0].span().start, input.find("via").unwrap());
         assert!(parse("Sync Chan c = pd1 --> pd2 ;").is_ok());
+    }
+
+    // The buffered parser backtracks on any other arrow, so a bad one is the signal
+    // parser's error, and `Sync` takes only `-->`.
+    #[test]
+    fn a_bad_channel_arrow_is_reported() {
+        for (input, expected) in [
+            ("Chan c = pd1 => pd2;", "'<->' or '-->'"),
+            ("Sync Chan c = pd1 <-> pd2;", "-->"),
+        ] {
+            let errors = parse(input).unwrap_err();
+            assert_eq!(errors.len(), 1, "{input}: {errors:?}");
+            let message = errors[0].message();
+            assert!(message.contains(expected), "{input}: {message}");
+        }
     }
 
     // Guard: payload requires a buffer — `<Type>` without `via buf` must not be silently

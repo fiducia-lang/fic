@@ -19,11 +19,7 @@ use crate::xta_backend::xta::{Location, LocationKind, Nta, Template, Transition}
 
 /// Write the model to `path`: textual XTA, or the laid-out XML.
 pub fn write(nta: &Nta, path: &Path, pretty: bool) -> Result<()> {
-    let text = if pretty {
-        laid_out(nta)
-    } else {
-        nta.to_string()
-    };
+    let text = if pretty { pprint(nta) } else { nta.to_string() };
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         fs::create_dir_all(dir).with_context(|| format!("Failed to create {}", dir.display()))?;
     }
@@ -31,7 +27,7 @@ pub fn write(nta: &Nta, path: &Path, pretty: bool) -> Result<()> {
 }
 
 /// The model laid out, as flat-system-1.5 XML.
-pub fn laid_out(nta: &Nta) -> String {
+pub fn pprint(nta: &Nta) -> String {
     let mut w = Writer::new_with_indent(Vec::new(), b' ', 2);
     network(&mut w, nta).expect("writing to a Vec cannot fail");
     let mut xml = String::from_utf8(w.into_inner()).expect("quick-xml writes UTF-8");
@@ -453,7 +449,7 @@ mod tests {
             update: Some("tick()".to_string()),
             ..Transition::default()
         });
-        let xml = laid_out(&Nta {
+        let xml = pprint(&Nta {
             templates: vec![template],
             ..Nta::default()
         });
@@ -489,7 +485,7 @@ mod tests {
             sync: Some("tock!".to_string()),
             ..edge("c", "c")
         });
-        let xml = laid_out(&Nta {
+        let xml = pprint(&Nta {
             templates: vec![template],
             ..Nta::default()
         });
@@ -520,7 +516,7 @@ mod tests {
 
     #[test]
     fn every_location_and_name_carries_coordinates() {
-        let xml = laid_out(&Nta {
+        let xml = pprint(&Nta {
             templates: vec![handler()],
             ..Nta::default()
         });
@@ -531,7 +527,7 @@ mod tests {
 
     #[test]
     fn empty_nta_is_valid() {
-        let xml = laid_out(&Nta::default());
+        let xml = pprint(&Nta::default());
         assert!(xml.contains("<nta>"));
         assert!(xml.contains("</nta>"));
         assert!(xml.contains("<declaration></declaration>"));
@@ -565,7 +561,7 @@ mod tests {
             init: "w_0".to_string(),
             transitions: Vec::new(),
         });
-        let xml = laid_out(&nta);
+        let xml = pprint(&nta);
         assert!(
             xml.contains("<parameter>int &amp;count, const int id</parameter>"),
             "{xml}"
@@ -592,7 +588,7 @@ mod tests {
                 ..Transition::default()
             }],
         });
-        let xml = laid_out(&nta);
+        let xml = pprint(&nta);
         assert!(xml.contains("a &lt; b &amp;&amp; c &gt; d"), "{xml}");
     }
 }

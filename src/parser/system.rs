@@ -243,19 +243,17 @@ fn signal_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
     )
     .map(|sync| sync == Some(true))
     .parse_next(input)?;
-    let (kind, arrow, expected, why) = if sync {
+    let (kind, arrow, expected) = if sync {
         (
             ChannelKind::SyncUni,
             symbol::CHANNEL_UNI,
             StrContextValue::StringLiteral("-->"),
-            "no buffer on a synchronous channel: only an async '-->' channel has one",
         )
     } else {
         (
             ChannelKind::AsyncBi,
             symbol::CHANNEL_BI,
             StrContextValue::Description("'<->' or '-->'"),
-            "no buffer on a '<->' channel: a buffered channel is one-way, declare it with '-->'",
         )
     };
     let mut decl = seq! {
@@ -281,7 +279,9 @@ fn signal_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
             _: ws,
             _: cut_err(not(reserved(keyword::VIA)))
                 .context(StrContext::Label("channel buffer"))
-                .context(StrContext::Expected(StrContextValue::Description(why))),
+                .context(StrContext::Expected(StrContextValue::Description(
+                    "no buffer on a signal-only channel: declare a buffered channel as an async '-->'",
+                ))),
             buffer: "".value(None),
             _: opt((";", ws)),
             span: "".value(0..0usize),
@@ -626,7 +626,7 @@ mod tests {
         assert_eq!(errors.len(), 1, "{errors:?}");
         let message = errors[0].message();
         assert!(
-            message.contains("a buffered channel is one-way"),
+            message.contains("no buffer on a signal-only channel"),
             "{message}"
         );
         let via = input.find("via").unwrap();
@@ -643,7 +643,7 @@ mod tests {
         assert_eq!(errors.len(), 1, "{errors:?}");
         let message = errors[0].message();
         assert!(
-            message.contains("no buffer on a synchronous channel"),
+            message.contains("no buffer on a signal-only channel"),
             "{message}"
         );
         assert_eq!(errors[0].span().start, input.find("via").unwrap());

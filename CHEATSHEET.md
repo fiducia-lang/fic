@@ -34,7 +34,7 @@ the project directory, or runs in the current one when it holds a `fire.toml`.
 # and build/<name>.xta, the UPPAAL model `fire verify` then reuses
 fire build demo/datadiode/
 
-# Also write the model pretty-printed as build/<name>.xml, laid out for the
+# Also write the model pretty-printed as build/<name>.xml, for the
 # UPPAAL GUI (verification reads the .xta, never the XML)
 fire build demo/datadiode/ --target=xta --pretty
 
@@ -81,7 +81,7 @@ fire verify demo/datadiode/ -o results.txt
 
 ```bash
 # Remove build/ (the image, the model, and anything the UPPAAL GUI saved
-# beside it, such as .ugi layouts) and include/gen/; sources stay
+# beside it, such as .ugi files) and include/gen/; sources stay
 fire clean demo/datadiode/
 ```
 
@@ -249,7 +249,7 @@ fic path/to/project/ --emit=c
 # your own query file (.q) against the emitted automata (e.g. `A[] not deadlock`)
 fic path/to/project/ --emit=xta
 
-# The same model pretty-printed as laid-out XML for the UPPAAL GUI
+# The same model pretty-printed as XML for the UPPAAL GUI
 # (<project>.xml); verifyta and `fire verify` use the .xta
 fic path/to/project/ --emit=xta --pretty
 

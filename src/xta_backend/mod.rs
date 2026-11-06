@@ -12,7 +12,7 @@
 //! `transpile` builds the `xta` model (the network, and its declarations and
 //! labels in XTA, the language UPPAAL reads) from `tast` and the Ccfg, and
 //! `contract` renders the PD's code and the contracts it calls into. The
-//! model prints itself as text; `emit::xta` writes it, or lays it out as
+//! model prints itself as text; `emit::xta` writes it, or pretty-prints it as
 //! the GUI's XML.
 
 mod contract;

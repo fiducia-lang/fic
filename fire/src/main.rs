@@ -58,7 +58,7 @@ enum Command {
     /// Reads `fire.toml` from `PROJECT_DIR` and compiles via `fic`
     /// to `build/<name>.img` and `build/<name>.xta`, the model
     /// `fire verify` then reuses. `--target` picks which; `--pretty` also
-    /// writes the model laid out as `build/<name>.xml`, for the UPPAAL GUI.
+    /// writes the model pretty-printed as `build/<name>.xml`, for the UPPAAL GUI.
     Build {
         /// Directory containing `fire.toml` (defaults to current directory)
         project_dir: Option<PathBuf>,
@@ -72,7 +72,7 @@ enum Command {
         #[arg(long, value_enum, value_delimiter = ',', default_values_t = [Target::Img, Target::Xta])]
         target: Vec<Target>,
 
-        /// With the `xta` target: also write the model laid out as the XML
+        /// With the `xta` target: also write the model pretty-printed as the XML
         /// the UPPAAL GUI opens, `build/<name>.xml`
         #[arg(long)]
         pretty: bool,
@@ -118,7 +118,7 @@ enum Command {
     /// Remove a project's generated files.
     ///
     /// Removes `build/` (the image, the model, and anything the UPPAAL GUI
-    /// saved beside it, such as `.ugi` layouts) and `include/gen/`, then
+    /// saved beside it, such as `.ugi` files) and `include/gen/`, then
     /// `include/` if that leaves it empty. Sources are never touched.
     Clean {
         /// Directory containing `fire.toml` (defaults to current directory)
@@ -162,7 +162,7 @@ fn build_image(project: &Project, output: Option<PathBuf>) -> Result<PathBuf> {
     Ok(img)
 }
 
-/// The model `fire verify` reads and, with `pretty`, the GUI's laid-out
+/// The model `fire verify` reads and, with `pretty`, the GUI's pretty-printed
 /// XML beside it; each skipped when newer than every source.
 fn build_models(project: &Project, pretty: bool) -> Result<()> {
     let model = project.model();
@@ -170,11 +170,11 @@ fn build_models(project: &Project, pretty: bool) -> Result<()> {
         eprintln!("  \u{2713} model up to date: {}", model.display());
     }
     if pretty {
-        let laid_out = project.laid_out_model();
-        if verify::build_model(&project.sources, &laid_out, true)? {
+        let pretty_path = project.pretty_model();
+        if verify::build_model(&project.sources, &pretty_path, true)? {
             eprintln!(
-                "  \u{2713} laid-out model up to date: {}",
-                laid_out.display()
+                "  \u{2713} pretty-printed model up to date: {}",
+                pretty_path.display()
             );
         }
     }

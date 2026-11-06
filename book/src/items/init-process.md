@@ -65,14 +65,14 @@ receives the symbols it declares. The Microkit loader patches the
 surviving symbols before the PD starts.
 
 ```text
-import "eth.c" as eth;
+import "include/eth.h" as eth;
 
 Low Mapping ring_buffer(ring_buffer_outer, "rw");
 Low Mapping packet_buffer(packet_buffer_outer, "rw");
 ```
 
 ```c
-/* eth.c — declared symbols are patched by the loader */
+/* src/eth.c — declared symbols are patched by the loader */
 uintptr_t ring_buffer_vaddr;    /* ← ring_buffer.vaddr  */
 uintptr_t ring_buffer_paddr;    /* ← ring_buffer.paddr  */
 uintptr_t packet_buffer_vaddr;  /* ← packet_buffer.vaddr */

@@ -29,9 +29,9 @@ at most four word arguments and return one word; their `/@ ... @/`
 contract blocks are read alongside.
 
 ```text
-import "eth.c" as eth;             // call: eth.send_frame(...)
-import "dd.c" as dd;               // call: dd.forward_packet(...)
-import "uart.pnk" as uart;         // Pancake source — same call shape
+import "include/eth.h" as eth;     // C header; src/eth.c is linked
+import "include/channel.h" as chan; // call: chan.o2d_has_msg()
+import "pingpong.pnk" as io;       // Pancake source — same call shape
 ```
 
 Multiple imports are allowed, and they may interleave with mappings —

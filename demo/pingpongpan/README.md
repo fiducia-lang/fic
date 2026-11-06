@@ -78,6 +78,7 @@ fic demo/pingpongpan/ --emit=xta
 # Proves the contracts with pancake2viper, then checks the model against
 # spec/pingpongpan.q — needs the Pancake toolchain, including PANCAKE2VIPER_CAKE
 # at rev 2960 (see CONTRIBUTING.md).
+fire build --target=xta demo/pingpongpan/
 fire verify demo/pingpongpan/
 
 # Builds the image — each PD links a CakeML-compiled object beside its

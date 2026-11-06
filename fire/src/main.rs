@@ -91,10 +91,11 @@ enum Command {
         output: Option<PathBuf>,
     },
 
-    /// Emit a UPPAAL model via `fic --emit=xta` and run `verifyta` on it.
+    /// Run `verifyta` on the UPPAAL model `fire build` wrote.
     ///
     /// Reads `fire.toml` from `PROJECT_DIR` to locate the source directory,
-    /// rewrites `build/<name>.xta` from the sources on every run, then runs
+    /// reads the model `fire build` wrote, `build/<name>.xta` (it neither emits nor
+    /// rewrites it: run `fire build` first), then runs
     /// verifyta on every query file in `<src>/spec/` (or the one passed with
     /// `-q`) and pretty-prints per-query PASS/FAIL results. When the project
     /// has any Pancake (`.pnk`) files, the project's combined Pancake
@@ -165,12 +166,12 @@ fn build_image(project: &Project, output: Option<PathBuf>) -> Result<PathBuf> {
 /// XML beside it; each skipped when newer than every source.
 fn build_models(project: &Project, layout: bool) -> Result<()> {
     let model = project.model();
-    if verify::build_model(&project.sources, &model, false, false)? {
+    if verify::build_model(&project.sources, &model, false)? {
         eprintln!("  \u{2713} model up to date: {}", model.display());
     }
     if layout {
         let laid_out = project.laid_out_model();
-        if verify::build_model(&project.sources, &laid_out, true, false)? {
+        if verify::build_model(&project.sources, &laid_out, true)? {
             eprintln!(
                 "  \u{2713} laid-out model up to date: {}",
                 laid_out.display()
@@ -234,7 +235,6 @@ fn main() -> Result<()> {
             output,
         } => {
             let project = Project::load(project_dir)?;
-            project.create_build_dir()?;
             let config = &project.config;
 
             let model = project.model();
@@ -244,10 +244,7 @@ fn main() -> Result<()> {
                 None => project.queries()?,
             };
 
-            // Verification never trusts an earlier model: the model is
-            // rewritten from the sources on every run.
             eprintln!("fire: verifying {}", config.project.name);
-            verify::build_model(&project.sources, &model, false, true)?;
             let (model_checker_path, model_checker_args, code_verifiers) =
                 match config.verify.as_ref() {
                     Some(v) if v.model_checker.mode != "verifyta" => {

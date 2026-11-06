@@ -15,7 +15,7 @@ the model checker.
 
 ```toml
 [project]
-name = "datadiode"     # output filename stem: build/datadiode.img / .xml
+name = "datadiode"     # output filename stem: build/datadiode.img / .xta
 src  = "."             # directory with the .fis/.fi files, relative to this file
 
 [run]
@@ -50,7 +50,7 @@ mode = "verifyta"               # verification engine
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| `name` | yes | Short name used as the output filename stem: `fire build` / `fire run` write `build/<name>.img`, `fire verify` writes `build/<name>.xml` and reads the hand-written queries in `<src>/spec/`. |
+| `name` | yes | Short name used as the output filename stem: `fire build` / `fire run` write `build/<name>.img`, `fire build` writes `build/<name>.xta`, which `fire verify` reads with the hand-written queries in `<src>/spec/`. |
 | `src` | yes | Directory containing the `.fis` / `.fi` files, relative to `fire.toml`. Build artifacts go to `<src>/build/`. |
 
 ## `[run]` — execution mode and arguments

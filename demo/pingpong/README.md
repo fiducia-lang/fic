@@ -86,8 +86,8 @@ default permits everything.
 ## Running it
 
 ```sh
-fire verify demo/pingpong/   # Frama-C proves the ACSL, then verifyta checks the model
-fire build   demo/pingpong/  # → build/pingpong.img
+fire build   demo/pingpong/  # → build/pingpong.img and the model build/pingpong.xta
+fire verify  demo/pingpong/  # Frama-C proves the ACSL, then verifyta checks the model
 fire run     demo/pingpong/  # boots the image under QEMU
 ```
 

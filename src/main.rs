@@ -52,7 +52,7 @@ struct Cli {
                     render with: dot -Tpng <project>.dot -o <project>.png\n  \
             xta     UPPAAL model, textual     (default: <project>.xta;\n            \
                     write your own .q query file against the emitted automata;\n            \
-                    --pretty prints it as the GUI's laid-out XML, <project>.xml)\n\n\
+                    --pretty prints it as the GUI's pretty-printed XML, <project>.xml)\n\n\
             Without --emit, fic compiles to a Microkit bootable image\n\
             (default: <project>.img; requires --board and --build-profile)."
     )]

@@ -122,7 +122,7 @@ fn snapshot(demo: &str) {
 fn test_pingpongpan_pretty_places_every_location() {
     let out = env::temp_dir().join("fic-xta-pingpongpan-pretty.xml");
     run_emit_xta(&manifest_dir().join("demo/pingpongpan"), &out, true);
-    let xml = fs::read_to_string(&out).expect("read laid-out model");
+    let xml = fs::read_to_string(&out).expect("read pretty-printed model");
     let locations = xml.matches("<location id=").count();
     assert!(locations > 0, "{xml}");
     let placed = xml
@@ -170,7 +170,7 @@ fn emit_to_temp() -> (PathBuf, PathBuf) {
     (out, q)
 }
 
-/// The laid-out XML is the same model: verifyta proves the deadlock
+/// The pretty-printed XML is the same model: verifyta proves the deadlock
 /// property on it as on the text.
 #[test]
 fn test_pingpong_pretty_is_the_same_model() {
@@ -185,7 +185,7 @@ fn test_pingpong_pretty_is_the_same_model() {
     let report = run_verifyta(&out, &q, 0);
     assert!(
         report.contains("Formula is satisfied") && !report.contains("NOT satisfied"),
-        "expected the deadlock property to hold on the laid-out model; got:\n{report}"
+        "expected the deadlock property to hold on the pretty-printed model; got:\n{report}"
     );
 }
 

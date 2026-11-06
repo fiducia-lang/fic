@@ -138,9 +138,9 @@ impl Project {
             .join(format!("{}.xta", self.config.project.name))
     }
 
-    /// The same model laid out as the XML the UPPAAL GUI opens
+    /// The same model pretty-printed as the XML the UPPAAL GUI opens
     /// (`fire build --pretty`).
-    pub fn laid_out_model(&self) -> PathBuf {
+    pub fn pretty_model(&self) -> PathBuf {
         self.build_dir
             .join(format!("{}.xml", self.config.project.name))
     }

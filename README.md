@@ -109,7 +109,7 @@ dot -Tpng path/to/project/project.dot -o topology.png
 fic path/to/project/ --emit=c
 
 # Emit a UPPAAL timed-automata model (.xta); queries are user-authored.
-# --pretty writes it instead as pretty-printed XML (laid out, with coordinates)
+# --pretty writes it instead as pretty-printed XML (with coordinates)
 # for the UPPAAL GUI; verification reads the .xta, never the XML
 fic path/to/project/ --emit=xta
 

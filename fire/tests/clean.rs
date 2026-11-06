@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 /// `demo/pingpong`'s sources in a fresh temporary directory, with generated
-/// files planted: `build/` (a stale GUI layout among them), `include/gen/`,
+/// files planted: `build/` (a stale GUI `.ugi` among them), `include/gen/`,
 /// and a header of the user's own.
 fn planted(name: &str) -> PathBuf {
     let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../demo/pingpong");

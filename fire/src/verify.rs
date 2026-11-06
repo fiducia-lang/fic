@@ -209,7 +209,7 @@ pub(crate) fn print_row(r: &impl CheckResult, report: &mut Report) {
 }
 
 /// Writes the model unless it is newer than every source; true if it was.
-/// `pretty` asks for the GUI's laid-out XML instead of the text.
+/// `pretty` asks for the GUI's pretty-printed XML instead of the text.
 pub fn build_model(sources: &Sources, model: &Path, pretty: bool) -> Result<bool> {
     let up_to_date = std::fs::metadata(model)
         .and_then(|m| m.modified())

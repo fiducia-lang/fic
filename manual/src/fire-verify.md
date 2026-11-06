@@ -49,7 +49,7 @@ Queries reference the process *instance* names from the emitted model
 1. Reads `fire.toml` and resolves the source directory.
 2. Reads the model `fire build` wrote, `build/<name>.xta` (the UPPAAL
    model, as text). `fire verify` never emits or rewrites it: run
-   `fire build` first, and again after a source changes. The laid-out XML
+   `fire build` first, and again after a source changes. The pretty-printed XML
    (`--pretty`) is only for the GUI and is never read here.
 3. Locates the query files: the `-q` flag, or every `.q` in `<src>/spec/`.
    Errors if there are none.

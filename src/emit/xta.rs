@@ -1,5 +1,5 @@
 //! `--emit=xta`: the UPPAAL model, as the text verifyta reads or, with
-//! `--pretty`, laid out as the flat-system-1.5 XML the GUI opens.
+//! `--pretty`, pretty-printed as the flat-system-1.5 XML the GUI opens.
 //!
 //! The text is what the model prints of itself; the XML is the one
 //! container that carries coordinates.
@@ -17,7 +17,7 @@ use quick_xml::Writer;
 
 use crate::xta_backend::xta::{Location, LocationKind, Nta, Template, Transition};
 
-/// Write the model to `path`: textual XTA, or the laid-out XML.
+/// Write the model to `path`: textual XTA, or the pretty-printed XML.
 pub fn write(nta: &Nta, path: &Path, pretty: bool) -> Result<()> {
     let text = if pretty { pprint(nta) } else { nta.to_string() };
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
@@ -26,7 +26,7 @@ pub fn write(nta: &Nta, path: &Path, pretty: bool) -> Result<()> {
     fs::write(path, text).with_context(|| format!("Failed to write {}", path.display()))
 }
 
-/// The model laid out, as flat-system-1.5 XML.
+/// The model pretty-printed as flat-system-1.5 XML.
 pub fn pprint(nta: &Nta) -> String {
     let mut w = Writer::new_with_indent(Vec::new(), b' ', 2);
     network(&mut w, nta).expect("writing to a Vec cannot fail");

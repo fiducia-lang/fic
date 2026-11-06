@@ -49,7 +49,7 @@ representation:
 | `c` | `<project>/build/gen/` | Generated per-PD C state machines plus `<pd>_types.h`; they include the data layer from `<project>/include/gen/types.h`, written on every run. No image is built. |
 | `sdf` | `<project>.system` | SDF IR as XML — debug bridge for Microkit developers. |
 | `dot` | `<project>.dot` | Graphviz topology graph. Render with `dot -Tpng <project>.dot -o topology.png`. |
-| `xta` | `<project>.xta` (`<project>.xml` with `--layout`) | UPPAAL model: the text verifyta reads, or with `--layout` the same model pretty-printed as laid-out XML for the UPPAAL GUI (verification uses the `.xta`). Queries are user-authored — see [`fire verify`](fire-verify.md#writing-queries). |
+| `xta` | `<project>.xta` (`<project>.xml` with `--pretty`) | UPPAAL model: the text verifyta reads, or with `--pretty` the same model pretty-printed as laid-out XML for the UPPAAL GUI (verification uses the `.xta`). Queries are user-authored — see [`fire verify`](fire-verify.md#writing-queries). |
 
 The inspection formats (`rawast`, `ast`, `c`, `dot`) skip the WF2 check —
 they have no deployment target. `xta` exists precisely to analyse

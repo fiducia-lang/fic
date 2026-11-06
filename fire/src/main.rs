@@ -57,7 +57,7 @@ enum Command {
     ///
     /// Reads `fire.toml` from `PROJECT_DIR` and compiles via `fic`
     /// to `build/<name>.img` and `build/<name>.xta`, the model
-    /// `fire verify` then reuses. `--target` picks which; `--layout` also
+    /// `fire verify` then reuses. `--target` picks which; `--pretty` also
     /// writes the model laid out as `build/<name>.xml`, for the UPPAAL GUI.
     Build {
         /// Directory containing `fire.toml` (defaults to current directory)
@@ -75,7 +75,7 @@ enum Command {
         /// With the `xta` target: also write the model laid out as the XML
         /// the UPPAAL GUI opens, `build/<name>.xml`
         #[arg(long)]
-        layout: bool,
+        pretty: bool,
     },
 
     /// Build a Microkit image and launch it on QEMU or hardware.
@@ -162,14 +162,14 @@ fn build_image(project: &Project, output: Option<PathBuf>) -> Result<PathBuf> {
     Ok(img)
 }
 
-/// The model `fire verify` reads and, with `layout`, the GUI's laid-out
+/// The model `fire verify` reads and, with `pretty`, the GUI's laid-out
 /// XML beside it; each skipped when newer than every source.
-fn build_models(project: &Project, layout: bool) -> Result<()> {
+fn build_models(project: &Project, pretty: bool) -> Result<()> {
     let model = project.model();
     if verify::build_model(&project.sources, &model, false)? {
         eprintln!("  \u{2713} model up to date: {}", model.display());
     }
-    if layout {
+    if pretty {
         let laid_out = project.laid_out_model();
         if verify::build_model(&project.sources, &laid_out, true)? {
             eprintln!(
@@ -189,13 +189,13 @@ fn main() -> Result<()> {
             project_dir,
             output,
             target,
-            layout,
+            pretty,
         } => {
             if output.is_some() && !target.contains(&Target::Img) {
                 bail!("-o names the image, but --target does not include img");
             }
-            if layout && !target.contains(&Target::Xta) {
-                bail!("--layout lays out the model, but --target does not include xta");
+            if pretty && !target.contains(&Target::Xta) {
+                bail!("--pretty pretty-prints the model, but --target does not include xta");
             }
             let project = Project::load(project_dir)?;
             project.create_build_dir()?;
@@ -203,7 +203,7 @@ fn main() -> Result<()> {
                 build_image(&project, output)?;
             }
             if target.contains(&Target::Xta) {
-                build_models(&project, layout)?;
+                build_models(&project, pretty)?;
             }
         }
 

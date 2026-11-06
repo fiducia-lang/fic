@@ -52,7 +52,7 @@ struct Cli {
                     render with: dot -Tpng <project>.dot -o <project>.png\n  \
             xta     UPPAAL model, textual     (default: <project>.xta;\n            \
                     write your own .q query file against the emitted automata;\n            \
-                    --layout lays it out as the GUI's XML, <project>.xml)\n\n\
+                    --pretty prints it as the GUI's laid-out XML, <project>.xml)\n\n\
             Without --emit, fic compiles to a Microkit bootable image\n\
             (default: <project>.img; requires --board and --build-profile)."
     )]
@@ -61,7 +61,7 @@ struct Cli {
     /// With --emit=xta: lay the model out and write it as the XML the UPPAAL
     /// GUI opens, instead of the textual form verifyta reads
     #[arg(long, requires = "emit")]
-    layout: bool,
+    pretty: bool,
 
     /// Run the front-end only (parse, resolve, layout, information flow, WF2)
     /// without producing any artifact
@@ -172,8 +172,8 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
-    if cli.layout && cli.emit.as_deref() != Some("xta") {
-        bail!("--layout applies to --emit=xta only");
+    if cli.pretty && cli.emit.as_deref() != Some("xta") {
+        bail!("--pretty applies to --emit=xta only");
     }
 
     match cli.emit.as_deref() {
@@ -232,9 +232,9 @@ fn main() -> Result<()> {
             run_infoflow(&front.tenv)?;
             let ccfg = build_ccfg(&front)?;
             let nta = transpile(&front, &ccfg, &contracts);
-            let ext = if cli.layout { "xml" } else { "xta" };
+            let ext = if cli.pretty { "xml" } else { "xta" };
             let out = output_path(input, ext, cli.output.as_ref());
-            emit_xta::write(&nta, &out, cli.layout)?;
+            emit_xta::write(&nta, &out, cli.pretty)?;
             eprintln!("  \u{2713} UPPAAL model written to {}", out.display());
         }
         // Default: compile to a Microkit bootable image.

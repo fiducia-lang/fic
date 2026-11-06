@@ -36,7 +36,7 @@ fire build demo/datadiode/
 
 # Also write the model pretty-printed as build/<name>.xml, laid out for the
 # UPPAAL GUI (verification reads the .xta, never the XML)
-fire build demo/datadiode/ --target=xta --layout
+fire build demo/datadiode/ --target=xta --pretty
 
 # Only one of them: the image (img) or the model (xta); comma-separate for both
 fire build --target=xta demo/datadiode/
@@ -251,7 +251,7 @@ fic path/to/project/ --emit=xta
 
 # The same model pretty-printed as laid-out XML for the UPPAAL GUI
 # (<project>.xml); verifyta and `fire verify` use the .xta
-fic path/to/project/ --emit=xta --layout
+fic path/to/project/ --emit=xta --pretty
 
 # Verify the built model (`fire build --target=xta` first; requires verifyta
 # on PATH or $VERIFYTA); checks every <src>/spec/*.q, or the file passed with -q:

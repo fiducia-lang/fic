@@ -42,7 +42,7 @@ E<> dd.L1
 Queries reference the process *instance* names from the emitted model
 (the PD names, snake_case) and template location names — inspect
 `build/<name>.xta` (or open the pretty-printed `build/<name>.xml` from
-`fire build --layout` in the UPPAAL GUI) to find them.
+`fire build --pretty` in the UPPAAL GUI) to find them.
 
 ## What it does
 
@@ -50,7 +50,7 @@ Queries reference the process *instance* names from the emitted model
 2. Reads the model `fire build` wrote, `build/<name>.xta` (the UPPAAL
    model, as text). `fire verify` never emits or rewrites it: run
    `fire build` first, and again after a source changes. The laid-out XML
-   (`--layout`) is only for the GUI and is never read here.
+   (`--pretty`) is only for the GUI and is never read here.
 3. Locates the query files: the `-q` flag, or every `.q` in `<src>/spec/`.
    Errors if there are none.
 4. Locates `verifyta` — `[verify.model_checker] path` → `$VERIFYTA` → `PATH` —

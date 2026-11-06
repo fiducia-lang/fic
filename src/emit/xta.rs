@@ -1,5 +1,5 @@
 //! `--emit=xta`: the UPPAAL model, as the text verifyta reads or, with
-//! `--layout`, laid out as the flat-system-1.5 XML the GUI opens.
+//! `--pretty`, laid out as the flat-system-1.5 XML the GUI opens.
 //!
 //! The text is what the model prints of itself; the XML is the one
 //! container that carries coordinates.
@@ -18,8 +18,8 @@ use quick_xml::Writer;
 use crate::xta_backend::xta::{Location, LocationKind, Nta, Template, Transition};
 
 /// Write the model to `path`: textual XTA, or the laid-out XML.
-pub fn write(nta: &Nta, path: &Path, layout: bool) -> Result<()> {
-    let text = if layout {
+pub fn write(nta: &Nta, path: &Path, pretty: bool) -> Result<()> {
+    let text = if pretty {
         laid_out(nta)
     } else {
         nta.to_string()

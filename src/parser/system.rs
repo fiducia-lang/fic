@@ -181,7 +181,6 @@ fn async_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
     let start = offset(input)?;
     let mut decl = seq! {
         ChannelDecl {
-            kind: "".value(ChannelKind::AsyncUni),
             _: (ws, opt(reserved(keyword::ASYNC)), ws),
             _: reserved(keyword::CHAN),
             _: ws,
@@ -194,7 +193,7 @@ fn async_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
             sender_offset: offset,
             sender: cut_err(identifier.map(str::to_string))
                 .context(StrContext::Label("first protection domain")),
-            _: (ws, reserved(symbol::CHANNEL_UNI), ws),
+            kind: delimited(ws, reserved(symbol::CHANNEL_UNI).value(ChannelKind::AsyncUni), ws),
             receiver_offset: offset,
             receiver: cut_err(identifier.map(str::to_string))
                 .context(StrContext::Label("second protection domain")),
@@ -243,22 +242,8 @@ fn signal_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
     )
     .map(|sync| sync == Some(true))
     .parse_next(input)?;
-    let (kind, arrow, expected) = if sync {
-        (
-            ChannelKind::SyncUni,
-            symbol::CHANNEL_UNI,
-            StrContextValue::StringLiteral("-->"),
-        )
-    } else {
-        (
-            ChannelKind::AsyncBi,
-            symbol::CHANNEL_BI,
-            StrContextValue::Description("'<->' or '-->'"),
-        )
-    };
     let mut decl = seq! {
         ChannelDecl {
-            kind: "".value(kind),
             _: reserved(keyword::CHAN),
             _: ws,
 
@@ -270,9 +255,14 @@ fn signal_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
             sender_offset: offset,
             sender: cut_err(identifier.map(str::to_string))
                 .context(StrContext::Label("first protection domain")),
-            _: cut_err((ws, reserved(arrow), ws))
+            kind: cut_err(
+                delimited(ws, alt((
+                    reserved(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi),
+                    reserved(symbol::CHANNEL_UNI).value(ChannelKind::SyncUni),
+                )), ws)
+                .verify(|kind| (*kind == ChannelKind::SyncUni) == sync))
                 .context(StrContext::Label("channel notation"))
-                .context(StrContext::Expected(expected.clone())),
+                .context(StrContext::Expected(StrContextValue::Description("'<->' or '-->'"))),
             receiver_offset: offset,
             receiver: cut_err(identifier.map(str::to_string))
                 .context(StrContext::Label("second protection domain")),
@@ -656,7 +646,7 @@ mod tests {
     fn a_bad_channel_arrow_is_reported() {
         for (input, expected) in [
             ("Chan c = pd1 => pd2;", "'<->' or '-->'"),
-            ("Sync Chan c = pd1 <-> pd2;", "-->"),
+            ("Sync Chan c = pd1 <-> pd2;", "'<->' or '-->'"),
         ] {
             let errors = parse(input).unwrap_err();
             assert_eq!(errors.len(), 1, "{input}: {errors:?}");

@@ -61,15 +61,22 @@ and `sdf` run it.
 The Lean model's flattening theorem assumes the checks below. All but
 the first are **warnings**: `fic` prints them and goes on, so a finding
 is a program the theorem does not cover (and, for some, one that can
-block for ever), not a rejected one. The `default` heads and the choice
-partition are checked on the *notified body*, as the model states them:
-the process bound to `microkit.notified` and every process it reaches.
+block for ever), not a rejected one. The choice partition is checked on
+the *notified body*, as the model states it: the process bound to
+`microkit.notified` and every process it reaches.
 `Init`, and a process nothing references, are not checked.
+
+A `default` is sugar: `fic` rewrites `ρ₁ [] … [] ρₙ default ρ` to a plain
+choice with one more branch, `[¬(b₁ ∨ … ∨ bₙ)] ρ`, the `bᵢ` the other
+branches' guards (an unguarded branch counts as `true`, nested guards
+conjoin). A choice with a `default` is therefore exhaustive by
+construction. Since nothing after that rewrite can tell a `default` from a
+plain branch, the check that no receive heads a branch beside a `default`
+(`defaultRecvFree`) is not made.
 
 | Check | Finding |
 |-------|---------|
 | Tail references (`tailRec`) | **Error.** A process references one being lowered in non-tail position. |
-| `default` heads (`defaultRecvFree`) | A branch under a `default` begins with a receive. |
 | Receive-headed `notified` (`recvHeaded`) | The `notified` handler can run without a message. |
 | Channel dependency (WF2) | The channels form a cycle; `--allow-wf2-cycles` skips the check. |
 | Choice partition (Wf3) | At a choice: two branches with the same head can both be enabled; a choice with no `default` has a state where no branch is enabled; a guard stands outside a choice. |

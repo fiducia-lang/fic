@@ -29,6 +29,9 @@ evt nic_failed: dbg("FAIL virtio-net init");
 
 evt handle_irq: eth.eth_clear_irq();
 
+// A frame to drop: the event that decides the branch; nothing to do.
+evt drop: {}
+
 evt poll: {
     rx = eth.eth_poll();
     kind = eth.eth_pkt_kind();
@@ -73,6 +76,6 @@ proc Drain() {
     poll -> Skip;
         [rx == 1 && kind == 1] stage_forward -> o2d!slot -> Drain()
      [] [rx == 1 && (kind == 2 || kind == 3)] handle_ping -> send_frame.reply_len -> Drain()
-     [] [rx == 1 && kind == 0] Drain()
+     [] [rx == 1 && kind == 0] drop -> Drain()
      default Skip;
 }

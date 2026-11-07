@@ -31,7 +31,6 @@ proc Init() {
 
 proc NotifyDrv() {
         [notify_drv] txvirt_eth_active!0 -> Skip
-        [] [!notify_drv] Skip
     default Skip;
 }
 

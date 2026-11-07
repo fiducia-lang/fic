@@ -30,12 +30,12 @@ proc Init() {
 
 proc NotifyRx() {
         [notify_rx] copy_rxvirt_free!0 -> Skip
-        [] [!notify_rx] Skip;
+        default Skip;
 }
 
 proc NotifyCli() {
         [notify_cli] copy_client_active!0-> NotifyRx()
-        [] [!notify_cli] NotifyRx();
+        default NotifyRx();
 }
 
 @bind(microkit.notified)

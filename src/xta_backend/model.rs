@@ -47,7 +47,7 @@ use crate::ty::value::ConstValue;
 
 use super::contract::{pancake_function, Contracts};
 use super::xta::{
-    ArrayDim, DeclId, Declarator, Expr, Field, GlobalDecl, Initializer, Instantiation, Location,
+    ArrayDim, DeclId, Declarator, Expr, Field, FieldInit, GlobalDecl, Initializer, Instantiation, Location,
     LocationKind, Nta, ProcLocalDecl, Template, Transition, Type, TypeDef, TypeExpr, VarDecl,
     KEYWORDS,
 };
@@ -510,7 +510,7 @@ fn transpile_event(names: ProgramView<'_>, event: &Event) -> (Option<String>, Op
 pub(super) fn var_decl(names: ProgramView<'_>, ty: &Ty, name: &str, initialised: bool) -> VarDecl {
     let array = array_dims(names.tenv, ty);
     let init = if initialised && array.is_empty() {
-        Some(Initializer::Expr(uppaal_default(ty)))
+        Some(uppaal_default(names.tenv, ty))
     } else {
         None
     };
@@ -613,12 +613,32 @@ fn array_dims(tenv: &TyEnv, t: &Ty) -> Vec<ArrayDim> {
 }
 
 /// Default initialiser for a Fiducia type when emitting a UPPAAL
-/// global / template-local variable. `bool` → `false`; everything
-/// else → `0`.
-fn uppaal_default(t: &Ty) -> Expr {
+/// global / template-local variable. `bool` → `false`; a struct → a brace
+/// list of its fields' defaults, in order; an array → a brace list of its
+/// length; everything else → `0`.
+fn uppaal_default(tenv: &TyEnv, t: &Ty) -> Initializer {
+    let list = |values: Vec<Initializer>| {
+        Initializer::List(
+            values
+                .into_iter()
+                .map(|value| FieldInit { name: None, value })
+                .collect(),
+        )
+    };
     match t {
-        Ty::Prim(PrimitiveType::Bool) => Expr::Bool(false),
-        _ => Expr::Int(0),
+        Ty::Prim(PrimitiveType::Bool) => Initializer::Expr(Expr::Bool(false)),
+        Ty::Prim(_) | Ty::Addr(_) => Initializer::Expr(Expr::Int(0)),
+        Ty::Struct(id) => list(
+            tenv.structs[*id]
+                .fields
+                .iter()
+                .map(|f| uppaal_default(tenv, &f.ty))
+                .collect(),
+        ),
+        Ty::Array { elem, len } => {
+            let n = usize::try_from(len.len).unwrap_or_default();
+            list(vec![uppaal_default(tenv, elem); n])
+        }
     }
 }
 

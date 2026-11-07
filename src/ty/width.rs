@@ -45,6 +45,8 @@ pub trait Width {
     fn holds(&self, v: ConstValue) -> bool;
     /// `T::MIN` and `T::MAX`, for a diagnostic.
     fn bounds(&self) -> (String, String);
+    /// `T::MIN` and `T::MAX`, as `i128`s.
+    fn range(&self) -> (i128, i128);
     /// `a op b` for an arithmetic, bitwise or shift operator, checked;
     /// `None` on overflow, a shift past the width, division by zero, an
     /// operator of another kind, or an operand of another width.
@@ -141,6 +143,11 @@ impl<T: Scalar> Width for In<T> {
 
     fn bounds(&self) -> (String, String) {
         (T::min_value().to_string(), T::max_value().to_string())
+    }
+
+    fn range(&self) -> (i128, i128) {
+        let int = |v: T| v.into().integer().unwrap_or_default();
+        (int(T::min_value()), int(T::max_value()))
     }
 
     fn binary(&self, op: BinaryOp, a: ConstValue, b: ConstValue) -> Option<ConstValue> {

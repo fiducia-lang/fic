@@ -84,7 +84,7 @@ impl Ty {
     /// The Rust integer type this type's values are checked and folded
     /// in; `None` for a type that holds no integer.
     #[must_use]
-    pub(super) fn width(&self) -> Option<&'static dyn Width> {
+    pub(crate) fn width(&self) -> Option<&'static dyn Width> {
         match self {
             Ty::Prim(p) => width(*p),
             Ty::Addr(_) => width(PrimitiveType::Address),

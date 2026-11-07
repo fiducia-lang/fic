@@ -18,12 +18,13 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::Path;
 
-use crate::ast::{BinaryOp, Lit, PrimitiveType, UnaryOp};
+use crate::ast::{BinaryOp, Lit, UnaryOp};
 use crate::base::{Idx, ProcId, VarRef};
 use crate::ccfg::graph::{Edge, Label, Location};
 use crate::ccfg::System;
 use crate::error::{Diagnostic, Diagnostics};
-use crate::tast::{Comm, Event, Expr, ExprKind, ProgramView, Tast, Ty};
+use crate::tast::{Comm, Event, Expr, ExprKind, ProgramView, Tast, TyEnv};
+use crate::ty::width::Width;
 
 /// Check the notified graph of every PD (`recv_head.rs`,
 /// `guarded_choice.rs`).
@@ -236,11 +237,16 @@ pub(super) type Render<'a> = &'a dyn Fn(&Expr, ProcId, bool) -> String;
 /// proof, and "satisfiable" may be spurious: the check can warn on a good
 /// choice, and never stays silent on a bad one. More than [`MAX_ATOMS`]
 /// atoms is [`Verdict::Unknown`], never an unsat.
-pub(super) fn satisfiable(lits: &[(&Expr, ProcId, bool)], render: Render<'_>) -> Verdict {
+pub(super) fn satisfiable(
+    lits: &[(&Expr, ProcId, bool)],
+    tenv: &TyEnv,
+    render: Render<'_>,
+) -> Verdict {
     let mut lowering = Lowering {
         atoms: Vec::new(),
         index: BTreeMap::new(),
         render,
+        tenv,
         process: ProcId::new(0),
     };
     let formulas: Vec<Formula> = lits
@@ -330,6 +336,8 @@ struct Lowering<'a> {
     atoms: Vec<Atom>,
     index: BTreeMap<String, usize>,
     render: Render<'a>,
+    /// The `const`s' values.
+    tenv: &'a TyEnv,
     /// The process the guard being lowered was written in.
     process: ProcId,
 }
@@ -367,7 +375,7 @@ impl Lowering<'_> {
             BinaryOp::Gt => (Rel::Lt, rhs, lhs, false),
             _ => (Rel::Le, rhs, lhs, false),
         };
-        let f = match (constant(a), constant(b)) {
+        let f = match (constant(a, self.tenv), constant(b, self.tenv)) {
             (Some(x), Some(y)) => Formula::Const(match rel {
                 Rel::Eq => x == y,
                 Rel::Lt => x < y,
@@ -412,7 +420,7 @@ impl Lowering<'_> {
             (self.render)(term, self.process, false),
             rel.symbol()
         );
-        match range(&term.ty) {
+        match term.ty.width().map(Width::range) {
             Some(range) => self.atom(
                 format!("c:{key}|{rel:?}|{c}"),
                 Atom::Cmp {
@@ -443,33 +451,16 @@ impl Lowering<'_> {
     }
 }
 
-/// The value of an integer literal, `-` included.
-fn constant(e: &Expr) -> Option<i128> {
+/// The value of an integer literal or a `const`, `-` included.
+fn constant(e: &Expr, tenv: &TyEnv) -> Option<i128> {
     match &e.kind {
         ExprKind::Lit(Lit::Int(v)) => Some(i128::from(*v)),
         ExprKind::Lit(Lit::Hex(v)) => Some(i128::from(*v)),
+        ExprKind::Var(VarRef::Const(id)) => tenv.consts[*id].value.integer(),
         ExprKind::Unary {
             op: UnaryOp::Neg,
             operand,
-        } => constant(operand).map(|v| -v),
+        } => constant(operand, tenv).map(|v| -v),
         _ => None,
-    }
-}
-
-/// The values of an integer type; `None` for a bool, a struct or an array.
-fn range(ty: &Ty) -> Option<(i128, i128)> {
-    use PrimitiveType as P;
-    let unsigned = |bits: u32| Some((0, (1i128 << bits) - 1));
-    let signed = |bits: u32| Some((-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1));
-    match ty {
-        Ty::Prim(P::Int8) => signed(8),
-        Ty::Prim(P::Int16) => signed(16),
-        Ty::Prim(P::Int32) => signed(32),
-        Ty::Prim(P::Int | P::Int64) => signed(64),
-        Ty::Prim(P::UInt8 | P::Byte) => unsigned(8),
-        Ty::Prim(P::UInt16) => unsigned(16),
-        Ty::Prim(P::UInt32) => unsigned(32),
-        Ty::Prim(P::UInt | P::UInt64 | P::Address) | Ty::Addr(_) => unsigned(64),
-        Ty::Prim(P::Bool) | Ty::Struct(_) | Ty::Array { .. } => None,
     }
 }

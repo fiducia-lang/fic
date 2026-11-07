@@ -50,6 +50,22 @@ impl ConstValue {
         }
     }
 
+    /// The value as an `i128`, which holds every width; `None` for a bool.
+    #[must_use]
+    pub fn integer(self) -> Option<i128> {
+        match self {
+            ConstValue::Int8(v) => Some(v.into()),
+            ConstValue::Int16(v) => Some(v.into()),
+            ConstValue::Int32(v) => Some(v.into()),
+            ConstValue::Int64(v) => Some(v.into()),
+            ConstValue::UInt8(v) => Some(v.into()),
+            ConstValue::UInt16(v) => Some(v.into()),
+            ConstValue::UInt32(v) => Some(v.into()),
+            ConstValue::UInt64(v) => Some(v.into()),
+            ConstValue::Bool(_) => None,
+        }
+    }
+
     /// The value as a count (an array length): a non-negative integer.
     #[must_use]
     pub fn count(self) -> Option<u64> {

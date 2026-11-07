@@ -37,8 +37,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use crate::ast::{ChannelKind, PrimitiveType, ProtectionDomainDecl};
-use crate::base::BodyVarKind;
-use crate::base::PdId;
+use crate::base::{BodyVarKind, PdId, StructId};
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
 use crate::ccfg::system::{Orchestration, System};
 use crate::foreign::calls::call_sites;
@@ -48,8 +47,9 @@ use crate::ty::value::ConstValue;
 
 use super::contract::{pancake_function, Contracts};
 use super::xta::{
-    ArrayDim, DeclId, Declarator, Expr, GlobalDecl, Initializer, Instantiation, Location,
-    LocationKind, Nta, ProcLocalDecl, Template, Transition, Type, TypeExpr, VarDecl, KEYWORDS,
+    ArrayDim, DeclId, Declarator, Expr, Field, GlobalDecl, Initializer, Instantiation, Location,
+    LocationKind, Nta, ProcLocalDecl, Template, Transition, Type, TypeDef, TypeExpr, VarDecl,
+    KEYWORDS,
 };
 
 /// Transpile a typed Fiducia project and its graphs to a UPPAAL NTA.
@@ -63,8 +63,12 @@ pub fn transpile(tast: &Tast, ccfg: &System, contracts: &ContractTable) -> Nta {
     let mut ch_template = transpile_channel_template();
     let ch_instance = "ChannelAutogen".to_owned();
 
-    // Pass 0: data-layer constants → global declarations, folded to
-    // their values (guard expressions reference them by name).
+    // Pass 0: structs → global typedefs, a struct after the ones its
+    // fields are of; then data-layer constants → global declarations,
+    // folded to their values (guard expressions reference them by name).
+    for id in struct_order(tenv) {
+        nta.global_declarations.push(struct_typedef(tenv, id));
+    }
     for c in tenv.consts.iter() {
         nta.global_declarations.push(const_decl(&c.name, &c.value));
     }
@@ -504,14 +508,14 @@ fn transpile_event(names: ProgramView<'_>, event: &Event) -> (Option<String>, Op
 /// is `initialised` to its default (`int x = 0;`); an array (`int buf[16];`)
 /// and a block-local declaration are not.
 pub(super) fn var_decl(names: ProgramView<'_>, ty: &Ty, name: &str, initialised: bool) -> VarDecl {
-    let array = array_dims(names, ty);
+    let array = array_dims(names.tenv, ty);
     let init = if initialised && array.is_empty() {
         Some(Initializer::Expr(uppaal_default(ty)))
     } else {
         None
     };
     VarDecl {
-        ty: TypeExpr::plain(ty.into()),
+        ty: TypeExpr::plain(uppaal_type(names.tenv, ty)),
         ids: vec![DeclId {
             decl: Declarator {
                 name: name.to_owned(),
@@ -522,26 +526,86 @@ pub(super) fn var_decl(names: ProgramView<'_>, ty: &Ty, name: &str, initialised:
     }
 }
 
-/// The UPPAAL scalar type of a Fiducia type: `bool`, else `int` — UPPAAL
-/// has no widths. An array's dimension belongs to the declarator
-/// (`array_dims`), so its element type is the scalar here.
-impl From<&Ty> for Type {
-    fn from(t: &Ty) -> Self {
-        match t {
-            Ty::Prim(PrimitiveType::Bool) => Type::Bool,
-            Ty::Prim(_) | Ty::Addr(_) | Ty::Struct(_) => Type::Int,
-            Ty::Array { elem, .. } => Type::from(&**elem),
+/// The UPPAAL scalar type of a Fiducia type: `bool`, a struct's typedef,
+/// else `int` — UPPAAL has no widths. An array's dimension belongs to the
+/// declarator (`array_dims`), so its element type is the scalar here.
+fn uppaal_type(tenv: &TyEnv, t: &Ty) -> Type {
+    match t {
+        Ty::Prim(PrimitiveType::Bool) => Type::Bool,
+        Ty::Prim(_) | Ty::Addr(_) => Type::Int,
+        Ty::Struct(id) => Type::Named(typedef_name(tenv, *id)),
+        Ty::Array { elem, .. } => uppaal_type(tenv, elem),
+    }
+}
+
+/// A struct's typedef name: its own, `_t` appended when that is one of
+/// UTAP's keywords.
+fn typedef_name(tenv: &TyEnv, id: StructId) -> String {
+    let name = &tenv.structs[id].name;
+    if KEYWORDS.contains(&name.as_str()) {
+        format!("{name}_t")
+    } else {
+        name.clone()
+    }
+}
+
+/// `typedef struct { … } Name;` for one Fiducia struct, a field per field.
+fn struct_typedef(tenv: &TyEnv, id: StructId) -> GlobalDecl {
+    let fields = tenv.structs[id]
+        .fields
+        .iter()
+        .map(|f| Field {
+            ty: TypeExpr::plain(uppaal_type(tenv, &f.ty)),
+            ids: vec![Declarator {
+                name: f.name.clone(),
+                array: array_dims(tenv, &f.ty),
+            }],
+        })
+        .collect();
+    GlobalDecl::Type(TypeDef {
+        ty: TypeExpr::plain(Type::Struct(fields)),
+        ids: vec![Declarator::scalar(typedef_name(tenv, id))],
+    })
+}
+
+/// The structs in an order UPPAAL declares them in: each after the structs
+/// its fields are of, else in declaration order. Layouts are acyclic, so
+/// the walk ends.
+fn struct_order(tenv: &TyEnv) -> Vec<StructId> {
+    fn visit(tenv: &TyEnv, id: StructId, done: &mut Vec<StructId>) {
+        if done.contains(&id) {
+            return;
         }
+        for f in &tenv.structs[id].fields {
+            if let Some(dep) = struct_of(&f.ty) {
+                visit(tenv, dep, done);
+            }
+        }
+        done.push(id);
+    }
+    let mut done = Vec::with_capacity(tenv.structs.len());
+    for (id, _) in tenv.structs.iter_enumerated() {
+        visit(tenv, id, &mut done);
+    }
+    done
+}
+
+/// The struct a type is, or is an array of.
+fn struct_of(t: &Ty) -> Option<StructId> {
+    match t {
+        Ty::Struct(id) => Some(*id),
+        Ty::Array { elem, .. } => struct_of(elem),
+        Ty::Prim(_) | Ty::Addr(_) => None,
     }
 }
 
 /// The declarator's array dimensions, empty for a scalar: the length as
 /// written, a const by its name. `byte buf[16]` in Fiducia becomes
 /// `int buf[16];` in UPPAAL.
-fn array_dims(names: ProgramView<'_>, t: &Ty) -> Vec<ArrayDim> {
+fn array_dims(tenv: &TyEnv, t: &Ty) -> Vec<ArrayDim> {
     match t {
         Ty::Array { len, .. } => vec![ArrayDim::Size(match len.written {
-            Some(c) => Expr::ident(&names.tenv.consts[c].name),
+            Some(c) => Expr::ident(&tenv.consts[c].name),
             None => Expr::Int(i128::from(len.len)),
         })],
         _ => Vec::new(),

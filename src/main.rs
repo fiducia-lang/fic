@@ -91,7 +91,7 @@ struct Cli {
     /// Omit to compile whatever the `@bind(...)` annotations bind (platform
     /// -agnostic). When given, the platform must be one `fic` supports, else
     /// compilation is rejected. Entry points are not passed on the CLI — each
-    /// platform's are defined in its own module (`microkit.rs`).
+    /// platform's are defined in its own module (`microkit/`).
     #[arg(long)]
     platform: Option<String>,
 }

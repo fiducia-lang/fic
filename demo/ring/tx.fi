@@ -1,0 +1,11 @@
+// Send five values at boot, each into the ring.
+@bind(microkit.init)
+proc Init() {
+    c!1 -> c!2 -> c!3 -> c!4 -> c!5 -> Skip;
+}
+
+// tx has nothing to receive: its notified waits on a signal that never comes.
+@bind(microkit.notified)
+proc Notified() {
+    ack? -> Notified();
+}

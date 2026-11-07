@@ -7,4 +7,5 @@ README with the full walkthrough.
 |---|---|---|
 | [`datadiode/`](datadiode/) | information-flow types | one-way data flow proven by Fiducia's type-checker |
 | [`pingpong/`](pingpong/) | process algebra → UPPAAL verification, C contracts | two PDs bounce a bounded notification; the C computation carries ACSL contracts that `fic` reads through Frama-C and declares in the model, and `fire verify` proves with Frama-C before `verifyta` deadlock-checks the model against a hand-written `pingpong.q` |
+| [`ring/`](ring/) | buffered channel | one PD sends five values through a ring, the other drains them all from one wake-up; `fire run` prints them in order |
 | `echo-server/` | hand-written UPPAAL reference | the seed sDDF translation that `--emit=xta` mechanises; kept for comparison |

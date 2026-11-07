@@ -1,0 +1,17 @@
+// Ring: tx sends five values through a buffered channel, rx receives them.
+// All five sends set the one pending notification bit, so rx is woken once
+// and must drain the ring.
+
+MemoryRegion ring(0x1000);
+
+ProtectionDomain tx(100);
+ProtectionDomain rx(101);
+
+// One-way, so buffered; a value goes in and out by copy.
+Chan c = tx --> rx via ring<uint64>;
+
+// Microkit requires every PD's notified to start with a receive; tx's is this
+// signal. rx has nothing to say back, so it never comes.
+Chan ack = rx --> tx;
+
+System = tx ||| rx;

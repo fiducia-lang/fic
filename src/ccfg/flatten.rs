@@ -18,16 +18,16 @@
 //! flattens its own copy, its edges still recording the process they were
 //! written in. A reference's arguments are not passed.
 //!
-//! Assumes the well-formedness `wfcheck` checks: a process being
-//! flattened is referenced only in tail position (`tailRec`), and a receive
-//! appears only at the head of the notified body.
+//! Assumes `tailRec`, which `wfcheck` checks on `tast` first: a process
+//! being flattened is referenced only in tail position. The rest of
+//! well-formedness `wfcheck` checks on the graphs built here.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
-use crate::ast::BinaryOp;
+use crate::ast::{BinaryOp, PrimitiveType};
 use crate::base::ProcId;
-use crate::tast::guard::binary;
-use crate::tast::{Body, Expr, Proc};
+use crate::tast::{Body, Expr, ExprKind, Proc, Ty};
 
 use super::graph::{Ccfg, Edge, Label, Location};
 
@@ -199,9 +199,27 @@ fn is_skip(p: &Proc) -> bool {
 /// Conjoin `b` onto the pending guard, enclosing guard on the left
 /// (`pendGuard`, as `gmerge`).
 fn pend_guard(pending: Option<Expr>, guard: &Expr) -> Expr {
-    match pending {
-        None => guard.clone(),
-        Some(pending) => binary(BinaryOp::And, pending, guard.clone()),
+    let Some(pending) = pending else {
+        return guard.clone();
+    };
+    let span = span_union(&pending.span, &guard.span);
+    Expr {
+        kind: ExprKind::Binary {
+            op: BinaryOp::And,
+            lhs: Box::new(pending),
+            rhs: Box::new(guard.clone()),
+        },
+        ty: Ty::Prim(PrimitiveType::Bool),
+        span,
+    }
+}
+
+/// The smallest span covering both; a synthesised `0..0` does not widen.
+fn span_union(a: &Range<usize>, b: &Range<usize>) -> Range<usize> {
+    match (a.end == 0, b.end == 0) {
+        (true, _) => b.clone(),
+        (_, true) => a.clone(),
+        _ => a.start.min(b.start)..a.end.max(b.end),
     }
 }
 

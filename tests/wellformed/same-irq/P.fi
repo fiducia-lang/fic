@@ -1,0 +1,12 @@
+// The notified head awaits IRQ 5 in two branches: which takes it is undecided.
+@bind(microkit.init)
+proc Init() { Skip; }
+
+@bind(microkit.notified)
+proc Notified() {
+    irq?5 -> a -> Notified()
+    [] irq?5 -> e -> Notified();
+}
+
+evt a: {}
+evt e: {}

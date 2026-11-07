@@ -8,12 +8,11 @@ use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
 use serde::Serialize;
 
-use fic::ccfg::build as build_ccfg;
 use fic::emit::c::write as write_c;
 use fic::emit::dot::write_dot;
 use fic::emit::xta as emit_xta;
 use fic::error::Diagnostics;
-use fic::frontend::{contracts, front_end, parse, parse_sources, resolve};
+use fic::frontend::{contracts, front_end, graphs, parse, parse_sources, resolve};
 use fic::image::Image;
 use fic::microkit::to_sdf;
 use fic::platform::require_supported;
@@ -167,6 +166,7 @@ fn main() -> Result<()> {
     if cli.check {
         let (rawast, mut foreign, env, tenv) = parse(input)?;
         let front = front_end(&rawast, &mut foreign, env, tenv)?;
+        graphs(&front)?;
         contracts(&front, &foreign)?;
         run_infoflow(&front.tenv)?;
         maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles);
@@ -185,7 +185,7 @@ fn main() -> Result<()> {
             emit_ast_json(&rawast, cli.output.as_ref())?;
         }
         Some("ast") => {
-            // Inspection path — WF2 is intentionally skipped (no deployment target).
+            // Inspection path — WF2 and the graph checks are intentionally skipped (no deployment target).
             // The front end still runs (so out-of-space/overlap/misaligned
             // vaddrs are caught here too), but writes nothing back onto the
             // AST: the dumped JSON shows exactly the vaddrs the user wrote.
@@ -200,6 +200,7 @@ fn main() -> Result<()> {
             emit_ast_json(&resolved, cli.output.as_ref())?;
         }
         Some("tast") => {
+            // Inspection path — WF2 and the graph checks are intentionally skipped (no deployment target).
             let (rawast, mut foreign, env, tenv) = parse(input)?;
             let front = front_end(&rawast, &mut foreign, env, tenv)?;
             emit_ast_json(&front, cli.output.as_ref())?;
@@ -207,18 +208,18 @@ fn main() -> Result<()> {
         Some("ccfg") => {
             let (rawast, mut foreign, env, tenv) = parse(input)?;
             let front = front_end(&rawast, &mut foreign, env, tenv)?;
-            let ccfg = build_ccfg(&front)?;
+            let ccfg = graphs(&front)?;
             emit_ast_json(&ccfg, cli.output.as_ref())?;
         }
         Some("c") => {
             let (rawast, mut foreign, env, tenv) = parse(input)?;
             let front = front_end(&rawast, &mut foreign, env, tenv)?;
             run_infoflow(&front.tenv)?;
-            let ccfg = build_ccfg(&front)?;
+            let ccfg = graphs(&front)?;
             write_c(input, &front, &ccfg, &foreign, cli.output.as_ref())?;
         }
         Some("dot") => {
-            // Inspection path — WF2 is intentionally skipped (no deployment target).
+            // Inspection path — WF2 and the graph checks are intentionally skipped (no deployment target).
             let (rawast, mut foreign, env, tenv) = parse(input)?;
             let front = front_end(&rawast, &mut foreign, env, tenv)?;
             run_infoflow(&front.tenv)?;
@@ -231,7 +232,7 @@ fn main() -> Result<()> {
             let front = front_end(&rawast, &mut foreign, env, tenv)?;
             let contracts = contracts(&front, &foreign)?;
             run_infoflow(&front.tenv)?;
-            let ccfg = build_ccfg(&front)?;
+            let ccfg = graphs(&front)?;
             let nta = transpile(&front, &ccfg, &contracts);
             let ext = if cli.pretty { "xml" } else { "xta" };
             let out = output_path(input, ext, cli.output.as_ref());
@@ -261,7 +262,7 @@ fn main() -> Result<()> {
             maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles);
 
             let mut system = to_sdf(&image.config, &front.tenv)?;
-            let ccfg = build_ccfg(&front)?;
+            let ccfg = graphs(&front)?;
             image.build(input, &front, &ccfg, &foreign, &mut system)?;
         }
         Some(other) => {

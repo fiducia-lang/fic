@@ -1,48 +1,51 @@
-//! The walk over the process bodies that the branch-head checks ride on
-//! ([`Walk`], [`check_bodies`]), and the satisfiability procedure behind
-//! the choice partition ([`satisfiable`]).
+//! The entry to the checks on the notified graph ([`check_graphs`]), what
+//! they share ([`Graph`]: the findings, where they point, how a guard
+//! reads), and the satisfiability procedure behind the guards
+//! ([`satisfiable`]).
 //!
-//! The walk covers the *notified body*, on which `WellFormed.lean` states
-//! its conditions: the process bound to `microkit.notified` and every
-//! process it reaches through references, each once. `Init` (the Lean's
-//! `InitWf`, a separate condition, not checked) and a process nothing
-//! references are not walked. [`Walk`] visits every term of a body once; at
-//! a guard outside a choice, and at a choice, it hands the branches to the
-//! checks of `branch_head.rs`, which are `impl Walk` blocks there: the Wf3
-//! partition, the bare guard, the `default` heads. A finding names the
-//! process and points at the branch's guard, else its event, else the
-//! process.
+//! The checks read the Ccfg of `microkit.notified`, the graph on which
+//! `WellFormed.lean` states its conditions. There, what a check on `tast`
+//! would have to compute is plain: the head is the out-edges of `init`, a
+//! choice is a location's out-edges, an edge's guard is the conjunction of
+//! every guard pending on it, and a `default` is the negated guard `rast`
+//! desugared it into. `Init`'s graph (the Lean's `InitWf`, a separate
+//! condition, not checked) is not read.
 //!
-//! The C backend tries a choice's edges in order and hangs when none is
-//! enabled, and the flattening theorem takes the partition as a hypothesis,
-//! so a violation is a finding, not a type error. The conditions are decided
-//! by [`satisfiable`], which can only over-approximate satisfiability: a
-//! finding may be spurious, a clean result is a proof.
+//! A helper referenced twice is flattened twice, so its edges repeat: a
+//! finding is reported once per message and span. A finding names the
+//! process its edge was written in and points at the edge's guard, else its
+//! event, else that process's declaration: the edges keep `tast`'s spans.
+//!
+//! The C backend tries a location's edges in order and hangs when none is
+//! enabled, so a violation is a finding, not a type error. The conditions
+//! are decided by [`satisfiable`], which can only over-approximate
+//! satisfiability: a finding may be spurious, a clean result is a proof.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::Path;
 
 use crate::ast::{BinaryOp, Lit, PrimitiveType, UnaryOp};
-use crate::base::ProcId;
+use crate::base::{Idx, ProcId, VarRef};
+use crate::ccfg::graph::{Edge, Label, Location};
+use crate::ccfg::System;
 use crate::error::{Diagnostic, Diagnostics};
-use crate::tast::{Expr, ExprKind, Proc, ProgramView, Tast, Ty};
+use crate::tast::{Comm, Event, Expr, ExprKind, ProgramView, Tast, Ty};
 
-use super::branch_head::Head;
-
-/// Check the notified body of every PD in one walk: the choice partition
-/// and the bare guard (Wf3) and the `default` heads (`defaultRecvFree`).
-/// A PD with no `microkit.notified` entry is the backend's diagnostic.
+/// Check the notified graph of every PD: its head takes a message
+/// (`recv_head.rs`), and its guards decide every other choice
+/// (`guarded_choice.rs`).
 ///
 /// # Errors
 ///
-/// One diagnostic per finding: per pair of same-head branches that can both
-/// fire, per plain choice with a state where no branch fires, per choice
-/// too large to decide, per bare guard, and per receive heading a branch
-/// beside a `default`.
-pub fn check_bodies(tast: &Tast) -> Result<(), Diagnostics> {
+/// One diagnostic per finding: a head that is not receive-headed, a second
+/// receive on one channel at the head, a receive off the head, an unguarded
+/// edge in a choice, two edges that can both be enabled, a location where
+/// none may be, a choice too large to decide.
+pub fn check_graphs(tast: &Tast, system: &System) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for (pd, body) in tast.bodies.iter_enumerated() {
+    for (pd, orchestration) in system.programs.iter_enumerated() {
+        let body = &tast.bodies[pd];
         let Some(notified) = body
             .entries
             .iter()
@@ -50,113 +53,118 @@ pub fn check_bodies(tast: &Tast) -> Result<(), Diagnostics> {
         else {
             continue;
         };
-        let view = ProgramView::new(tast, pd);
-        let file = &tast.tenv.pds[pd].fi;
-        // The processes reached from `notified`, in the order found.
-        let mut reached = vec![notified.process];
-        let mut next = 0;
-        while let Some(&process) = reached.get(next) {
-            next += 1;
-            let mut walk = Walk {
-                view,
-                process,
-                file,
-                errors: Vec::new(),
-            };
-            walk.term(&body.processes[process].body);
-            errors.append(&mut walk.errors);
-            for referenced in references(&body.processes[process].body) {
-                if !reached.contains(&referenced) {
-                    reached.push(referenced);
-                }
-            }
+        let ccfg = &orchestration.notified;
+        let mut graph = Graph {
+            view: ProgramView::new(tast, pd),
+            file: &tast.tenv.pds[pd].fi,
+            found: Vec::new(),
+        };
+        graph.head(notified.process, ccfg);
+        let mut sources: Vec<Location> = ccfg.edges.iter().map(|e| e.src).collect();
+        sources.sort_unstable();
+        sources.dedup();
+        for src in sources.into_iter().filter(|l| *l != ccfg.init) {
+            let edges: Vec<&Edge> = ccfg.out_edges(src).collect();
+            graph.choice(&edges);
         }
+        for edge in ccfg
+            .edges
+            .iter()
+            .filter(|e| e.src != ccfg.init && e.blocks())
+        {
+            graph.stray_receive(edge);
+        }
+        errors.append(&mut graph.found);
     }
     Diagnostics::finish(errors, ())
 }
 
-/// The processes `term` references, in order, with repeats.
-fn references(term: &Proc) -> Vec<ProcId> {
-    fn go(term: &Proc, out: &mut Vec<ProcId>) {
-        match term {
-            Proc::Skip | Proc::Div | Proc::Decl(_) => {}
-            Proc::Ref { process, .. } => out.push(*process),
-            Proc::Prefix(_, rest) | Proc::Guard(_, rest) => go(rest, out),
-            Proc::Seq(parts) => parts.iter().for_each(|part| go(part, out)),
-            Proc::Choice(branches) => branches.iter().for_each(|b| go(b, out)),
-        }
-    }
-    let mut out = Vec::new();
-    go(term, &mut out);
-    out
-}
-
-/// The walk over one process body.
-pub(super) struct Walk<'a> {
+/// One notified graph's findings, and how they read.
+pub(super) struct Graph<'a> {
     pub(super) view: ProgramView<'a>,
-    pub(super) process: ProcId,
     pub(super) file: &'a Path,
-    pub(super) errors: Vec<Diagnostic>,
+    pub(super) found: Vec<Diagnostic>,
 }
 
-impl Walk<'_> {
-    fn term(&mut self, term: &Proc) {
-        match term {
-            Proc::Skip | Proc::Div | Proc::Decl(_) | Proc::Ref { .. } => {}
-            Proc::Prefix(_, rest) => self.term(rest),
-            Proc::Seq(parts) => {
-                for part in parts {
-                    self.term(part);
-                }
-            }
-            Proc::Guard(guard, inner) => {
-                self.bare_guard(guard);
-                self.term(inner);
-            }
-            Proc::Choice(branches) => {
-                self.partition(branches);
-                for branch in branches {
-                    self.branch(branch);
-                }
-            }
+impl Graph<'_> {
+    /// A finding on an edge written in `process`, once per message and span.
+    pub(super) fn report(&mut self, process: ProcId, span: Range<usize>, message: &str) {
+        let name = &self.view.body().processes[process].sig.name;
+        let message = format!("process `{name}`: {message}");
+        if !self
+            .found
+            .iter()
+            .any(|d| d.message() == message && *d.span() == span)
+        {
+            self.found.push(Diagnostic::at(message, span, self.file));
         }
     }
 
-    /// Inside a branch tree: guards and plain choices are the tree, checked
-    /// once at its top, and a leaf is an ordinary term.
-    fn branch(&mut self, term: &Proc) {
-        match term {
-            Proc::Guard(_, inner) => self.branch(inner),
-            Proc::Choice(branches) => {
-                for branch in branches {
-                    self.branch(branch);
-                }
+    /// Where to point for an edge: its guard, else its event, else its
+    /// process.
+    pub(super) fn span(&self, edge: &Edge) -> Range<usize> {
+        edge.guard
+            .as_ref()
+            .map(|g| g.span.clone())
+            .filter(|s| s.end != 0)
+            .unwrap_or_else(|| self.event_span(edge))
+    }
+
+    /// The edge's event, else its process.
+    pub(super) fn event_span(&self, edge: &Edge) -> Range<usize> {
+        match &edge.label {
+            Some(Label::Event(
+                Event::Comp { span, .. }
+                | Event::Comm(Comm::Send { span, .. } | Comm::Recv { span, .. }),
+            )) => span.clone(),
+            _ => self.view.body().processes[edge.process].sig.span.clone(),
+        }
+    }
+
+    /// `e`, written in `process`, printed: by ids when `ids` (a key: equal
+    /// expressions, equal strings, whatever their spans; a body variable
+    /// keyed by its process too, as each process has its own), by names for
+    /// the reader.
+    pub(super) fn render(&self, e: &Expr, process: ProcId, ids: bool) -> String {
+        let go = |e: &Expr| self.render(e, process, ids);
+        match &e.kind {
+            ExprKind::Lit(Lit::Int(v)) => v.to_string(),
+            ExprKind::Lit(Lit::Hex(v)) => format!("{v:#x}"),
+            ExprKind::Lit(Lit::Bool(v)) => v.to_string(),
+            ExprKind::Var(v @ VarRef::Body(_)) if ids => format!("{process:?}.{v:?}"),
+            ExprKind::Var(v) if ids => format!("{v:?}"),
+            ExprKind::Var(v) => self.view.var(process, *v).to_owned(),
+            ExprKind::Vaddr(m) => format!("{}.vaddr", self.view.tenv.mappings[*m].name),
+            ExprKind::Paddr(m) => format!("{}.paddr", self.view.tenv.mappings[*m].name),
+            ExprKind::Call(call) => {
+                let args: Vec<String> = call.args.iter().map(go).collect();
+                let callee = if ids {
+                    format!("{:?}", call.callee)
+                } else {
+                    self.view.tenv.ffis[call.callee].name.clone()
+                };
+                format!("{callee}({})", args.join(", "))
             }
-            leaf => self.term(leaf),
+            ExprKind::Cast { expr, ty } => format!("({} as {ty:?})", go(expr)),
+            ExprKind::Sizeof { ty, .. } => format!("sizeof({ty:?})"),
+            ExprKind::Unary { op, operand } => format!("{}{}", op.symbol(), go(operand)),
+            ExprKind::Binary { op, lhs, rhs } => {
+                format!("({} {} {})", go(lhs), op.symbol(), go(rhs))
+            }
+            ExprKind::Field { base, field, .. } if ids => format!("{}.#{field}", go(base)),
+            ExprKind::Field { base, field, .. } => {
+                format!("{}.{}", go(base), self.view.field(&base.ty, *field).name)
+            }
         }
     }
+}
 
-    pub(super) fn report(&mut self, span: Range<usize>, message: &str) {
-        let name = &self.view.body().processes[self.process].sig.name;
-        self.errors.push(Diagnostic::at(
-            format!("process `{name}`: {message}"),
-            span,
-            self.file,
-        ));
-    }
-
-    /// Where to point for a branch: its guard, else its event, else its process.
-    pub(super) fn span(&self, cond: &Expr, leaf: &Proc) -> Range<usize> {
-        if cond.span.end != 0 {
-            cond.span.clone()
-        } else {
-            Head::event_span(leaf).unwrap_or_else(|| self.process_span())
-        }
-    }
-
-    /// The process's declaration, the fallback span.
-    pub(super) fn process_span(&self) -> Range<usize> {
-        self.view.body().processes[self.process].sig.span.clone()
+/// "when a and b", for a witnessing assignment.
+pub(super) fn when(witness: &[String]) -> String {
+    if witness.is_empty() {
+        "in some state".to_owned()
+    } else {
+        format!("when {}", witness.join(" and "))
     }
 }
 
@@ -223,10 +231,10 @@ enum Formula {
 
 /// How to print an expression: `true` for its key (ids, no names, so
 /// equal expressions give equal strings), `false` for the reader.
-pub(super) type Render<'a> = &'a dyn Fn(&Expr, bool) -> String;
+pub(super) type Render<'a> = &'a dyn Fn(&Expr, ProcId, bool) -> String;
 
-/// Whether some state makes every `(guard, truth)` hold: `guard` evaluates
-/// to `truth`. The satisfiability behind the choice-partition check: is a
+/// Whether some state makes every `(guard, process, truth)` hold: `guard`,
+/// written in `process`, evaluates to `truth`. The satisfiability behind the choice-partition check: is a
 /// conjunction of guards, each asserted true or false, satisfiable in some
 /// state?
 ///
@@ -244,15 +252,17 @@ pub(super) type Render<'a> = &'a dyn Fn(&Expr, bool) -> String;
 /// proof, and "satisfiable" may be spurious: the check can warn on a good
 /// choice, and never stays silent on a bad one. More than [`MAX_ATOMS`]
 /// atoms is [`Verdict::Unknown`], never an unsat.
-pub(super) fn satisfiable(lits: &[(&Expr, bool)], render: Render<'_>) -> Verdict {
+pub(super) fn satisfiable(lits: &[(&Expr, ProcId, bool)], render: Render<'_>) -> Verdict {
     let mut lowering = Lowering {
         atoms: Vec::new(),
         index: BTreeMap::new(),
         render,
+        process: ProcId::new(0),
     };
     let formulas: Vec<Formula> = lits
         .iter()
-        .map(|(guard, truth)| {
+        .map(|(guard, process, truth)| {
+            lowering.process = *process;
             let f = lowering.lower(guard);
             if *truth {
                 f
@@ -336,6 +346,8 @@ struct Lowering<'a> {
     atoms: Vec<Atom>,
     index: BTreeMap<String, usize>,
     render: Render<'a>,
+    /// The process the guard being lowered was written in.
+    process: ProcId,
 }
 
 impl Lowering<'_> {
@@ -388,15 +400,15 @@ impl Lowering<'_> {
             (None, None) => {
                 let key = format!(
                     "{} {} {}",
-                    (self.render)(a, true),
+                    (self.render)(a, self.process, true),
                     rel.symbol(),
-                    (self.render)(b, true)
+                    (self.render)(b, self.process, true)
                 );
                 let text = format!(
                     "{} {} {}",
-                    (self.render)(a, false),
+                    (self.render)(a, self.process, false),
                     rel.symbol(),
-                    (self.render)(b, false)
+                    (self.render)(b, self.process, false)
                 );
                 self.atom(format!("o:{key}"), Atom::Opaque { text })
             }
@@ -410,8 +422,12 @@ impl Lowering<'_> {
 
     /// `term rel c`: a comparison atom, or opaque if `term` is no integer.
     fn cmp(&mut self, term: &Expr, rel: Rel, c: i128) -> Formula {
-        let key = (self.render)(term, true);
-        let text = format!("{} {} {c}", (self.render)(term, false), rel.symbol());
+        let key = (self.render)(term, self.process, true);
+        let text = format!(
+            "{} {} {c}",
+            (self.render)(term, self.process, false),
+            rel.symbol()
+        );
         match range(&term.ty) {
             Some(range) => self.atom(
                 format!("c:{key}|{rel:?}|{c}"),
@@ -428,8 +444,8 @@ impl Lowering<'_> {
     }
 
     fn opaque(&mut self, e: &Expr) -> Formula {
-        let key = format!("o:{}", (self.render)(e, true));
-        let text = (self.render)(e, false);
+        let key = format!("o:{}", (self.render)(e, self.process, true));
+        let text = (self.render)(e, self.process, false);
         self.atom(key, Atom::Opaque { text })
     }
 

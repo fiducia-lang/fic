@@ -18,7 +18,6 @@ pub mod body;
 pub mod env;
 pub mod expr;
 mod fold;
-pub(crate) mod guard;
 pub mod infoflow;
 mod ops;
 pub mod program;

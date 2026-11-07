@@ -35,7 +35,7 @@ fn check(fixture: &str) -> (bool, String) {
 fn a_partition_passes_without_a_warning() {
     let (ok, stderr) = check("clean");
     assert!(ok, "{stderr}");
-    assert!(stderr.contains("choice partition"), "{stderr}");
+    assert!(stderr.contains("guarded choices"), "{stderr}");
     assert!(!stderr.contains("warning"), "{stderr}");
 }
 

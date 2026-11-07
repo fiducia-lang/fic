@@ -1,5 +1,6 @@
 //! The front end: a project parsed ([`parse`]), resolved ([`resolve`]) and
-//! typed ([`front_end`]), printing the progress lines. Contracts
+//! typed ([`front_end`]), its graphs built and checked ([`graphs`]),
+//! printing the progress lines. Contracts
 //! ([`contracts`]), information flow and WF2 run only for the targets that
 //! need them.
 //!
@@ -17,6 +18,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, bail, Context, Result};
 
 use crate::ast::{Program, RawAst, System};
+use crate::ccfg;
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::contract::ContractTable;
 use crate::foreign::{
@@ -26,7 +28,7 @@ use crate::microkit::EntryPoints;
 use crate::parser::{format_errors, parse_program, parse_system};
 use crate::rast::{self, Env, Rast};
 use crate::tast::{self, Tast, TyEnv};
-use crate::wfcheck::{check_bodies, check_recv_headed, check_tail_rec};
+use crate::wfcheck::{check_graphs, check_tail_rec};
 
 /// The one `.fis` of `dir`, and the stems of the `.fi` files beside it
 /// (seen in the same listing, kept for the stray warning).
@@ -258,9 +260,7 @@ pub fn front_end(
     eprintln!("  \u{2713} Built the typed AST");
 
     check_tail_rec(&tast)?;
-    Diagnostics::warn(check_recv_headed(&tast));
-    Diagnostics::warn(check_bodies(&tast));
-    eprintln!("  \u{2713} Checked process bodies (tail references) and the notified bodies (receive-headed, choice partition)");
+    eprintln!("  \u{2713} Checked process bodies (tail references)");
 
     // Every PD is a Microkit PD: its program binds both kernel entry
     // points, whatever else it does.
@@ -270,6 +270,18 @@ pub fn front_end(
     eprintln!("  \u{2713} Bound the kernel entry points of every protection domain");
 
     Ok(tast)
+}
+
+/// Every program's graphs, and the checks on the notified ones.
+///
+/// # Errors
+///
+/// A program that does not bind both Microkit entry points.
+pub fn graphs(tast: &Tast) -> Result<ccfg::System> {
+    let system = ccfg::build(tast)?;
+    Diagnostics::warn(check_graphs(tast, &system));
+    eprintln!("  \u{2713} Built the graphs and checked the notified ones (receive-headed, receives at the head only, guarded choices)");
+    Ok(system)
 }
 
 /// Every called foreign function's contract, lifted from its notation,

@@ -1,0 +1,16 @@
+// Two branches of one event, `g` and `h`: both can hold.
+@bind(microkit.init)
+proc Init() { Skip; }
+
+@bind(microkit.notified)
+proc Notified() { irq?5 -> Pick(); }
+
+proc Pick() {
+    [g] a -> Notified()
+    [] [h] a -> Notified()
+    default Skip;
+}
+
+g: bool;
+h: bool;
+evt a: {}

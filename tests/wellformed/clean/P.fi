@@ -1,0 +1,14 @@
+// Two branches of one event, `g` and `!g`: a partition.
+@bind(microkit.init)
+proc Init() { Skip; }
+
+@bind(microkit.notified)
+proc Notified() { irq?5 -> Pick(); }
+
+proc Pick() {
+    [g] a -> Notified()
+    [] [!g] a -> Notified();
+}
+
+g: bool;
+evt a: {}

@@ -8,7 +8,6 @@ use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
 use serde::Serialize;
 
-use fic::ccfg::{build as build_ccfg, System};
 use fic::emit::c::write as write_c;
 use fic::emit::dot::write_dot;
 use fic::emit::xta as emit_xta;
@@ -16,10 +15,11 @@ use fic::error::Diagnostics;
 use fic::frontend::{contracts, front_end, parse, parse_sources, resolve};
 use fic::image::Image;
 use fic::microkit::to_sdf;
+use fic::middle::middle_end;
 use fic::platform::require_supported;
 use fic::tast::infoflow::infoflow;
-use fic::tast::{Tast, TyEnv};
-use fic::wfcheck::{check_graphs, check_wf2};
+use fic::tast::TyEnv;
+use fic::wfcheck::check_wf2;
 use fic::xta_backend::model::transpile;
 
 #[derive(ClapParser)]
@@ -134,15 +134,6 @@ fn maybe_check_wf2(tenv: &TyEnv, skip: bool) {
     }
 }
 
-/// Build every program's graphs and check the notified ones, warning on a
-/// finding.
-fn graphs(tast: &Tast) -> Result<System> {
-    let system = build_ccfg(tast)?;
-    Diagnostics::warn(check_graphs(tast, &system));
-    eprintln!("  \u{2713} Built the graphs and checked the notified ones (receive-headed, receives at the head only, guarded choices)");
-    Ok(system)
-}
-
 /// Type-check information flow, printing the standard message.
 fn run_infoflow(tenv: &TyEnv) -> Result<()> {
     infoflow(tenv)?;
@@ -176,7 +167,7 @@ fn main() -> Result<()> {
     if cli.check {
         let (rawast, mut foreign, env, tenv) = parse(input)?;
         let front = front_end(&rawast, &mut foreign, env, tenv)?;
-        graphs(&front)?;
+        middle_end(&front)?;
         contracts(&front, &foreign)?;
         run_infoflow(&front.tenv)?;
         maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles);
@@ -218,14 +209,14 @@ fn main() -> Result<()> {
         Some("ccfg") => {
             let (rawast, mut foreign, env, tenv) = parse(input)?;
             let front = front_end(&rawast, &mut foreign, env, tenv)?;
-            let ccfg = graphs(&front)?;
+            let ccfg = middle_end(&front)?;
             emit_ast_json(&ccfg, cli.output.as_ref())?;
         }
         Some("c") => {
             let (rawast, mut foreign, env, tenv) = parse(input)?;
             let front = front_end(&rawast, &mut foreign, env, tenv)?;
             run_infoflow(&front.tenv)?;
-            let ccfg = graphs(&front)?;
+            let ccfg = middle_end(&front)?;
             write_c(input, &front, &ccfg, &foreign, cli.output.as_ref())?;
         }
         Some("dot") => {
@@ -242,7 +233,7 @@ fn main() -> Result<()> {
             let front = front_end(&rawast, &mut foreign, env, tenv)?;
             let contracts = contracts(&front, &foreign)?;
             run_infoflow(&front.tenv)?;
-            let ccfg = graphs(&front)?;
+            let ccfg = middle_end(&front)?;
             let nta = transpile(&front, &ccfg, &contracts);
             let ext = if cli.pretty { "xml" } else { "xta" };
             let out = output_path(input, ext, cli.output.as_ref());
@@ -272,7 +263,7 @@ fn main() -> Result<()> {
             maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles);
 
             let mut system = to_sdf(&image.config, &front.tenv)?;
-            let ccfg = graphs(&front)?;
+            let ccfg = middle_end(&front)?;
             image.build(input, &front, &ccfg, &foreign, &mut system)?;
         }
         Some(other) => {

@@ -61,33 +61,46 @@ and `sdf` run it.
 The Lean model's flattening theorem assumes the checks below. All but
 the first are **warnings**: `fic` prints them and goes on, so a finding
 is a program the theorem does not cover (and, for some, one that can
-block for ever), not a rejected one. The choice partition is checked on
-the *notified body*, as the model states it: the process bound to
-`microkit.notified` and every process it reaches.
-`Init`, and a process nothing references, are not checked.
+block for ever), not a rejected one. Tail references are checked on the
+typed AST, before the graphs are built, since building them needs it. The
+receive and choice checks read the *notified graph*, the control-flow
+graph of the process bound to `microkit.notified`, in which every process
+it reaches is unfolded. `Init`'s graph is not checked, nor is a process
+nothing reaches.
+
+A message is taken only at the *head* of the notified graph, the steps the
+kernel's invocation starts with (through `[]`, the left of `;` and a
+called process's body): there every branch is a receive, and the message
+decides the branch. Everywhere else the guards decide every choice, and
+what a branch starts with does not matter. A nested choice is judged as
+its graph has it, each branch under the conjunction of its enclosing
+guards.
 
 A `default` is sugar: `fic` rewrites `ρ₁ [] … [] ρₙ default ρ` to a plain
 choice with one more branch, `[¬(b₁ ∨ … ∨ bₙ)] ρ`, the `bᵢ` the other
 branches' guards (an unguarded branch counts as `true`, nested guards
 conjoin). A choice with a `default` is therefore exhaustive by
-construction. Since nothing after that rewrite can tell a `default` from a
-plain branch, the check that no receive heads a branch beside a `default`
-(`defaultRecvFree`) is not made.
+construction.
 
 | Check | Finding |
 |-------|---------|
 | Tail references (`tailRec`) | **Error.** A process references one being lowered in non-tail position. |
-| Receive-headed `notified` (`recvHeaded`) | The `notified` handler can run without a message. |
+| Receive-headed `notified` (`recvHeaded`) | The `notified` handler can run without a message, or its head is guarded. |
+| Receives at the head | A receive or IRQ await outside the head; two receives at the head on one channel or IRQ (even through a call). |
 | Channel dependency (WF2) | The channels form a cycle; `--allow-wf2-cycles` skips the check. |
-| Choice partition (Wf3) | At a choice: two branches with the same head can both be enabled; a choice with no `default` has a state where no branch is enabled; a guard stands outside a choice. |
+| Guarded choices | At a choice outside the head: a branch with no guard; two branches that can both be enabled; a state where no branch is enabled, which includes a guard outside a choice. |
 
-The partition check treats a guard as a formula over bool variables,
-foreign calls (opaque booleans, equal calls being equal) and comparisons
-against constants, at the variables' integer widths. It reports a choice it
-cannot prove a partition, so a warning can be spurious, and a clean result is
-a proof. Branches with different heads (event, send channel, receive
-channel) need no proof. It does not check that each branch starts with an
-event: `[g] Skip` is accepted.
+The guard check treats a guard as a formula over bool variables, foreign
+calls (opaque booleans, equal calls being equal) and comparisons against
+constants, at the variables' integer widths. It reports a choice it cannot
+prove decided, so a warning can be spurious, and a clean result is a proof.
+A guarded branch need not start with an event: with disjoint guards,
+`[g] e -> P [] [!g] Skip` is decided.
+
+This differs from the Lean model's Wf3, which asks every branch to start
+with an event (`branchWf`) and compares only branches with the same head.
+Here heads do not matter, and instead every branch outside the head is
+guarded and every pair of branches is compared.
 
 ## Options
 

@@ -59,7 +59,7 @@ When asked to address PR review comments:
 - **Tests**: a module's unit tests stay inline (`#[cfg(test)] mod tests`); a test that runs the whole pipeline or an external tool (verifyta) is an integration test, `tests/*.rs`, sharing `tests/common/`
 
 ## Compiler Architecture (`src/`)
-Pipeline: `discover → parse → pass → codegen → emit`, driven by `frontend.rs`'s `front_end()`: `rast::build → tast::build → infoflow → wfcheck`, every pass after `rast::build` reading `tast`; the backends read `tast` and the Ccfg. Layers: `ast → rast → tast → ccfg`. Read a module's opening `//!` block before changing it: it says why the module is shaped as it is, and the index below only says where things are.
+Pipeline: `discover → parse → pass → codegen → emit`, driven by `frontend.rs`'s `front_end()`: `rast::build → tast::build → infoflow → wfcheck (tailRec)`, every pass after `rast::build` reading `tast`; then `frontend.rs`'s `graphs()`: `ccfg::build → wfcheck (the notified graph)`; the backends read `tast` and the Ccfg. Layers: `ast → rast → tast → ccfg`. Read a module's opening `//!` block before changing it: it says why the module is shaped as it is, and the index below only says where things are.
 
 | Dir/File | Role |
 |---|---|
@@ -68,7 +68,7 @@ Pipeline: `discover → parse → pass → codegen → emit`, driven by `fronten
 | `rast/` | The resolved AST: every name an id (`Env`, `Bodies`), the vaddr layout |
 | `tast/` | The typed AST (`TyEnv`, `Tast`); `infoflow.rs`, the information-flow check |
 | `ty/`, `base/` | What `tast`'s types are built from; the ids, `TypeRef` and `VarRef` every layer after resolution shares |
-| `wfcheck/` | The `WellFormed.lean` checks over `tast`, a file per check; `wellformed.rs` holds the walk over the notified body; entries `check_wf2`, `check_tail_rec`, `check_recv_headed`, `check_bodies` |
+| `wfcheck/` | The `WellFormed.lean` checks, a file per check: over `tast` (`check_wf2`, `check_tail_rec`) and over the notified Ccfg (`check_graphs`, in `wellformed.rs` with the satisfiability procedure) |
 | `ccfg/` | The IR every backend reads (`Ccfg`, `Orchestration`) |
 | `foreign/` (`pnk/`, `c/`) | What `import "file" as alias;` makes callable: `load`, `extract`, `export`; the Pancake and C readers |
 | `fic-acsl/` | The Frama-C plugin (OCaml, dune) printing ACSL specifications as JSON |

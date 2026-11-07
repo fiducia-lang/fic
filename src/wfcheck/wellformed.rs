@@ -7,14 +7,15 @@
 //! guard is the conjunction of the guards pending on it. `Init`'s graph
 //! (the Lean's `InitWf`) is not checked.
 //!
-//! A helper referenced twice is flattened twice, so a finding is reported
-//! once per message and span. It names the edge's process and points at the
+//! A helper referenced twice is flattened twice: a location whose edges
+//! repeat a checked one is skipped, and a finding is reported once per
+//! message and span. It names the edge's process and points at the
 //! edge's guard, else its event, else the process.
 //!
 //! [`satisfiable`] over-approximates: a finding may be spurious, a clean
 //! result is a proof.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
 
@@ -49,13 +50,17 @@ pub fn check_graphs(tast: &Tast, system: &System) -> Result<(), Diagnostics> {
             file: &tast.tenv.pds[pd].fi,
             found: Vec::new(),
         };
-        graph.head(notified.process, ccfg);
-        let mut sources: Vec<Location> = ccfg.edges.iter().map(|e| e.src).collect();
-        sources.sort_unstable();
-        sources.dedup();
-        for src in sources.into_iter().filter(|l| *l != ccfg.init) {
-            let edges: Vec<&Edge> = ccfg.out_edges(src).collect();
-            graph.choice(&edges);
+        let mut out: BTreeMap<Location, Vec<&Edge>> = BTreeMap::new();
+        for edge in &ccfg.edges {
+            out.entry(edge.src).or_default().push(edge);
+        }
+        let mut checked = HashSet::new();
+        for (src, edges) in &out {
+            if *src == ccfg.init {
+                graph.head(notified.process, edges);
+            } else if checked.insert(graph.shape(edges)) {
+                graph.choice(edges);
+            }
         }
         for edge in ccfg
             .edges
@@ -68,6 +73,10 @@ pub fn check_graphs(tast: &Tast, system: &System) -> Result<(), Diagnostics> {
     }
     Diagnostics::finish(errors, ())
 }
+
+/// An edge as a choice's check sees it: its process, its guard's key and
+/// span, its event's span.
+type EdgeShape = (ProcId, Option<(String, Range<usize>)>, Range<usize>);
 
 /// One notified graph's findings, and how they read.
 pub(super) struct Graph<'a> {
@@ -88,6 +97,22 @@ impl Graph<'_> {
         {
             self.found.push(Diagnostic::at(message, span, self.file));
         }
+    }
+
+    /// What a choice's verdict and findings depend on, per edge: its
+    /// process, its guard (as a key, and where it is) and its event's
+    /// span. Two copies of one helper have one shape.
+    fn shape(&self, edges: &[&Edge]) -> Vec<EdgeShape> {
+        edges
+            .iter()
+            .map(|e| {
+                let guard = e
+                    .guard
+                    .as_ref()
+                    .map(|g| (self.render(g, e.process, true), g.span.clone()));
+                (e.process, guard, self.event_span(e))
+            })
+            .collect()
     }
 
     /// An edge's guard, else its event, else its process.

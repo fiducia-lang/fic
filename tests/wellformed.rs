@@ -256,6 +256,9 @@ fn a_helper_flattened_twice_reports_once() {
     let found = at_head("c? -> Pick() [] d? -> Pick();");
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].starts_with("process `Pick`"), "{found:?}");
+    // One choice written twice is two findings.
+    let twice = "[g] a -> Skip [] [h] a -> Skip default Skip;";
+    assert_eq!(findings(&format!("{twice} {twice}")).len(), 2);
 }
 
 #[test]

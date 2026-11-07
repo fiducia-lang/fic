@@ -83,7 +83,7 @@ fn references(term: &Proc) -> Vec<ProcId> {
             Proc::Ref { process, .. } => out.push(*process),
             Proc::Prefix(_, rest) | Proc::Guard(_, rest) => go(rest, out),
             Proc::Seq(parts) => parts.iter().for_each(|part| go(part, out)),
-            Proc::Choice { branches } => branches.iter().for_each(|b| go(b, out)),
+            Proc::Choice(branches) => branches.iter().for_each(|b| go(b, out)),
         }
     }
     let mut out = Vec::new();
@@ -113,7 +113,7 @@ impl Walk<'_> {
                 self.bare_guard(guard);
                 self.term(inner);
             }
-            Proc::Choice { branches } => {
+            Proc::Choice(branches) => {
                 self.partition(branches);
                 for branch in branches {
                     self.branch(branch);
@@ -127,7 +127,7 @@ impl Walk<'_> {
     fn branch(&mut self, term: &Proc) {
         match term {
             Proc::Guard(_, inner) => self.branch(inner),
-            Proc::Choice { branches } => {
+            Proc::Choice(branches) => {
                 for branch in branches {
                     self.branch(branch);
                 }

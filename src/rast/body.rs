@@ -112,10 +112,7 @@ pub enum Proc {
     Seq(Vec<Proc>),
     /// `ρ₁ [] ... [] ρₙ`. A `default` arm is one more branch, guarded by
     /// the negation of the others' conditions (`desugar.rs`).
-    Choice {
-        /// The branches.
-        branches: Vec<Proc>,
-    },
+    Choice(Vec<Proc>),
     /// `[g] ρ`.
     Guard(Expr, Box<Proc>),
     /// `Name(args)`: a reference to a process of the same program.
@@ -419,7 +416,7 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                     let guard = otherwise(&branches);
                     branches.push(Proc::Guard(guard, Box::new(d?)));
                 }
-                Proc::Choice { branches }
+                Proc::Choice(branches)
             }
             ast::Process::Guard(g, inner) => {
                 let g = self.expr(g);

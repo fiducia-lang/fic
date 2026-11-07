@@ -22,7 +22,7 @@ pub(crate) fn branches_of(branches: &[Proc]) -> Vec<(Expr, &Proc)> {
                         .map(|(cond, leaf)| (binary(BinaryOp::And, guard.clone(), cond), leaf)),
                 );
             }
-            Proc::Choice { branches } => {
+            Proc::Choice(branches) => {
                 for branch in branches {
                     go(branch, out);
                 }

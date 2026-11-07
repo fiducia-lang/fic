@@ -6,8 +6,10 @@
 //! The channel/IRQ ids are `rast`'s, as are the vaddrs. The crate
 //! documentation ([`crate`]) shows a project lowered to SDF.
 
+mod entrypoints;
 mod image;
 mod sdf;
 
+pub use entrypoints::EntryPoints;
 pub use image::Image;
-pub use sdf::{to_sdf, EntryPoints};
+pub use sdf::to_sdf;

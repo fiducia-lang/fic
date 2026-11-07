@@ -81,6 +81,6 @@ setvar patches applied to each PD.
 | `board path '...' does not exist` | `[run.target] board`/`profile` doesn't match a directory under `<sdk>/board/`. |
 | `fic: command not found` | Install `fic` on `PATH` or set `$FIRE_FIC` to the binary. |
 | `could not patch symbol '...' ... no symbol named '...'` | A channel declared in the `.fis` has no matching `uint64_t <chan>;` symbol in the PD's C file. Mapping symbols (`<mapping>_vaddr` …) are emitted only when declared, but channel-ID symbols are required. |
-| `WF2 violation: channel dependency graph contains a cycle` | The topology is cyclic. Either restructure the channels, or establish deadlock-freedom with [`fire verify`](fire-verify.md) and set `allow_wf2_cycles = true` in `[run.target]`. |
+| `warning: WF2 violation: channel dependency graph contains a cycle` | The topology is cyclic; the build goes on, and the cycle can deadlock. Either restructure the channels, or establish deadlock-freedom with [`fire verify`](fire-verify.md) and set `allow_wf2_cycles = true` in `[run.target]`. |
 | C compile errors | `fic` compiles each `<pd>.c` with `-Wall -Werror`; fix the warning or build the file out-of-band. |
 | QEMU exits immediately | Check the `[run] args` device/loader address against the board; the demo uses `addr=0x70000000` for `qemu_virt_aarch64`. |

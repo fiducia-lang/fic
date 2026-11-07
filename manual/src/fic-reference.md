@@ -24,7 +24,7 @@ setvars, and packs the loader, seL4 kernel, and PD ELFs into
 
 With `--check`, `fic` stops after the front-end — parse, data-layer
 resolution, name resolution, vaddr materialization, information-flow
-typecheck, WF2 acyclicity — and reports diagnostics without writing
+typecheck, well-formedness (below) — and reports diagnostics without writing
 any output (the `cargo check` of Fiducia):
 
 ```console
@@ -54,7 +54,30 @@ representation:
 The inspection formats (`rawast`, `ast`, `c`, `dot`) skip the WF2 check —
 they have no deployment target. `xta` exists precisely to analyse
 cyclic systems, so it also skips WF2; image generation (the default)
-and `sdf` enforce it.
+and `sdf` run it.
+
+### Well-formedness
+
+The Lean model's flattening theorem assumes the checks below. All but
+the first are **warnings**: `fic` prints them and goes on, so a finding
+is a program the theorem does not cover (and, for some, one that can
+block for ever), not a rejected one.
+
+| Check | Finding |
+|-------|---------|
+| Tail references (`tailRec`) | **Error.** A process references one being lowered in non-tail position. |
+| `default` heads (`defaultRecvFree`) | A branch under a `default` begins with a receive. |
+| Receive-headed `notified` (`recvHeaded`) | The `notified` handler can run without a message. |
+| Channel dependency (WF2) | The channels form a cycle; `--allow-wf2-cycles` skips the check. |
+| Choice partition (Wf3) | At a choice: two branches with the same head can both be enabled; a choice with no `default` has a state where no branch is enabled; a guard stands outside a choice. |
+
+The partition check treats a guard as a formula over bool variables,
+foreign calls (opaque booleans, equal calls being equal) and comparisons
+against constants, at the variables' integer widths. It reports a choice it
+cannot prove a partition, so a warning can be spurious, and a clean result is
+a proof. Branches with different heads (event, send channel, receive
+channel) need no proof. It does not check that each branch starts with an
+event: `[g] Skip` is accepted.
 
 ## Options
 

@@ -118,7 +118,7 @@ profile = "debug"               # debug | release
 # sdk = "/path/to/microkit-sdk" # optional — falls back to $MICROKIT_SDK
 # gcc = "/usr/bin/aarch64-gcc"  # optional — falls back to $GCC
 # ld  = "/usr/bin/aarch64-ld"   # optional — falls back to $LD
-# allow_wf2_cycles = true       # skip WF2; use when `fire verify` establishes deadlock-freedom
+# allow_wf2_cycles = true       # skip WF2 (else a cycle is a warning); `fire verify` can establish deadlock-freedom
 
 [verify.model_checker]
 mode = "verifyta"               # verifyta (future: spin, prism, …)
@@ -215,7 +215,8 @@ automatically — no manual deploy step is needed.
 ## User Commands
 
 ```bash
-# Check a project (parse, resolve and layout, typing, information flow, WF2 — no output file)
+# Check a project (parse, resolve and layout, typing, information flow, well-formedness — no output file;
+# a cyclic channel graph (WF2), a choice that is not a partition, and similar findings are warnings)
 fic path/to/project/ --check
 
 # Emit the raw parsed AST as JSON (before name resolution)

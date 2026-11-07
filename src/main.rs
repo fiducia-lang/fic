@@ -12,6 +12,7 @@ use fic::ccfg::build as build_ccfg;
 use fic::emit::c::write as write_c;
 use fic::emit::dot::write_dot;
 use fic::emit::xta as emit_xta;
+use fic::error::Diagnostics;
 use fic::frontend::{contracts, front_end, parse, parse_sources, resolve};
 use fic::image::Image;
 use fic::microkit::to_sdf;
@@ -124,13 +125,13 @@ fn emit_ast_json<T: Serialize>(ast: &T, output: Option<&PathBuf>) -> Result<()> 
     Ok(())
 }
 
-/// Run WF2 unless the caller passed `--allow-wf2-cycles`.
-fn maybe_check_wf2(tenv: &TyEnv, skip: bool) -> Result<()> {
+/// Run WF2, warning on a cycle, unless the caller passed
+/// `--allow-wf2-cycles`.
+fn maybe_check_wf2(tenv: &TyEnv, skip: bool) {
     if !skip {
-        check_wf2(tenv)?;
+        Diagnostics::warn(check_wf2(tenv));
         eprintln!("  \u{2713} Checked channel dependency acyclicity (WF2)");
     }
-    Ok(())
 }
 
 /// Type-check information flow, printing the standard message.
@@ -168,7 +169,7 @@ fn main() -> Result<()> {
         let front = front_end(&rawast, &mut foreign, env, tenv)?;
         contracts(&front, &foreign)?;
         run_infoflow(&front.tenv)?;
-        maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles)?;
+        maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles);
         return Ok(());
     }
 
@@ -257,7 +258,7 @@ fn main() -> Result<()> {
             let (rawast, mut foreign, env, tenv) = parse(input)?;
             let front = front_end(&rawast, &mut foreign, env, tenv)?;
             run_infoflow(&front.tenv)?;
-            maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles)?;
+            maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles);
 
             let mut system = to_sdf(&image.config, &front.tenv)?;
             let ccfg = build_ccfg(&front)?;

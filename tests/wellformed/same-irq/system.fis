@@ -1,0 +1,4 @@
+// One protection domain; the choice in its program is what the test is about.
+ProtectionDomain P(10, 5);
+
+System = P;

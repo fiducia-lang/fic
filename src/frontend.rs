@@ -25,6 +25,7 @@ use crate::foreign::{
 use crate::microkit::EntryPoints;
 use crate::parser::{format_errors, parse_program, parse_system};
 use crate::rast::{self, Env, Rast};
+use crate::tast::check::wellformed::check_choices;
 use crate::tast::check::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec};
 use crate::tast::{self, Tast, TyEnv};
 
@@ -260,7 +261,8 @@ pub fn front_end(
     check_tail_rec(&tast)?;
     Diagnostics::warn(check_default_recv_free(&tast));
     Diagnostics::warn(check_recv_headed(&tast));
-    eprintln!("  \u{2713} Checked process bodies (tail references, default heads, receive-headed handlers)");
+    Diagnostics::warn(check_choices(&tast));
+    eprintln!("  \u{2713} Checked process bodies (tail references, default heads, receive-headed handlers, choice partition)");
 
     // Every PD is a Microkit PD: its program binds both kernel entry
     // points, whatever else it does.

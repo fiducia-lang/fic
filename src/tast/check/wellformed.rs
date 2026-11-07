@@ -235,7 +235,10 @@ impl Walk<'_> {
         match leaf {
             Proc::Skip => "`Skip`".to_owned(),
             Proc::Ref { process, .. } => {
-                format!("a call to `{}`", self.view.body().processes[*process].sig.name)
+                format!(
+                    "a call to `{}`",
+                    self.view.body().processes[*process].sig.name
+                )
             }
             Proc::Seq(_) => "a sequence".to_owned(),
             Proc::Choice { .. } => "a `default` choice".to_owned(),
@@ -401,7 +404,10 @@ mod tests {
         for (body, kind) in [
             ("[g] a -> Skip [] [!g] Skip;", "`Skip`"),
             ("[g] a -> Skip [] [!g] T();", "a call to `T`"),
-            ("[g] a -> Skip [] [!g] (a -> Skip; e -> Skip);", "a sequence"),
+            (
+                "[g] a -> Skip [] [!g] (a -> Skip; e -> Skip);",
+                "a sequence",
+            ),
             (
                 "[g] a -> Skip [] [!g] ([h] a -> Skip default Skip);",
                 "a `default` choice",

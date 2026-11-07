@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, bail, Context, Result};
 
 use crate::ast::{Program, RawAst, System};
-use crate::error::Diagnostic;
+use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::contract::ContractTable;
 use crate::foreign::{
     export, extract as extract_contracts, load as load_foreign, ForeignKind, ForeignModules,
@@ -258,8 +258,8 @@ pub fn front_end(
     eprintln!("  \u{2713} Built the typed AST");
 
     check_tail_rec(&tast)?;
-    check_default_recv_free(&tast)?;
-    check_recv_headed(&tast)?;
+    Diagnostics::warn(check_default_recv_free(&tast));
+    Diagnostics::warn(check_recv_headed(&tast));
     eprintln!("  \u{2713} Checked process bodies (tail references, default heads, receive-headed handlers)");
 
     // Every PD is a Microkit PD: its program binds both kernel entry

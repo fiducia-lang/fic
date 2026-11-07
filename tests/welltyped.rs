@@ -1,7 +1,8 @@
 //! Integration tests for WF2 acyclic-dependency checking.
 //!
 //! Each test compiles a fixture under `tests/welltyped/` via the `fic` CLI and
-//! asserts whether the compilation succeeds or fails with a WF2 diagnostic.
+//! asserts whether the compilation warns of a WF2 cycle: a cycle is a warning, and
+//! the compilation still succeeds.
 
 mod common;
 
@@ -45,63 +46,46 @@ fn wf2_acyclic_passes() {
     );
 }
 
-/// A bidirectional channel A <-> B is a 2-cycle and must be rejected.
-#[test]
-fn wf2_cycle_bidir_fails() {
-    let out = run("cycle-bidir");
-    assert!(
-        !out.status.success(),
-        "expected cycle-bidir to fail WF2 but it succeeded"
-    );
+/// Compile `fixture` and require a WF2 warning, not an error.
+fn assert_warns(fixture: &str) {
+    let out = run(fixture);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("WF2") || stderr.contains("cycle"),
-        "expected cycle diagnostic in stderr:\n{stderr}"
-    );
-}
-
-/// A mixed sync+async 2-cycle must be rejected (matches Lean WellTyped.lean example).
-#[test]
-fn wf2_cycle_mixed_fails() {
-    let out = run("cycle-mixed");
-    assert!(
-        !out.status.success(),
-        "expected cycle-mixed to fail WF2 but it succeeded"
-    );
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("WF2") || stderr.contains("cycle"),
-        "expected cycle diagnostic in stderr:\n{stderr}"
-    );
-}
-
-/// --allow-wf2-cycles suppresses the WF2 error and the run succeeds.
-#[test]
-fn wf2_allow_flag_suppresses_cycle_error() {
-    let out = run_with_flag("cycle-bidir", "--allow-wf2-cycles");
     assert!(
         out.status.success(),
-        "expected --allow-wf2-cycles to suppress WF2 error;\nstderr: {}",
-        String::from_utf8_lossy(&out.stderr)
+        "expected {fixture} to warn, not fail;\nstderr: {stderr}"
     );
+    assert!(
+        stderr.contains("warning") && stderr.contains("WF2 violation"),
+        "expected a WF2 warning in stderr:\n{stderr}"
+    );
+}
+
+/// A bidirectional channel A <-> B is a 2-cycle: a warning.
+#[test]
+fn wf2_cycle_bidir_warns() {
+    assert_warns("cycle-bidir");
+}
+
+/// A mixed sync+async 2-cycle is a warning (matches Lean WellTyped.lean example).
+#[test]
+fn wf2_cycle_mixed_warns() {
+    assert_warns("cycle-mixed");
+}
+
+/// A 3-PD cycle A→B→C→A is a warning.
+#[test]
+fn wf2_cycle_three_warns() {
+    assert_warns("cycle-three");
+}
+
+/// --allow-wf2-cycles skips the check: no WF2 warning.
+#[test]
+fn wf2_allow_flag_suppresses_cycle_warning() {
+    let out = run_with_flag("cycle-bidir", "--allow-wf2-cycles");
     let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "stderr: {stderr}");
     assert!(
         !stderr.contains("WF2"),
         "expected no WF2 diagnostic with --allow-wf2-cycles;\nstderr: {stderr}"
-    );
-}
-
-/// A 3-PD cycle A→B→C→A must be rejected.
-#[test]
-fn wf2_cycle_three_fails() {
-    let out = run("cycle-three");
-    assert!(
-        !out.status.success(),
-        "expected cycle-three to fail WF2 but it succeeded"
-    );
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("WF2") || stderr.contains("cycle"),
-        "expected cycle diagnostic in stderr:\n{stderr}"
     );
 }

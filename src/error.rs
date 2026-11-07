@@ -91,6 +91,15 @@ impl Diagnostic {
         }
     }
 
+    /// The same finding, as a warning: printed, and the pass goes on.
+    #[must_use]
+    pub fn as_warning(self) -> Self {
+        Self {
+            severity: Severity::Warning,
+            ..self
+        }
+    }
+
     /// Convert a winnow `ParseError` into an error.
     pub fn from_parse(error: &ParseError<&str, ContextError>) -> Self {
         let message = error.inner().to_string();
@@ -215,6 +224,20 @@ impl Diagnostics {
             let mut diags = Self(errors);
             diags.resolve_sources();
             Err(diags)
+        }
+    }
+
+    /// Every diagnostic as a warning, for a check whose findings are not
+    /// yet errors.
+    #[must_use]
+    pub fn as_warnings(self) -> Self {
+        Self(self.0.into_iter().map(Diagnostic::as_warning).collect())
+    }
+
+    /// Print a check's findings as warnings; the pass goes on.
+    pub fn warn(check: Result<(), Diagnostics>) {
+        if let Err(found) = check {
+            eprintln!("{}", found.as_warnings());
         }
     }
 

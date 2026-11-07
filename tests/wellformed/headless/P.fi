@@ -1,0 +1,14 @@
+// A `Skip` branch beside an event: taken by no event, so a race.
+@bind(microkit.init)
+proc Init() { Skip; }
+
+@bind(microkit.notified)
+proc Notified() { irq?5 -> Pick(); }
+
+proc Pick() {
+    [g] a -> Notified()
+    [] [!g] Skip;
+}
+
+g: bool;
+evt a: {}

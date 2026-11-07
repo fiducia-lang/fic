@@ -397,6 +397,40 @@ mod tests {
     }
 
     #[test]
+    fn a_branch_with_no_event_is_found() {
+        for (body, kind) in [
+            ("[g] a -> Skip [] [!g] Skip;", "`Skip`"),
+            ("[g] a -> Skip [] [!g] T();", "a call to `T`"),
+            ("[g] a -> Skip [] [!g] (a -> Skip; e -> Skip);", "a sequence"),
+            (
+                "[g] a -> Skip [] [!g] ([h] a -> Skip default Skip);",
+                "a `default` choice",
+            ),
+            // Unguarded (the parser admits an unguarded call, not an
+            // unguarded `Skip`), beside an event: the same race.
+            ("a -> Skip [] T() default Skip;", "a call to `T`"),
+        ] {
+            let found = findings(body);
+            assert_eq!(found.len(), 1, "{body}: {found:?}");
+            assert!(
+                found[0].contains(&format!("a branch that is {kind} starts with no event")),
+                "{body}: {found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_default_may_be_headless() {
+        for body in [
+            "[g] a -> Skip default Skip;",
+            "[g] a -> Skip default T();",
+            "[g] a -> Skip [] [!g] e -> Skip default (a -> Skip; e -> Skip);",
+        ] {
+            assert_eq!(findings(body), Vec::<String>::new(), "{body}");
+        }
+    }
+
+    #[test]
     fn too_many_conditions_is_not_a_proof() {
         let vars: Vec<String> = (0..17).map(|i| format!("v{i}")).collect();
         let decls = format!("{}: bool;\nevt a: {{}}\n", vars.join(": bool; "));

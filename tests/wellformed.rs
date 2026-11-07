@@ -1,4 +1,4 @@
-//! Integration tests for the choice-partition check (Wf3): each test checks
+//! Integration tests for the choice checks (Wf3): each test checks
 //! a fixture under `tests/wellformed/` via the `fic` CLI. A finding is a
 //! warning, so the run still succeeds.
 
@@ -38,5 +38,14 @@ fn overlapping_branches_warn_and_the_build_goes_on() {
     assert!(ok, "a finding is a warning, not an error:\n{stderr}");
     assert!(stderr.contains("warning"), "{stderr}");
     assert!(stderr.contains("can both be enabled"), "{stderr}");
+    assert!(stderr.contains("process `Pick`"), "{stderr}");
+}
+
+#[test]
+fn a_branch_with_no_event_warns_and_the_build_goes_on() {
+    let (ok, stderr) = check("headless");
+    assert!(ok, "a finding is a warning, not an error:\n{stderr}");
+    assert!(stderr.contains("warning"), "{stderr}");
+    assert!(stderr.contains("starts with no event"), "{stderr}");
     assert!(stderr.contains("process `Pick`"), "{stderr}");
 }

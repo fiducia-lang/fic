@@ -10,7 +10,7 @@
 
 use crate::ast::IrqKind;
 use crate::base::{ChanId, ProcId};
-use crate::ccfg::graph::{Ccfg, Edge, Label};
+use crate::ccfg::graph::{Edge, Label};
 use crate::error::Diagnostic;
 use crate::tast::{Comm, Event};
 
@@ -38,10 +38,9 @@ impl Receive {
 }
 
 impl Graph<'_> {
-    /// The head of the graph of `notified`: receive-headed, one receive per
-    /// channel or IRQ.
-    pub(super) fn head(&mut self, notified: ProcId, ccfg: &Ccfg) {
-        let head: Vec<&Edge> = ccfg.out_edges(ccfg.init).collect();
+    /// The head, the out-edges of `init` in the graph of `notified`:
+    /// receive-headed, one receive per channel or IRQ.
+    pub(super) fn head(&mut self, notified: ProcId, head: &[&Edge]) {
         if head.iter().any(|e| e.guard.is_some() || !e.blocks()) {
             let decl = &self.view.body().processes[notified].sig;
             self.found.push(Diagnostic::at(

@@ -36,6 +36,7 @@ use crate::tast::{self, BodyVar, Comm, Event, Ty};
 
 use super::dbg::message;
 use super::names::CView;
+use super::ring;
 use crate::foreign::c::header::c_ty;
 
 /// `text` as a C string literal.
@@ -246,9 +247,14 @@ fn action(names: CView<'_>, process: ProcId, event: &Event) -> String {
         }
         Event::Comm(Comm::Send { chan, expr, .. }) => {
             let channel = names.c_chan(*chan);
-            // A scalar payload traces the sent value; a struct payload
-            // is not copied into the ring and cannot be traced as a scalar.
             let payload = names.view.chan(*chan).payload.as_ref();
+            if let (Some(ty), Some(e)) = (payload, expr) {
+                if ring::buffered(names, *chan) {
+                    let val = edge_expr(names, process, e);
+                    return ring::send(names, *chan, ty, &val, is_scalar(ty));
+                }
+            }
+            // A scalar payload traces the sent value.
             let val = match expr {
                 Some(e) if payload.is_some_and(is_scalar) => {
                     format!("(uint64_t)({})", edge_expr(names, process, e))
@@ -283,7 +289,7 @@ fn is_scalar(ty: &Ty) -> bool {
 /// Render `void init(void)`: run the `init` graph; its exit continues into
 /// the `notified` head, where the machine parks for the first message. With
 /// Pancake imports, `cml_main()` runs first — no export may precede it.
-pub(super) fn init_entry(orchestration: &Orchestration, pancake: bool) -> String {
+pub(super) fn init_entry(orchestration: &Orchestration, pancake: bool, binds: &str) -> String {
     let setup = if pancake {
         "    cml_heap = fic_pnk_mem;\n\
          \x20   cml_stack = fic_pnk_mem + FIC_PNK_HEAP_WORDS;\n\
@@ -293,7 +299,7 @@ pub(super) fn init_entry(orchestration: &Orchestration, pancake: bool) -> String
         ""
     };
     format!(
-        "void init(void) {{\n    {}\n{setup}    fic_run({});\n}}\n",
+        "void init(void) {{\n    {}\n{binds}{setup}    fic_run({});\n}}\n",
         message("init"),
         member(Graph::Init, orchestration.init.init)
     )
@@ -301,39 +307,51 @@ pub(super) fn init_entry(orchestration: &Orchestration, pancake: bool) -> String
 
 /// Render `void notified(microkit_channel ch)`: dispatch on the resume
 /// point, try each blocking edge in order, fall through to the drop policy.
+///
+/// A program that receives on a buffered channel gets the draining form: a
+/// buffered receive tests the ring, not the notification, so the dispatch
+/// repeats, from the notification's own arm on, until no edge fires (see
+/// `ring.rs`). Only the first pass sees the notification.
 pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
-    let mut out = String::from("void notified(microkit_channel ch) {\n    switch (fic_loc) {\n");
+    let drain = ccfg.edges.iter().any(|e| {
+        matches!(&e.label, Some(Label::Event(Event::Comm(Comm::Recv { chan, .. })))
+            if ring::buffered(names, *chan))
+    });
+    let ev = if drain { "fic_ev" } else { "ch" };
+    let mut sw = String::from("switch (fic_loc) {\n");
     for (l, name) in &ccfg.names {
         let arms: Vec<&Edge> = ccfg.out_edges(*l).filter(|e| e.blocks()).collect();
         if arms.is_empty() {
             continue;
         }
-        let _ = writeln!(
-            out,
-            "    case {}: /* {name} */",
-            member(Graph::Notified, *l)
-        );
+        let _ = writeln!(sw, "case {}: /* {name} */", member(Graph::Notified, *l));
         for edge in arms {
             let (test, bind) = match edge.label.as_ref().expect("a blocking edge has a label") {
                 Label::Event(Event::Comm(Comm::Recv { chan, binder, .. })) => {
                     let channel = names.c_chan(*chan);
-                    let trace = format!("fic_trace(FIC_EV_RECV, {channel}, 0);\n");
-                    // A binder is not yet read from its channel's buffer.
-                    let bind = match binder {
-                        Some(b) => {
-                            let var = names.c_body_var(
-                                &names.view.body().processes[edge.process].body_vars[*b],
-                            );
-                            format!(
-                                "/* payload transport pending: {var} is not read from {channel}'s buffer */\n{trace}"
-                            )
-                        }
-                        None => trace,
-                    };
-                    (format!("ch == (microkit_channel){channel}"), bind)
+                    let var =
+                        binder.map(|b| &names.view.body().processes[edge.process].body_vars[b]);
+                    if ring::buffered(names, *chan) {
+                        let name = var.map(|v| names.c_body_var(v));
+                        let seen = match var {
+                            Some(v) if is_scalar(&v.ty) => {
+                                format!("(uint64_t){}", names.c_body_var(v))
+                            }
+                            _ => "0".to_string(),
+                        };
+                        let bind = format!(
+                            "{}fic_trace(FIC_EV_RECV, {channel}, {seen});\n",
+                            ring::recv(names, *chan, name.as_deref())
+                        );
+                        (ring::ready(names, *chan), bind)
+                    } else {
+                        let trace = format!("fic_trace(FIC_EV_RECV, {channel}, 0);\n");
+                        // An unbuffered channel carries no value.
+                        (format!("{ev} == (microkit_channel){channel}"), trace)
+                    }
                 }
                 Label::Event(Event::Irq { irq, .. }) => (
-                    "ch == (microkit_channel)irq".to_string(),
+                    format!("{ev} == (microkit_channel)irq"),
                     format!("fic_trace(FIC_EV_IRQ_AWAIT, irq, {irq});\n"),
                 ),
                 _ => unreachable!("blocks() selected a receive or an await"),
@@ -342,18 +360,50 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
                 Some(g) => format!("{test} && ({})", edge_expr(names, edge.process, g)),
                 None => test,
             };
-            let _ = writeln!(out, "        if ({test}) {{");
-            out.push_str(&indent(&bind, 3));
-            let _ = writeln!(
-                out,
-                "            fic_run({}); return;\n        }}",
-                member(Graph::Notified, edge.target)
-            );
+            let _ = writeln!(sw, "    if ({test}) {{");
+            sw.push_str(&indent(&bind, 2));
+            let target = member(Graph::Notified, edge.target);
+            if drain {
+                let _ = writeln!(
+                    sw,
+                    "        fic_ran = true;\n        fic_more = true;\n        fic_run({target});\n        break;\n    }}"
+                );
+            } else {
+                let _ = writeln!(sw, "        fic_run({target}); return;\n    }}");
+            }
         }
-        out.push_str("        break;\n");
+        sw.push_str("    break;\n");
     }
-    out.push_str("    default:\n        break;\n    }\n    fic_drop(ch);\n}\n");
-    out
+    sw.push_str("default:\n    break;\n}\n");
+    if !drain {
+        return format!(
+            "void notified(microkit_channel ch) {{\n{}    fic_drop(ch);\n}}\n",
+            indent(&sw, 1)
+        );
+    }
+    let mine = ring::receives(names)
+        .iter()
+        .map(|c| format!("ch == (microkit_channel){c}"))
+        .collect::<Vec<_>>()
+        .join(" || ");
+    format!(
+        "void notified(microkit_channel ch) {{\n\
+         \x20   bool fic_ran = false;\n\
+         \x20   bool fic_more;\n\
+         \x20   microkit_channel fic_ev = ch; /* the notification: only the first pass sees it */\n\
+         \x20   do {{\n\
+         \x20       fic_more = false;\n\
+         {}\
+         \x20       (void)fic_ev; /* unread if every receive is buffered */\n\
+         \x20       fic_ev = (microkit_channel)-1;\n\
+         \x20   }} while (fic_more);\n\
+         \x20   /* A value for a ring the PD is not receiving from yet waits there. */\n\
+         \x20   if (!fic_ran && !({mine})) {{\n\
+         \x20       fic_drop(ch);\n\
+         \x20   }}\n\
+         }}\n",
+        indent(&sw, 2)
+    )
 }
 
 /// Indent every line of `code` by `level` four-space steps.

@@ -75,6 +75,6 @@ Pipeline: `discover → parse → pass → codegen → emit`, driven by `fronten
 | `c_backend/`, `filib/` | The C backend; the PD runtime (`#![no_std]`, embedded by `build.rs`) |
 | `xta_backend/` (`xta/`) | The UPPAAL model and its XTA syntax; `fire verify` runs `verifyta` on it |
 | `emit/` | The `--emit=c`, `dot` and `xta` writers |
-| `platform/` (`microkit/`), `error.rs` | `--platform` and the one platform: `entrypoints.rs` (what a PD binds), `sdf.rs` (the SDF), `image.rs` (the Microkit image build); `Diagnostic` |
+| `microkit/`, `platform.rs`, `error.rs` | The one platform: `entrypoints.rs` (what a PD binds), `sdf.rs` (the SDF), `image.rs` (the image build); `--platform`; `Diagnostic` |
 
 Key libraries: **winnow 1.0** (parsing), **annotate-snippets 0.12** (error rendering), **anyhow** (CLI errors only), **microkit-tool** (git dep — `SystemDescription`, image generation)

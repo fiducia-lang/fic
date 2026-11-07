@@ -330,6 +330,13 @@ fn test_emit_img_pingpong() {
     build_image("demo/pingpong", &["--allow-wf2-cycles"]);
 }
 
+/// The buffered-channel demo: the units call filib's ring (`fi_bind`,
+/// `fi_enq`, `fi_deq`) and the image links it.
+#[test]
+fn test_emit_img_ring() {
+    build_image("demo/ring", &["--allow-wf2-cycles"]);
+}
+
 /// The Pancake demo: each PD links a CakeML-compiled object beside its
 /// generated C (#390). Needs `CAKE_ML` besides the cross toolchain.
 #[test]

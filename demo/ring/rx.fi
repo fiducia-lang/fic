@@ -1,0 +1,19 @@
+total: uint64;
+
+// Print each value and the running sum.
+evt show.|v: uint64|: {
+    total = total + v;
+    dbg("got ", v, " sum ", total);
+}
+
+// Microkit requires an init entry point; rx has nothing to do at boot.
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}
+
+// Receive until the ring is empty: one notification covers every value.
+@bind(microkit.notified)
+proc Notified() {
+    c?v -> show.v -> Notified();
+}

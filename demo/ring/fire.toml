@@ -1,0 +1,23 @@
+# fire build | run demo/ring/
+
+[project]
+name = "ring"
+src = "."
+
+[run]
+mode = "qemu"
+# {img}: the built image.
+args = [
+    "-machine", "virt,virtualization=on",
+    "-cpu",     "cortex-a53",
+    "-serial",  "mon:stdio",
+    "-device",  "loader,file={img},addr=0x70000000,cpu-num=0",
+    "-m",       "size=2G",
+    "-nographic",
+]
+
+[run.target]
+board   = "qemu_virt_aarch64"
+profile = "debug"
+# tx -> rx -> tx through `ack`, which is never sent.
+allow_wf2_cycles = true

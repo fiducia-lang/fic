@@ -135,6 +135,11 @@ fire verify demo/pingpong/
 # `nix develop` provides the Pancake toolchain (CakeML, pancake2viper).
 fire verify demo/pingpongpan/
 
+# Worked example — a buffered channel (demo/ring/). `tx` sends five values
+# through `Chan c = tx --> rx via ring<uint64>`; `rx` is woken once and
+# receives all five, in order, from filib's ring.
+fire run demo/ring/
+
 # Generate a bootable Microkit image (fic's default mode) — each PD's
 # event loop is C generated from its .fi; imported .h/.c files are linked
 # in and imported .pnk files are compiled by CakeML into the image (.rs has

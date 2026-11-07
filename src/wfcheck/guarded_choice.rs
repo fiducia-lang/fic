@@ -1,24 +1,10 @@
-//! The guard rule: outside the notified head, a choice is decided by its
-//! guards. At every location of the notified graph but `init` with more
-//! than one out-edge, or a guarded one:
+//! Outside the notified head, the guards decide every choice. At each
+//! location but `init` with several out-edges, or a guarded one, the edges
+//! are all guarded, pairwise disjoint in every state, and exhaustive. A
+//! `default` is already a guard (`rast/desugar.rs`); a lone guard can block.
 //!
-//! - **Guarded**: every edge has a guard.
-//! - **Disjoint**: no two guards hold in one state, not only a reachable
-//!   one.
-//! - **Exhaustive**: some guard holds in every state. A lone guarded edge
-//!   is a guard outside a choice, and blocks for ever when it is false.
-//!
-//! An edge's guard is the conjunction of every guard pending on it, so a
-//! nested choice is judged as flattened, and a `default` is the negated
-//! guard `rast` desugared it into, which makes its choice exhaustive. A
-//! receive is an edge like any other here: where a message is taken is
-//! `recv_head.rs`'s.
-//!
-//! This departs from `WellFormed.lean`'s Wf3, which compares only branches
-//! with the same head event and asks each branch to begin with an event
-//! (`branchWf`). A guarded branch with no event is decided by its guard, and
-//! two overlapping guards are a nondeterministic pick whatever the branches
-//! begin with.
+//! Unlike `WellFormed.lean`'s Wf3, every pair is compared, and a branch need
+//! not begin with an event (`branchWf`).
 
 use crate::base::ProcId;
 use crate::ccfg::graph::Edge;

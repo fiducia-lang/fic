@@ -5,9 +5,8 @@
 //! and typing assumes nothing of well-formedness.
 //!
 //! One file per check, named for it: [`chan_cycle`] (Wf2), [`tail_rec`]
-//! (`tailRec`), and the three on what a branch starts with in
-//! [`branch_head`] (the Wf3 choice partition, `defaultRecvFree`,
-//! `recvHeaded`). [`wellformed`] holds the walk over the process bodies that
+//! (`tailRec`), and the two on what a branch starts with in
+//! [`branch_head`] (the Wf3 choice partition, `recvHeaded`). [`wellformed`] holds the walk over the process bodies that
 //! the branch-head checks ride on, the entry to each check, and the
 //! satisfiability procedure behind the partition. Wf1 is not checked.
 //!

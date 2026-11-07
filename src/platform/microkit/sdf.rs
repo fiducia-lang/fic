@@ -1,10 +1,5 @@
-//! seL4 Microkit, the platform fic targets: a PD's kernel entry points
-//! ([`EntryPoints`]) and the system as Microkit's SDF ([`to_sdf`]), a node
-//! tree from `rast` that Microkit's parser checks and builds into its
-//! `SystemDescription` for the image.
-//!
-//! The channel/IRQ ids are `rast`'s, as are the vaddrs. The crate
-//! documentation ([`crate`]) shows a project lowered to SDF.
+//! The system as Microkit's SDF, [`to_sdf`]: a [`FiduciaNode`] tree
+//! Microkit's parser checks and builds into its `SystemDescription`.
 
 use std::ops::Range;
 use std::path::Path;

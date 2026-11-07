@@ -15,15 +15,20 @@
 //!   `default` needs disjointness only.
 //! - **No bare guard**: `choicesWf (.guard _ _) = False`. A guard outside a
 //!   choice blocks for ever when it is false.
+//! - **Event-headed** (`branchWf`): every branch, under its guards and
+//!   nested plain choices, ends in an event prefix or `Div`; not `Skip`, a
+//!   call, a sequence or a `default` choice. A choice is decided by the
+//!   event a branch starts with. A branch with none is taken by a silent
+//!   step, which the C backend resolves by edge order and the UPPAAL model
+//!   by nondeterminism, and which the disjointness above never compares
+//!   with an event branch: `e -> P [] Skip` is a race, not a choice. The
+//!   `default` arm is free: it fires when no branch's event does.
 //!
 //! The C backend tries a choice's edges in order and hangs when none is
 //! enabled, and the flattening theorem takes the partition as a hypothesis,
 //! so a violation is a finding, not a type error. The conditions are decided
 //! by [`sat`], which can only over-approximate satisfiability: a finding may
 //! be spurious, a clean result is a proof.
-//!
-//! Not checked: `branchWf`, which asks each branch's leaf to be an event
-//! prefix or `Div` (no `Skip`, call, `;` or nested `default` choice there).
 
 use std::path::Path;
 
@@ -132,6 +137,19 @@ impl Walk<'_> {
         let tree = branches_of(branches);
         let render = |e: &Expr, ids: bool| self.render(e, ids);
         let mut found = Vec::new();
+        for (cond, leaf) in &tree {
+            if Self::head(leaf).is_none() {
+                found.push((
+                    self.span(cond, leaf),
+                    format!(
+                        "a branch that is {} starts with no event, so no event decides the \
+                         choice in its favour — give it one (`evt pass: {{}}`, then `pass -> …`) \
+                         or make it the `default`",
+                        self.leaf_kind(leaf)
+                    ),
+                ));
+            }
+        }
         for (i, (a, leaf_a)) in tree.iter().enumerate() {
             for (b, leaf_b) in &tree[i + 1..] {
                 let head = Self::head(leaf_a);
@@ -190,7 +208,8 @@ impl Walk<'_> {
                 Event::Comp { span, .. }
                 | Event::Comm(Comm::Send { span, .. } | Comm::Recv { span, .. }),
                 _,
-            ) => Some(span.clone()),
+            )
+            | Proc::Ref { span, .. } => Some(span.clone()),
             _ => None,
         };
         if cond.span.end != 0 {
@@ -208,6 +227,20 @@ impl Walk<'_> {
             Proc::Prefix(Event::Irq { irq, kind }, _) => Some(Head::Irq(*irq, *kind)),
             Proc::Div => Some(Head::Hang),
             _ => None,
+        }
+    }
+
+    /// A headless leaf, for the reader.
+    fn leaf_kind(&self, leaf: &Proc) -> String {
+        match leaf {
+            Proc::Skip => "`Skip`".to_owned(),
+            Proc::Ref { process, .. } => {
+                format!("a call to `{}`", self.view.body().processes[*process].sig.name)
+            }
+            Proc::Seq(_) => "a sequence".to_owned(),
+            Proc::Choice { .. } => "a `default` choice".to_owned(),
+            Proc::Decl(_) => "a declaration".to_owned(),
+            Proc::Div | Proc::Prefix(..) | Proc::Guard(..) => unreachable!("has a head"),
         }
     }
 

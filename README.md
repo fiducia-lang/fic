@@ -142,10 +142,6 @@ fire verify demo/pingpongpan/
 # the imported header's exported prototypes
 fic path/to/project/ --board=qemu_virt_aarch64 --build-profile=debug -o output.img
 
-# Target a specific platform (optional; errors if unsupported). Omit to
-# compile whatever the @bind(...) annotations bind.
-fic path/to/project/ --platform=microkit --emit=c
-
 # Front-end check only — no artifact (the `cargo check` of Fiducia)
 fic path/to/project/ --check
 

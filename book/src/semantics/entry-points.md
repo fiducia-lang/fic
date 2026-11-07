@@ -46,10 +46,10 @@ process.
 A `microkit.` name other than `init` and `notified` is accepted by the
 grammar and ignored.
 
-## Choosing the platform
+## Other platforms
 
-`--platform=<name>` asks `fic` to compile for one platform, and rejects a
-name `fic` has no backend for; today that is `microkit`. Without it, `fic`
-compiles whatever the annotations bind. A process may name several
-platforms on one line, `@bind(microkit.notified, cheri.interrupt_handler)`:
-the pairs for a platform `fic` does not target are kept and not used.
+There is no command-line switch for the platform: the annotations are the
+only statement of what a PD binds, and `fic` compiles what they bind for
+Microkit. A process may name several platforms on one line,
+`@bind(microkit.notified, cheri.interrupt_handler)`: the pairs for a
+platform `fic` does not target are kept and not used.

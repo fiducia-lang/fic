@@ -100,8 +100,8 @@ fn sites_in_proc(p: &Proc, out: &mut Vec<Site>) {
                 sites_in_proc(part, out);
             }
         }
-        Proc::Choice { branches, default } => {
-            for b in branches.iter().chain(default.as_deref()) {
+        Proc::Choice { branches } => {
+            for b in branches {
                 sites_in_proc(b, out);
             }
         }
@@ -142,13 +142,17 @@ proc Notified() {
 }
 "#;
 
-    /// Each call's function, by name, and how its value is used.
-    const EXPECTED: [(&str, Usage); 7] = [
+    /// Each call's function, by name, and how its value is used. The guard's
+    /// calls come twice: the desugared `default` negates that guard, as the
+    /// Ccfg always evaluated it.
+    const EXPECTED: [(&str, Usage); 9] = [
         ("say_ping", Usage::Statement),
         ("tally", Usage::Value),
         ("log", Usage::Statement),
         ("peek", Usage::Value),
         ("first", Usage::Value),
+        ("keep_playing", Usage::Guard),
+        ("done", Usage::Guard),
         ("keep_playing", Usage::Guard),
         ("done", Usage::Guard),
     ];

@@ -40,6 +40,7 @@ use crate::base::{
 };
 use crate::error::Diagnostic;
 
+use super::desugar::otherwise;
 use super::expr::{call, fail, lower, Scope};
 use super::scope::{BodyScope, Outer};
 use super::Expr;
@@ -109,12 +110,11 @@ pub enum Proc {
     Prefix(Event, Box<Proc>),
     /// `ρ₁ ; ... ; ρₙ`.
     Seq(Vec<Proc>),
-    /// `ρ₁ [] ... [] ρₙ`, with an optional `default` arm.
+    /// `ρ₁ [] ... [] ρₙ`. A `default` arm is one more branch, guarded by
+    /// the negation of the others' conditions (`desugar.rs`).
     Choice {
         /// The branches.
         branches: Vec<Proc>,
-        /// The fallback when no branch's guard holds.
-        default: Option<Box<Proc>>,
     },
     /// `[g] ρ`.
     Guard(Expr, Box<Proc>),
@@ -413,14 +413,13 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                     q
                 };
                 let branches: Vec<_> = branches.iter().map(|b| arm(self, b)).collect();
-                let default = match default {
-                    Some(d) => Some(Box::new(arm(self, d)?)),
-                    None => None,
-                };
-                Proc::Choice {
-                    branches: branches.into_iter().collect::<Option<_>>()?,
-                    default,
+                let default = default.as_ref().map(|d| arm(self, d));
+                let mut branches: Vec<Proc> = branches.into_iter().collect::<Option<_>>()?;
+                if let Some(d) = default {
+                    let guard = otherwise(&branches);
+                    branches.push(Proc::Guard(guard, Box::new(d?)));
                 }
+                Proc::Choice { branches }
             }
             ast::Process::Guard(g, inner) => {
                 let g = self.expr(g);

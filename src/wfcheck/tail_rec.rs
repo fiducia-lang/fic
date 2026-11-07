@@ -78,8 +78,8 @@ fn tail_rec(
                 }
             }
         }
-        Proc::Choice { branches, default } => {
-            for branch in branches.iter().chain(default.as_deref()) {
+        Proc::Choice { branches } => {
+            for branch in branches {
                 tail_rec(branch, open, body, file, errors);
             }
         }

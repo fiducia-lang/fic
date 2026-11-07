@@ -44,12 +44,10 @@ pub enum Proc {
     Prefix(Event, Box<Proc>),
     /// `ρ₁ ; ... ; ρₙ`.
     Seq(Vec<Proc>),
-    /// `ρ₁ [] ... [] ρₙ`, with an optional `default` arm.
+    /// `ρ₁ [] ... [] ρₙ`; a `default` arm was desugared by `rast`.
     Choice {
         /// The branches.
         branches: Vec<Proc>,
-        /// The fallback when no branch's guard holds.
-        default: Option<Box<Proc>>,
     },
     /// `[g] ρ`; the guard is `bool`.
     Guard(Expr, Box<Proc>),
@@ -227,17 +225,9 @@ pub(super) fn process(
             Proc::Prefix(evt?, Box::new(rest?))
         }
         rast::Proc::Seq(parts) => Proc::Seq(all(parts, cx, errors)?),
-        rast::Proc::Choice { branches, default } => {
-            let branches = all(branches, cx, errors);
-            let default = default.as_ref().map(|d| process(d, cx, errors));
-            Proc::Choice {
-                branches: branches?,
-                default: match default {
-                    Some(d) => Some(Box::new(d?)),
-                    None => None,
-                },
-            }
-        }
+        rast::Proc::Choice { branches } => Proc::Choice {
+            branches: all(branches, cx, errors)?,
+        },
         rast::Proc::Guard(g, inner) => {
             let at = cx.at("guard: ");
             let g = expr(g, Some(&Ty::BOOL), &at, errors).filter(|g| constants(g, &at, errors));

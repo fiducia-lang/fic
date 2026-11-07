@@ -1,7 +1,6 @@
 //! The checks on what a branch starts with, its [`Head`]: the Wf3 choice
-//! partition and the bare guard (`WellFormed.lean`'s `choicesWf`), the
-//! `default` heads (`defaultRecvFree`), and the receive-headed `notified`
-//! process (`Microkit.lean`'s `recvHeaded`).
+//! partition and the bare guard (`WellFormed.lean`'s `choicesWf`), and the
+//! receive-headed `notified` process (`Microkit.lean`'s `recvHeaded`).
 //!
 //! At every choice of the notified body (`wellformed.rs`), under the ⊤-guard convention
 //! (`branchesOf`, [`branches_of`]: an unguarded branch is `[⊤]`-guarded and
@@ -12,20 +11,21 @@
 //!   channel, the same IRQ end; a branch with no event heads `none`, equal
 //!   to any other) never both fire, in any state, not only a reachable
 //!   one. Branches with different heads need no proof.
-//! - **Exhaustive** (`branchesExhaustive`), for a choice without `default`:
-//!   some branch's condition holds in every state. A choice with a
-//!   `default` needs disjointness only.
+//! - **Exhaustive** (`branchesExhaustive`): some branch's condition holds in
+//!   every state. A `default` is desugared by `rast` into the branch
+//!   `[¬(the others)]`, which makes it provable.
 //! - **No bare guard**: `choicesWf (.guard _ _) = False`. A guard outside a
 //!   choice blocks for ever when it is false.
-//! - **No receive under a `default`** (`defaultRecvFree`): the default
-//!   fires when no branch guard holds, and a guard cannot see that a buffer
-//!   is empty.
 //!
 //! The first three ride on the body walk of `wellformed.rs` ([`Walk`]); the
 //! receive-headed check looks at the head of that body only.
 //!
 //! Not checked: `branchWf`, which asks each branch's leaf to be an event
-//! prefix or `Div` (no `Skip`, call, `;` or nested `default` choice there).
+//! prefix or `Div` (no `Skip`, call, `;` or nested `default` choice there);
+//! and, since `default` is desugared, `defaultRecvFree` (no receive heads a
+//! branch beside a `default`), which nothing after resolution can tell from
+//! a plain choice. The guarded-choice rule brings it back as "receives only
+//! at the notified head".
 
 use std::ops::Range;
 
@@ -81,9 +81,9 @@ impl Head {
 }
 
 impl Walk<'_> {
-    /// Wf3 at one choice: same-head branches are disjoint, a plain choice
-    /// is exhaustive.
-    pub(super) fn partition(&mut self, branches: &[Proc], has_default: bool) {
+    /// Wf3 at one choice: same-head branches are disjoint, and the choice is
+    /// exhaustive (a desugared `default` makes it so).
+    pub(super) fn partition(&mut self, branches: &[Proc]) {
         let tree = branches_of(branches);
         let render = |e: &Expr, ids: bool| self.render(e, ids);
         let mut found = Vec::new();
@@ -108,21 +108,19 @@ impl Walk<'_> {
                 ));
             }
         }
-        if !has_default {
-            let conds: Vec<(&Expr, bool)> = tree.iter().map(|(cond, _)| (cond, false)).collect();
-            let what = match satisfiable(&conds, &render) {
-                Verdict::Unsat => None,
-                Verdict::Sat(w) => Some(format!("no branch is enabled {}", when(&w))),
-                Verdict::Unknown => {
-                    Some("could not be shown exhaustive: too many conditions".to_owned())
-                }
-            };
-            if let (Some(what), Some((cond, leaf))) = (what, tree.first()) {
-                found.push((
-                    self.span(cond, leaf),
-                    format!("a choice with no `default`: {what}, and the process blocks for ever — add a `default`"),
-                ));
+        let conds: Vec<(&Expr, bool)> = tree.iter().map(|(cond, _)| (cond, false)).collect();
+        let what = match satisfiable(&conds, &render) {
+            Verdict::Unsat => None,
+            Verdict::Sat(w) => Some(format!(
+                "no branch is enabled {}, and the process blocks for ever — add a `default`",
+                when(&w)
+            )),
+            Verdict::Unknown => {
+                Some("its guards could not be shown exhaustive: too many conditions".to_owned())
             }
+        };
+        if let (Some(what), Some((cond, leaf))) = (what, tree.first()) {
+            found.push((self.span(cond, leaf), format!("a choice: {what}")));
         }
         for (span, message) in found {
             self.report(span, &message);
@@ -138,25 +136,6 @@ impl Walk<'_> {
                 self.render(guard, false)
             ),
         );
-    }
-
-    /// `defaultRecvFree` at a choice with a `default`: no branch heads a
-    /// receive.
-    pub(super) fn default_heads(&mut self, branches: &[Proc]) {
-        for (_, leaf) in branches_of(branches) {
-            let what = match Head::of(leaf) {
-                Some(Head::Recv(chan)) => self.view.chan(chan).name.clone(),
-                Some(Head::Irq(irq, IrqKind::Await)) => format!("irq {irq}"),
-                _ => continue,
-            };
-            let span = Head::event_span(leaf).unwrap_or_else(|| self.process_span());
-            self.report(
-                span,
-                &format!(
-                    "a branch of a `default` choice may not begin with a receive (`{what}?…`) — the default's guard cannot see an empty buffer"
-                ),
-            );
-        }
     }
 
     fn head_name(&self, head: Option<Head>) -> String {
@@ -209,7 +188,7 @@ impl Walk<'_> {
 /// The process bound to `microkit.notified` is receive-headed
 /// (`Microkit.lean`'s `recvHeaded`): its head — through `[]`, the left of
 /// `;` and a helper's body — is a receive (`c?x`) or an IRQ await
-/// (`irq?N`); no guard and no `default` at the top. The kernel invokes the
+/// (`irq?N`); no guard (a desugared `default` is one) at the top. The kernel invokes the
 /// handler for a message, which the head consumes; a handler whose head can
 /// run without one never returns to the kernel.
 ///
@@ -251,10 +230,7 @@ pub fn check_recv_headed(tast: &Tast) -> Result<(), Diagnostics> {
 fn recv_headed(term: &Proc, body: &Body, visiting: &mut Vec<ProcId>) -> bool {
     match term {
         Proc::Prefix(..) => Head::of(term).is_some_and(Head::is_receive),
-        Proc::Choice {
-            branches,
-            default: None,
-        } => branches.iter().all(|b| recv_headed(b, body, visiting)),
+        Proc::Choice { branches } => branches.iter().all(|b| recv_headed(b, body, visiting)),
         // Declarations are not steps: the head is the first step after them.
         Proc::Seq(parts) => parts
             .iter()
@@ -269,7 +245,7 @@ fn recv_headed(term: &Proc, body: &Body, visiting: &mut Vec<ProcId>) -> bool {
             visiting.pop();
             headed
         }
-        Proc::Skip | Proc::Div | Proc::Decl(_) | Proc::Guard(..) | Proc::Choice { .. } => false,
+        Proc::Skip | Proc::Div | Proc::Decl(_) | Proc::Guard(..) => false,
     }
 }
 
@@ -292,38 +268,8 @@ mod tests {
     const DECLS: &str = "g: bool; h: bool; b: bool; x: int32; u: uint8;\n\
         evt a: {}\nevt b: {}\nevt e: {}\nevt poll: {}\nevt fwd: {}\n";
 
-    /// The body walk over one program `p`.
-    fn rast(fis: &str, fi: &str) -> Result<(), Diagnostics> {
-        let (tast, _) = built(fis, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
-        check_bodies(&tast)
-    }
-
     const PD: &str =
         "ProtectionDomain p(100);\nProtectionDomain q(101);\nChan c = q --> p;\nChan d = q --> p;";
-
-    #[test]
-    fn receive_under_default_is_rejected() {
-        let err = rast(
-            PD,
-            "@bind(microkit.init) proc Init() { Skip; }\n\
-             @bind(microkit.notified) proc Notified() { [b] c? -> Skip default a -> Skip; }",
-        )
-        .unwrap_err();
-        assert!(
-            err.0[0]
-                .message()
-                .contains("may not begin with a receive (`c?…`)"),
-            "{}",
-            err.0[0].message()
-        );
-        // A plain choice may head with receives.
-        assert!(rast(
-            PD,
-            "@bind(microkit.init) proc Init() { Skip; }\n\
-             @bind(microkit.notified) proc Notified() { c? -> Skip [] d? -> Skip; }",
-        )
-        .is_ok());
-    }
 
     /// The receive-headed check over one program `p`.
     fn heads(fi: &str) -> Result<(), Diagnostics> {
@@ -485,7 +431,12 @@ mod tests {
         let guard = vars.join(" && ");
         let body = format!("[{guard}] a -> Skip [] [{guard}] a -> Skip default Skip;");
         let found = findings_with(&decls, &body);
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert!(found[0].contains("too many conditions"), "{found:?}");
+        // The two `a` branches are not shown exclusive, nor the choice, with
+        // its desugared `default`, exhaustive.
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(
+            found.iter().all(|m| m.contains("too many conditions")),
+            "{found:?}"
+        );
     }
 }

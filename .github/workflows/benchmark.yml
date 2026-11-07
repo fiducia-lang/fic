@@ -297,8 +297,8 @@ jobs:
 
           echo "SLOC_AST=$(bucket_sloc src/ast src/parser)" >> "$GITHUB_ENV"
           echo "SLOC_RAST=$(bucket_sloc src/rast)" >> "$GITHUB_ENV"
-          echo "SLOC_TAST=$(bucket_sloc src/tast src/ty src/eval src/pass)" >> "$GITHUB_ENV"
-          echo "SLOC_CCFG=$(bucket_sloc src/ccfg)" >> "$GITHUB_ENV"
+          echo "SLOC_TAST=$(bucket_sloc src/tast src/ty)" >> "$GITHUB_ENV"
+          echo "SLOC_CCFG=$(bucket_sloc src/ccfg src/wfcheck src/middle.rs)" >> "$GITHUB_ENV"
           echo "SLOC_GEN_IMG=$(bucket_sloc src/c_backend src/microkit)" >> "$GITHUB_ENV"
 
       - name: Post PR comment

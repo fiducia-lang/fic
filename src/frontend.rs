@@ -26,7 +26,7 @@ use crate::microkit::EntryPoints;
 use crate::parser::{format_errors, parse_program, parse_system};
 use crate::rast::{self, Env, Rast};
 use crate::tast::{self, Tast, TyEnv};
-use crate::wfcheck::{check_choices, check_default_recv_free, check_recv_headed, check_tail_rec};
+use crate::wfcheck::{check_bodies, check_recv_headed, check_tail_rec};
 
 /// The one `.fis` of `dir`, and the stems of the `.fi` files beside it
 /// (seen in the same listing, kept for the stray warning).
@@ -258,10 +258,9 @@ pub fn front_end(
     eprintln!("  \u{2713} Built the typed AST");
 
     check_tail_rec(&tast)?;
-    Diagnostics::warn(check_default_recv_free(&tast));
     Diagnostics::warn(check_recv_headed(&tast));
-    Diagnostics::warn(check_choices(&tast));
-    eprintln!("  \u{2713} Checked process bodies (tail references, default heads, receive-headed handlers, choice partition)");
+    Diagnostics::warn(check_bodies(&tast));
+    eprintln!("  \u{2713} Checked process bodies (tail references, receive-headed handlers, choice partition, default heads)");
 
     // Every PD is a Microkit PD: its program binds both kernel entry
     // points, whatever else it does.

@@ -48,7 +48,6 @@ fn overlapping_branches_warn_and_the_build_goes_on() {
     assert!(stderr.contains("process `Pick`"), "{stderr}");
 }
 
-
 // ── The channel dependency graph (Wf2) ──────────────────────────────
 
 /// A linear A→B→C chain is acyclic and compiles cleanly.

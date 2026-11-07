@@ -15,7 +15,6 @@ use fic::error::Diagnostics;
 use fic::frontend::{contracts, front_end, parse, parse_sources, resolve};
 use fic::microkit::{to_sdf, Image};
 use fic::middle::middle;
-use fic::platform::require_supported;
 use fic::tast::infoflow::infoflow;
 use fic::tast::TyEnv;
 use fic::wfcheck::check_wf2;
@@ -85,15 +84,6 @@ struct Cli {
     /// authority — typically `verifyta` on the emitted UPPAAL model.
     #[arg(long)]
     allow_wf2_cycles: bool,
-
-    /// Target platform to compile for (e.g. `microkit`).
-    ///
-    /// Omit to compile whatever the `@bind(...)` annotations bind (platform
-    /// -agnostic). When given, the platform must be one `fic` supports, else
-    /// compilation is rejected. Entry points are not passed on the CLI — each
-    /// platform's are defined in its own module (`microkit/`).
-    #[arg(long)]
-    platform: Option<String>,
 }
 
 fn output_path(input: &Path, ext: &str, override_path: Option<&PathBuf>) -> PathBuf {
@@ -154,12 +144,6 @@ fn main() -> Result<()> {
             "Input must be a Fiducia directory, got: {}",
             input.display()
         );
-    }
-
-    // An explicit --platform must name a platform fic supports; absent, we
-    // compile whatever the `@bind` annotations bind.
-    if let Some(platform) = &cli.platform {
-        require_supported(platform)?;
     }
 
     // --check: front-end only, no artifact.

@@ -125,7 +125,6 @@ pub mod frontend;
 pub mod microkit;
 pub mod middle;
 pub mod parser;
-pub mod platform;
 pub mod rast;
 pub mod tast;
 pub mod ty;

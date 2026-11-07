@@ -70,6 +70,7 @@ block for ever), not a rejected one.
 | Receive-headed `notified` (`recvHeaded`) | The `notified` handler can run without a message. |
 | Channel dependency (WF2) | The channels form a cycle; `--allow-wf2-cycles` skips the check. |
 | Choice partition (Wf3) | At a choice: two branches with the same head can both be enabled; a choice with no `default` has a state where no branch is enabled; a guard stands outside a choice. |
+| Event-headed branches (`branchWf`) | A branch ends in `Skip`, a call, a sequence or a `default` choice, so no event decides the choice in its favour; the `default` arm may. |
 
 The partition check treats a guard as a formula over bool variables,
 foreign calls (opaque booleans, equal calls being equal) and comparisons

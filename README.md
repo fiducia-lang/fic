@@ -79,7 +79,7 @@ mode = "verifyta"
 
 ```bash
 # Check a project (parse, resolve and layout, typing, information flow, well-formedness — no output file;
-# a cyclic channel graph (WF2), a choice that is not a partition, and similar findings are warnings)
+# a cyclic channel graph (WF2), a choice that is not a partition, a branch with no event, and similar findings are warnings)
 fic path/to/project/ --check
 
 # Emit the raw parsed AST as JSON (before name resolution)

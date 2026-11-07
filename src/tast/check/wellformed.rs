@@ -266,3 +266,111 @@ fn when(witness: &[String]) -> String {
         format!("when {}", witness.join(" and "))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tast::env::built;
+
+    const FIS: &str =
+        "ProtectionDomain p(100);\nProtectionDomain q(101);\nChan c = q --> p;\nChan d = q --> p;";
+
+    /// The variables and events the choice fixtures use.
+    const DECLS: &str = "g: bool; h: bool; x: int32; u: uint8;\nevt a: {}\nevt e: {}\n";
+
+    /// The findings on process `T { body }`, as messages.
+    fn findings_with(decls: &str, body: &str) -> Vec<String> {
+        let fi = format!(
+            "@bind(microkit.init) proc Init() {{ Skip; }}\n\
+             @bind(microkit.notified) proc Notified() {{ c? -> Skip; }}\n\
+             proc T() {{ {body} }}\n{decls}"
+        );
+        let (tast, _) = built(FIS, &[("p", &fi)]).expect("builds");
+        match check_choices(&tast) {
+            Ok(()) => Vec::new(),
+            Err(found) => found.0.iter().map(|d| d.message().to_owned()).collect(),
+        }
+    }
+
+    fn findings(body: &str) -> Vec<String> {
+        findings_with(DECLS, body)
+    }
+
+    #[test]
+    fn a_partition_is_clean() {
+        for body in [
+            // The diode's shape: different heads, so no proof is owed.
+            "[g && !h] a -> Skip [] [g && h] e -> Skip default Skip;",
+            "[g] a -> Skip [] [!g] e -> Skip;",
+            "[g] a -> Skip [] [!g] a -> Skip;",
+            "[x >= 0] a -> Skip [] [x < 0] e -> Skip;",
+            "[x > 3] a -> Skip [] [x <= 3] a -> Skip;",
+            "[3 < x] a -> Skip [] [x <= 3] e -> Skip;",
+            "[x == 1] a -> Skip [] [x == 2] a -> Skip default Skip;",
+            "[x == 1] a -> Skip [] [x != 1] a -> Skip;",
+            // An unguarded branch is exhaustive; different heads are disjoint.
+            "c? -> Skip [] d? -> Skip;",
+            "[g] a -> Skip [] e -> Skip;",
+            // `u < 0` never holds of an unsigned value.
+            "[u < 0] a -> Skip [] [g] a -> Skip default Skip;",
+            // A guard under a default is not bare.
+            "[g] a -> Skip default Skip;",
+        ] {
+            assert_eq!(findings(body), Vec::<String>::new(), "{body}");
+        }
+    }
+
+    #[test]
+    fn same_head_branches_that_can_both_fire_are_found() {
+        for (body, atoms) in [
+            ("[g] a -> Skip [] [h] a -> Skip default Skip;", "g and h"),
+            ("[g] a -> Skip [] a -> Skip default Skip;", "g"),
+            ("[x < 5] a -> Skip [] [x > 3] a -> Skip default Skip;", "x"),
+            ("c? -> Skip [] c? -> Skip;", "in some state"),
+        ] {
+            let found = findings(body);
+            assert_eq!(found.len(), 1, "{body}: {found:?}");
+            assert!(
+                found[0].contains("can both be enabled"),
+                "{body}: {found:?}"
+            );
+            assert!(found[0].contains(atoms), "{body}: {found:?}");
+            assert!(found[0].starts_with("process `T`"), "{found:?}");
+        }
+    }
+
+    #[test]
+    fn a_plain_choice_that_can_fall_through_is_found() {
+        for (body, atoms) in [
+            ("[g] a -> Skip [] [h] e -> Skip;", "!(g) and !(h)"),
+            ("[x == 1] a -> Skip [] [x == 2] e -> Skip;", "x"),
+        ] {
+            let found = findings(body);
+            assert_eq!(found.len(), 1, "{body}: {found:?}");
+            assert!(
+                found[0].contains("no branch is enabled") && found[0].contains(atoms),
+                "{body}: {found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_bare_guard_is_found() {
+        for body in ["[g] a -> Skip;", "a -> Skip; [x == 1] e -> Skip;"] {
+            let found = findings(body);
+            assert_eq!(found.len(), 1, "{body}: {found:?}");
+            assert!(found[0].contains("outside a choice"), "{body}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn too_many_conditions_is_not_a_proof() {
+        let vars: Vec<String> = (0..17).map(|i| format!("v{i}")).collect();
+        let decls = format!("{}: bool;\nevt a: {{}}\n", vars.join(": bool; "));
+        let guard = vars.join(" && ");
+        let body = format!("[{guard}] a -> Skip [] [{guard}] a -> Skip default Skip;");
+        let found = findings_with(&decls, &body);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("too many conditions"), "{found:?}");
+    }
+}

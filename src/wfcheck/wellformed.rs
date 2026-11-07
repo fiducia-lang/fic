@@ -1,25 +1,18 @@
-//! The entry to the checks on the notified graph ([`check_graphs`]), what
-//! they share ([`Graph`]: the findings, where they point, how a guard
-//! reads), and the satisfiability procedure behind the guards
+//! The entry to the graph checks ([`check_graphs`]), their reporter
+//! ([`Graph`]) and the satisfiability procedure behind the guards
 //! ([`satisfiable`]).
 //!
-//! The checks read the Ccfg of `microkit.notified`, the graph on which
-//! `WellFormed.lean` states its conditions. There, what a check on `tast`
-//! would have to compute is plain: the head is the out-edges of `init`, a
-//! choice is a location's out-edges, an edge's guard is the conjunction of
-//! every guard pending on it, and a `default` is the negated guard `rast`
-//! desugared it into. `Init`'s graph (the Lean's `InitWf`, a separate
-//! condition, not checked) is not read.
+//! The checks read the graph of `microkit.notified`: its head is the
+//! out-edges of `init`, a choice is a location's out-edges, and an edge's
+//! guard is the conjunction of the guards pending on it. `Init`'s graph
+//! (the Lean's `InitWf`) is not checked.
 //!
-//! A helper referenced twice is flattened twice, so its edges repeat: a
-//! finding is reported once per message and span. A finding names the
-//! process its edge was written in and points at the edge's guard, else its
-//! event, else that process's declaration: the edges keep `tast`'s spans.
+//! A helper referenced twice is flattened twice, so a finding is reported
+//! once per message and span. It names the edge's process and points at the
+//! edge's guard, else its event, else the process.
 //!
-//! The C backend tries a location's edges in order and hangs when none is
-//! enabled, so a violation is a finding, not a type error. The conditions
-//! are decided by [`satisfiable`], which can only over-approximate
-//! satisfiability: a finding may be spurious, a clean result is a proof.
+//! [`satisfiable`] over-approximates: a finding may be spurious, a clean
+//! result is a proof.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -32,16 +25,12 @@ use crate::ccfg::System;
 use crate::error::{Diagnostic, Diagnostics};
 use crate::tast::{Comm, Event, Expr, ExprKind, ProgramView, Tast, Ty};
 
-/// Check the notified graph of every PD: its head takes a message
-/// (`recv_head.rs`), and its guards decide every other choice
-/// (`guarded_choice.rs`).
+/// Check the notified graph of every PD (`recv_head.rs`,
+/// `guarded_choice.rs`).
 ///
 /// # Errors
 ///
-/// One diagnostic per finding: a head that is not receive-headed, a second
-/// receive on one channel at the head, a receive off the head, an unguarded
-/// edge in a choice, two edges that can both be enabled, a location where
-/// none may be, a choice too large to decide.
+/// One diagnostic per finding.
 pub fn check_graphs(tast: &Tast, system: &System) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
     for (pd, orchestration) in system.programs.iter_enumerated() {
@@ -100,8 +89,7 @@ impl Graph<'_> {
         }
     }
 
-    /// Where to point for an edge: its guard, else its event, else its
-    /// process.
+    /// An edge's guard, else its event, else its process.
     pub(super) fn span(&self, edge: &Edge) -> Range<usize> {
         edge.guard
             .as_ref()
@@ -121,10 +109,8 @@ impl Graph<'_> {
         }
     }
 
-    /// `e`, written in `process`, printed: by ids when `ids` (a key: equal
-    /// expressions, equal strings, whatever their spans; a body variable
-    /// keyed by its process too, as each process has its own), by names for
-    /// the reader.
+    /// `e`, written in `process`: by ids when `ids` (a key, a body variable
+    /// qualified by its process), else by names.
     pub(super) fn render(&self, e: &Expr, process: ProcId, ids: bool) -> String {
         let go = |e: &Expr| self.render(e, process, ids);
         match &e.kind {
@@ -234,9 +220,7 @@ enum Formula {
 pub(super) type Render<'a> = &'a dyn Fn(&Expr, ProcId, bool) -> String;
 
 /// Whether some state makes every `(guard, process, truth)` hold: `guard`,
-/// written in `process`, evaluates to `truth`. The satisfiability behind the choice-partition check: is a
-/// conjunction of guards, each asserted true or false, satisfiable in some
-/// state?
+/// written in `process`, evaluates to `truth`.
 ///
 /// A guard is a propositional formula over **atoms**. An atom is a
 /// comparison `term ⋈ constant` (`⋈` among `==`, `<`, `<=`; the other

@@ -1,17 +1,12 @@
-//! Where the notified graph takes a message. The kernel invokes
-//! `microkit.notified` for a message, and the head consumes it, so:
+//! Where the notified graph takes a message. The kernel invokes `notified`
+//! for one message, so:
 //!
-//! - **Receive-headed** (`Microkit.lean`'s `recvHeaded`): every edge out of
-//!   `init` is an unguarded receive (`c?x`) or IRQ await (`irq?N`). A head
-//!   that can run without a message never returns to the kernel.
-//! - **One receive per channel at the head**: two head edges receiving on
-//!   one channel, or awaiting one IRQ, leave undecided which one takes the
-//!   message.
-//! - **Receives only at the head**: a receive off `init` waits for a
-//!   message inside the invocation, which the kernel does not deliver there.
-//!
-//! The head is read off the graph, where flatten has already unfolded `[]`,
-//! the left of `;` and a helper's body into the out-edges of `init`.
+//! - **Receive-headed** (`recvHeaded`): every edge out of `init` is an
+//!   unguarded receive (`c?x`) or IRQ await (`irq?N`).
+//! - **One per channel**: no two head edges receive on one channel or await
+//!   one IRQ, since which one takes the message is undecided.
+//! - **Only at the head**: no other edge receives, since no message arrives
+//!   inside the invocation.
 
 use crate::ast::IrqKind;
 use crate::base::{ChanId, ProcId};

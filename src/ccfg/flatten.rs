@@ -3,9 +3,8 @@
 //!
 //! `flatten ρ ℓᵢ ℓₒ g` (Lean's `lower`) flattens `ρ` from location `ℓᵢ`
 //! under pending guard `g` so that termination of `ρ` reaches `ℓₒ`. One
-//! edge per event; a guard pends until the next event edge (a `default`
-//! arm is a branch guarded by the negated others, desugared by `rast`, as
-//! Lean's `defaultGuard`), a tail reference is a
+//! edge per event; a guard pends until the next event edge (`rast` has
+//! already made a `default` a guarded branch), a tail reference is a
 //! back-edge to the referenced process's head, and `;` joins a skip-like
 //! operand. Silent edges arise only for `Skip`, a reference in tail
 //! position, and a guarded first reference. A graph is one invocation:
@@ -18,9 +17,8 @@
 //! flattens its own copy, its edges still recording the process they were
 //! written in. A reference's arguments are not passed.
 //!
-//! Assumes `tailRec`, which `wfcheck` checks on `tast` first: a process
-//! being flattened is referenced only in tail position. The rest of
-//! well-formedness `wfcheck` checks on the graphs built here.
+//! Assumes `tailRec`: a process being flattened is referenced only in tail
+//! position.
 
 use std::collections::BTreeMap;
 use std::ops::Range;

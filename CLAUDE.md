@@ -63,12 +63,12 @@ Pipeline: `discover → parse → pass → codegen → emit`, driven by `fronten
 
 | Dir/File | Role |
 |---|---|
-| `main.rs`, `frontend.rs`, `middle.rs` | CLI (`clap`); `parse_sources`, `parse`, `resolve`, `front_end`, `contracts`; `middle_end` (the graphs and their checks) |
+| `main.rs`, `frontend.rs`, `middle.rs` | CLI (`clap`); `parse_sources`, `parse`, `resolve`, `front_end`, `contracts`; `middle_end` |
 | `ast/`, `parser/` | The `.fis`/`.fi` syntax tree and the winnow grammar (`parser/` depends on `ast/`, never the reverse) |
 | `rast/` | The resolved AST: every name an id (`Env`, `Bodies`), the vaddr layout |
 | `tast/` | The typed AST (`TyEnv`, `Tast`); `infoflow.rs`, the information-flow check |
 | `ty/`, `base/` | What `tast`'s types are built from; the ids, `TypeRef` and `VarRef` every layer after resolution shares |
-| `wfcheck/` | The `WellFormed.lean` checks, a file per check: over `tast` (`check_wf2`, `check_tail_rec`) and over the notified Ccfg (`check_graphs`, in `wellformed.rs` with the satisfiability procedure) |
+| `wfcheck/` | The `WellFormed.lean` checks, a file per check: on `tast` (`check_wf2`, `check_tail_rec`), on the notified Ccfg (`check_graphs`) |
 | `ccfg/` | The IR every backend reads (`Ccfg`, `Orchestration`) |
 | `foreign/` (`pnk/`, `c/`) | What `import "file" as alias;` makes callable: `load`, `extract`, `export`; the Pancake and C readers |
 | `fic-acsl/` | The Frama-C plugin (OCaml, dune) printing ACSL specifications as JSON |

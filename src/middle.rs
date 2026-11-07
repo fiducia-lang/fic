@@ -1,12 +1,6 @@
-//! The middle end: the typed AST, once [`front_end`](crate::frontend::front_end)
-//! has accepted it, lowered to every program's graphs ([`middle_end`]), and
-//! the checks that read those graphs, printing the progress line. The
-//! backends read what it returns. Passes over the Ccfg, such as future
-//! optimisations, belong here too.
-//!
-//! The graph checks are `wfcheck`'s: on the notified graph the head and the
-//! choices are plain out-edges, which flatten has computed (`wfcheck`'s
-//! module doc). A finding is a warning.
+//! The middle end ([`middle_end`]): the typed AST lowered to every program's
+//! graphs, and the checks and passes over them. The backends read what it
+//! returns.
 
 use anyhow::Result;
 

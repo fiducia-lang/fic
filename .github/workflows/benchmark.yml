@@ -295,7 +295,7 @@ jobs:
           rm -rf "$tmp_dir"
           echo "SLOC=$SLOC" >> "$GITHUB_ENV"
 
-          echo "SLOC_AST=$(bucket_sloc src/ast src/parser src/platform.rs)" >> "$GITHUB_ENV"
+          echo "SLOC_AST=$(bucket_sloc src/ast src/parser)" >> "$GITHUB_ENV"
           echo "SLOC_RAST=$(bucket_sloc src/rast)" >> "$GITHUB_ENV"
           echo "SLOC_TAST=$(bucket_sloc src/tast src/ty src/eval src/pass)" >> "$GITHUB_ENV"
           echo "SLOC_CCFG=$(bucket_sloc src/ccfg)" >> "$GITHUB_ENV"

@@ -61,7 +61,10 @@ and `sdf` run it.
 The Lean model's flattening theorem assumes the checks below. All but
 the first are **warnings**: `fic` prints them and goes on, so a finding
 is a program the theorem does not cover (and, for some, one that can
-block for ever), not a rejected one.
+block for ever), not a rejected one. The `default` heads and the choice
+partition are checked on the *notified body*, as the model states them:
+the process bound to `microkit.notified` and every process it reaches.
+`Init`, and a process nothing references, are not checked.
 
 | Check | Finding |
 |-------|---------|

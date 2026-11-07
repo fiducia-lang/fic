@@ -3,7 +3,7 @@
 //! `default` heads (`defaultRecvFree`), and the receive-headed `notified`
 //! process (`Microkit.lean`'s `recvHeaded`).
 //!
-//! At every choice of a process body, under the ⊤-guard convention
+//! At every choice of the notified body (`wellformed.rs`), under the ⊤-guard convention
 //! (`branchesOf`, [`branches_of`]: an unguarded branch is `[⊤]`-guarded and
 //! nested guards conjoin):
 //!
@@ -22,7 +22,7 @@
 //!   is empty.
 //!
 //! The first three ride on the body walk of `wellformed.rs` ([`Walk`]); the
-//! receive-headed check looks at one process per PD, the `notified` entry.
+//! receive-headed check looks at the head of that body only.
 //!
 //! Not checked: `branchWf`, which asks each branch's leaf to be an event
 //! prefix or `Div` (no `Skip`, call, `;` or nested `default` choice there).
@@ -377,7 +377,7 @@ mod tests {
     fn findings_with(decls: &str, body: &str) -> Vec<String> {
         let fi = format!(
             "@bind(microkit.init) proc Init() {{ Skip; }}\n\
-             @bind(microkit.notified) proc Notified() {{ c? -> Skip; }}\n\
+             @bind(microkit.notified) proc Notified() {{ c? -> T(); }}\n\
              proc T() {{ {body} }}\n{decls}"
         );
         let (tast, _) = built(PD, &[("p", &fi)]).expect("builds");
@@ -389,6 +389,26 @@ mod tests {
 
     fn findings(body: &str) -> Vec<String> {
         findings_with(DECLS, body)
+    }
+
+    #[test]
+    fn init_and_an_unreferenced_process_are_not_walked() {
+        let fi =
+            "@bind(microkit.init) proc Init() { [g] a -> Skip [] [h] a -> Skip default Skip; }\n\
+                  @bind(microkit.notified) proc Notified() { c? -> Skip; }\n\
+                  proc Alone() { [g] a -> Skip [] [h] a -> Skip default Skip; }\n";
+        let (tast, _) = built(PD, &[("p", &format!("{fi}{DECLS}"))]).expect("builds");
+        assert!(check_bodies(&tast).is_ok());
+        // Referenced, the same choice is found.
+        let (tast, _) = built(
+            PD,
+            &[(
+                "p",
+                &format!("{}{DECLS}", fi.replace("c? -> Skip", "c? -> Alone()")),
+            )],
+        )
+        .expect("builds");
+        assert_eq!(check_bodies(&tast).unwrap_err().0.len(), 1);
     }
 
     #[test]

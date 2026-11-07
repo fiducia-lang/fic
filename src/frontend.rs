@@ -260,7 +260,7 @@ pub fn front_end(
     check_tail_rec(&tast)?;
     Diagnostics::warn(check_recv_headed(&tast));
     Diagnostics::warn(check_bodies(&tast));
-    eprintln!("  \u{2713} Checked process bodies (tail references, receive-headed handlers, choice partition, default heads)");
+    eprintln!("  \u{2713} Checked process bodies (tail references) and the notified bodies (receive-headed, choice partition, default heads)");
 
     // Every PD is a Microkit PD: its program binds both kernel entry
     // points, whatever else it does.

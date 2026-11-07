@@ -15,11 +15,11 @@
 //! AST's nodes, a mapping and an entry point `base`'s.
 
 pub mod body;
-pub mod check;
 pub mod env;
 pub mod expr;
 mod fold;
 pub(crate) mod guard;
+pub mod infoflow;
 mod ops;
 pub mod program;
 mod scope;

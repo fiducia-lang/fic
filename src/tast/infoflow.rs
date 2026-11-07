@@ -28,7 +28,7 @@ use crate::tast::TyEnv;
 /// use fic::ast::RawAst;
 /// use fic::foreign::ForeignModules;
 /// use fic::parser::{parse_program, parse_system};
-/// use fic::tast::check::infoflow::infoflow;
+/// use fic::tast::infoflow::infoflow;
 ///
 /// // The check reads the typed tree; the declarations alone type it.
 /// let flows = |label: &str| {

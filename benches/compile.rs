@@ -5,7 +5,7 @@ use fic::foreign::{export, extract, load, ForeignModules};
 use fic::frontend::parse_sources;
 use fic::parser::{parse_program, parse_system};
 use fic::rast::{build as build_rast, build_data, Rast};
-use fic::tast::check::infoflow::infoflow;
+use fic::tast::infoflow::infoflow;
 use fic::tast::Tast;
 use fic::tast::{build as build_tast, build_data as build_tast_data};
 use std::alloc::{GlobalAlloc, Layout, System};

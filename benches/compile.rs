@@ -8,6 +8,7 @@ use fic::rast::{build as build_rast, build_data, Rast};
 use fic::tast::infoflow::infoflow;
 use fic::tast::Tast;
 use fic::tast::{build as build_tast, build_data as build_tast_data};
+use fic::wfcheck::{check_graphs, check_tail_rec};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::env;
 use std::fs;
@@ -223,16 +224,20 @@ fn bench_checkpoint_tast(c: &mut Criterion) {
     });
 }
 
-/// The front end, then the Ccfg built from the typed AST, with no
-/// backend after it.
+/// The front end, then the middle end (`fic::middle::middle`, without its
+/// progress line): the Ccfg built from the typed AST and the notified graphs
+/// checked, with no backend after it.
 fn front_end_and_ccfg(foreign: &mut ForeignModules) -> CcfgSystem {
     let rawast = parse_project(DEMO);
     let tast = typed_ast(&rawast, foreign);
     infoflow(&tast.tenv).unwrap();
-    build_ccfg(&tast).unwrap()
+    check_tail_rec(&tast).expect("tail references");
+    let system = build_ccfg(&tast).unwrap();
+    check_graphs(&tast, &system).expect("the demo is well-formed");
+    system
 }
 
-/// Checkpoint `ccfg`: the front end + building the Ccfg.
+/// Checkpoint `ccfg`: the front end + the middle end.
 fn bench_checkpoint_ccfg(c: &mut Criterion) {
     let mut foreign = load_foreign(DEMO);
     let (_, peak) = measure_memory(|| front_end_and_ccfg(&mut foreign));

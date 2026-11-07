@@ -129,4 +129,5 @@ pub mod platform;
 pub mod rast;
 pub mod tast;
 pub mod ty;
+pub mod wfcheck;
 pub mod xta_backend;

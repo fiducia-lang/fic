@@ -25,9 +25,8 @@ use crate::foreign::{
 use crate::microkit::EntryPoints;
 use crate::parser::{format_errors, parse_program, parse_system};
 use crate::rast::{self, Env, Rast};
-use crate::tast::check::wellformed::check_choices;
-use crate::tast::check::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec};
 use crate::tast::{self, Tast, TyEnv};
+use crate::wfcheck::{check_choices, check_default_recv_free, check_recv_headed, check_tail_rec};
 
 /// The one `.fis` of `dir`, and the stems of the `.fi` files beside it
 /// (seen in the same listing, kept for the stray warning).

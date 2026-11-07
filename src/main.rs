@@ -17,9 +17,9 @@ use fic::frontend::{contracts, front_end, parse, parse_sources, resolve};
 use fic::image::Image;
 use fic::microkit::to_sdf;
 use fic::platform::require_supported;
-use fic::tast::check::infoflow::infoflow;
-use fic::tast::check::welltyped::check_wf2;
+use fic::tast::infoflow::infoflow;
 use fic::tast::TyEnv;
+use fic::wfcheck::check_wf2;
 use fic::xta_backend::model::transpile;
 
 #[derive(ClapParser)]

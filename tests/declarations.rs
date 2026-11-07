@@ -2,7 +2,7 @@
 //! imports.
 //!
 //! Each test runs the `fic` CLI with `--check` on a fixture and inspects
-//! the exit status and stderr, like `tests/welltyped.rs`.
+//! the exit status and stderr, like `tests/wellformed.rs`.
 
 mod common;
 

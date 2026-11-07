@@ -9,7 +9,7 @@
 //! ## Design restrictions (interim)
 //!
 //! - The `init` graph must not receive (Lean's `initRecvFree`). The
-//!   `notified` graph is receive-headed (`tast::check::welltyped::check_recv_headed`),
+//!   `notified` graph is receive-headed (`wfcheck::check_recv_headed`),
 //!   which keeps `fic_run` from spinning at the head.
 //! - An unbuffered `Chan` carries no value (Microkit notify is a bare
 //!   signal): its events are `c!` and `c?`. A buffered channel's receive

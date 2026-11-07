@@ -1,6 +1,6 @@
 //! Builds `filib`, fic's PD runtime, for the target every PD runs on, once
-//! per build of fic: `image.rs` embeds the library (`FILIB`), so an image
-//! build runs no Rust compiler.
+//! per build of fic: `microkit/image.rs` embeds the library (`FILIB`), so
+//! an image build runs no Rust compiler.
 
 use std::env;
 use std::path::PathBuf;

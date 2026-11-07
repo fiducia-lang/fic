@@ -72,8 +72,8 @@ const DECLS: &str = "g: bool; h: bool; b: bool; x: int32; u: uint8;\n\
     evt a: {}\nevt b: {}\nevt e: {}\nevt poll: {}\nevt fwd: {}\n";
 
 /// `q` sends on both channels; `p` receives.
-const PD: &str =
-    "ProtectionDomain p(100);\nProtectionDomain q(101);\nChan c = q --> p;\nChan d = q --> p;";
+const PD: &str = "const LIMIT: int32 = 4;\nProtectionDomain p(100);\nProtectionDomain q(101);\n\
+    Chan c = q --> p;\nChan d = q --> p;";
 
 const INIT: &str = "@bind(microkit.init) proc Init() { Skip; }\n";
 
@@ -214,6 +214,17 @@ fn guarded_choices_are_clean() {
     ] {
         assert_eq!(findings(body), Vec::<String>::new(), "{body}");
     }
+}
+
+#[test]
+fn a_const_is_its_value() {
+    assert_eq!(
+        findings("[x < LIMIT] a -> Skip [] [x >= LIMIT] e -> Skip;"),
+        Vec::<String>::new()
+    );
+    let found = findings("[x == LIMIT] a -> Skip [] [x == 4] e -> Skip default Skip;");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("can both be enabled"), "{found:?}");
 }
 
 #[test]

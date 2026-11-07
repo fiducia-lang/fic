@@ -35,14 +35,17 @@ impl Graph<'_> {
         let render = |e: &Expr, process: ProcId, ids: bool| self.render(e, process, ids);
         for (i, (a, ga)) in guarded.iter().enumerate() {
             for (b, gb) in &guarded[i + 1..] {
-                let what =
-                    match satisfiable(&[(ga, a.process, true), (gb, b.process, true)], &render) {
-                        Verdict::Unsat => continue,
-                        Verdict::Sat(w) => format!("can both be enabled {}", when(&w)),
-                        Verdict::Unknown => {
-                            "could not be shown exclusive: too many conditions".to_owned()
-                        }
-                    };
+                let what = match satisfiable(
+                    &[(ga, a.process, true), (gb, b.process, true)],
+                    self.view.tenv,
+                    &render,
+                ) {
+                    Verdict::Unsat => continue,
+                    Verdict::Sat(w) => format!("can both be enabled {}", when(&w)),
+                    Verdict::Unknown => {
+                        "could not be shown exclusive: too many conditions".to_owned()
+                    }
+                };
                 found.push((b.process, self.span(b), format!("two branches {what}")));
             }
         }
@@ -52,7 +55,7 @@ impl Graph<'_> {
                 .iter()
                 .map(|(e, g)| (*g, e.process, false))
                 .collect();
-            let what = match satisfiable(&conds, &render) {
+            let what = match satisfiable(&conds, self.view.tenv, &render) {
                 Verdict::Unsat => None,
                 Verdict::Sat(w) => Some(format!(
                     "no branch is enabled {}, and the process blocks for ever — add a `default`",

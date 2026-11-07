@@ -2,11 +2,16 @@
 //! ([`Walk`], [`check_bodies`]), and the satisfiability procedure behind
 //! the choice partition ([`satisfiable`]).
 //!
-//! [`Walk`] visits every term of a process body once. At a guard outside a
-//! choice, and at a choice, it hands the branches to the checks of
-//! `branch_head.rs`, which are `impl Walk` blocks there: the Wf3 partition,
-//! the bare guard, the `default` heads. A finding names the process and
-//! points at the branch's guard, else its event, else the process.
+//! The walk covers the *notified body*, on which `WellFormed.lean` states
+//! its conditions: the process bound to `microkit.notified` and every
+//! process it reaches through references, each once. `Init` (the Lean's
+//! `InitWf`, a separate condition, not checked) and a process nothing
+//! references are not walked. [`Walk`] visits every term of a body once; at
+//! a guard outside a choice, and at a choice, it hands the branches to the
+//! checks of `branch_head.rs`, which are `impl Walk` blocks there: the Wf3
+//! partition, the bare guard, the `default` heads. A finding names the
+//! process and points at the branch's guard, else its event, else the
+//! process.
 //!
 //! The C backend tries a choice's edges in order and hangs when none is
 //! enabled, and the flattening theorem takes the partition as a hypothesis,
@@ -25,8 +30,9 @@ use crate::tast::{Expr, ExprKind, Proc, ProgramView, Tast, Ty};
 
 use super::branch_head::Head;
 
-/// Check the process bodies in one walk: the choice partition and the bare
-/// guard (Wf3) and the `default` heads (`defaultRecvFree`).
+/// Check the notified body of every PD in one walk: the choice partition
+/// and the bare guard (Wf3) and the `default` heads (`defaultRecvFree`).
+/// A PD with no `microkit.notified` entry is the backend's diagnostic.
 ///
 /// # Errors
 ///
@@ -36,21 +42,58 @@ use super::branch_head::Head;
 /// beside a `default`.
 pub fn check_bodies(tast: &Tast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for (pd, _) in tast.bodies.iter_enumerated() {
+    for (pd, body) in tast.bodies.iter_enumerated() {
+        let Some(notified) = body
+            .entries
+            .iter()
+            .find(|e| e.platform == "microkit" && e.entry == "notified")
+        else {
+            continue;
+        };
         let view = ProgramView::new(tast, pd);
         let file = &tast.tenv.pds[pd].fi;
-        for (process, body) in view.body().processes.iter_enumerated() {
+        // The processes reached from `notified`, in the order found.
+        let mut reached = vec![notified.process];
+        let mut next = 0;
+        while let Some(&process) = reached.get(next) {
+            next += 1;
             let mut walk = Walk {
                 view,
                 process,
                 file,
                 errors: Vec::new(),
             };
-            walk.term(&body.body);
+            walk.term(&body.processes[process].body);
             errors.append(&mut walk.errors);
+            for referenced in references(&body.processes[process].body) {
+                if !reached.contains(&referenced) {
+                    reached.push(referenced);
+                }
+            }
         }
     }
     Diagnostics::finish(errors, ())
+}
+
+/// The processes `term` references, in order, with repeats.
+fn references(term: &Proc) -> Vec<ProcId> {
+    fn go(term: &Proc, out: &mut Vec<ProcId>) {
+        match term {
+            Proc::Skip | Proc::Div | Proc::Decl(_) => {}
+            Proc::Ref { process, .. } => out.push(*process),
+            Proc::Prefix(_, rest) | Proc::Guard(_, rest) => go(rest, out),
+            Proc::Seq(parts) => parts.iter().for_each(|part| go(part, out)),
+            Proc::Choice { branches, default } => {
+                branches
+                    .iter()
+                    .chain(default.as_deref())
+                    .for_each(|b| go(b, out));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    go(term, &mut out);
+    out
 }
 
 /// The walk over one process body.

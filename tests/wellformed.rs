@@ -1,13 +1,19 @@
-//! Integration tests for the well-formedness checks (`wfcheck`): each test
-//! checks a fixture under `tests/wellformed/` via the `fic` CLI. A finding is
-//! a warning, so the run still succeeds.
+//! Integration tests for the well-formedness checks (`wfcheck`). The CLI
+//! tests check a fixture under `tests/wellformed/` via the `fic` CLI: a
+//! finding is a warning, so the run still succeeds. The graph tests run the
+//! front end on inline sources, build the graphs and check the notified one.
 
 mod common;
 
 use std::path::Path;
 use std::process::Command;
 
-use common::fic_bin;
+use fic::ccfg::build;
+use fic::foreign::ForeignModules;
+use fic::frontend::{data_layer, front_end};
+use fic::wfcheck::check_graphs;
+
+use common::{fic_bin, project};
 
 /// `fic --check <extra>` on `fixture`: whether it succeeded, and its stderr.
 fn check_with(fixture: &str, extra: &[&str]) -> (bool, String) {
@@ -29,7 +35,7 @@ fn check(fixture: &str) -> (bool, String) {
     check_with(fixture, &[])
 }
 
-// ── The choice partition (Wf3) ──────────────────────────────────────
+// ── Choices and receives, through the CLI ───────────────────────────
 
 #[test]
 fn a_partition_passes_without_a_warning() {
@@ -46,6 +52,305 @@ fn overlapping_branches_warn_and_the_build_goes_on() {
     assert!(stderr.contains("warning"), "{stderr}");
     assert!(stderr.contains("can both be enabled"), "{stderr}");
     assert!(stderr.contains("process `Pick`"), "{stderr}");
+}
+
+#[test]
+fn two_head_receives_on_one_irq_warn_and_the_build_goes_on() {
+    let (ok, stderr) = check("same-irq");
+    assert!(ok, "a finding is a warning, not an error:\n{stderr}");
+    assert!(stderr.contains("warning"), "{stderr}");
+    assert!(
+        stderr.contains("two branches of the notified head receive on `irq?5`"),
+        "{stderr}"
+    );
+}
+
+// ── The notified graph ──────────────────────────────────────────────
+
+/// The variables and events the fixtures use.
+const DECLS: &str = "g: bool; h: bool; b: bool; x: int32; u: uint8;\n\
+    evt a: {}\nevt b: {}\nevt e: {}\nevt poll: {}\nevt fwd: {}\n";
+
+/// `q` sends on both channels; `p` receives.
+const PD: &str =
+    "ProtectionDomain p(100);\nProtectionDomain q(101);\nChan c = q --> p;\nChan d = q --> p;";
+
+const INIT: &str = "@bind(microkit.init) proc Init() { Skip; }\n";
+
+/// The graph findings on program `p`, as diagnostics. `q` has the least
+/// program, whose head is `Skip`: its own finding, left out.
+fn graph_findings(fi: &str) -> Vec<(String, Option<String>)> {
+    let rawast = project(PD, &[("p", fi)]);
+    let (env, tenv) = data_layer(&rawast).expect("data layer");
+    let tast = front_end(&rawast, &mut ForeignModules::new(), env, tenv).expect("front end");
+    let system = build(&tast).expect("graphs");
+    match check_graphs(&tast, &system) {
+        Ok(()) => Vec::new(),
+        Err(found) => found
+            .0
+            .iter()
+            .filter(|d| d.filename() != Some("q.fi"))
+            .map(|d| (d.message().to_owned(), d.filename().map(str::to_owned)))
+            .collect(),
+    }
+}
+
+/// The findings' messages on program `p`.
+fn messages(fi: &str) -> Vec<String> {
+    graph_findings(fi).into_iter().map(|(m, _)| m).collect()
+}
+
+/// The findings on `T { body }`, reached after the head, as messages.
+fn findings_with(decls: &str, body: &str) -> Vec<String> {
+    messages(&format!(
+        "{INIT}@bind(microkit.notified) proc Notified() {{ c? -> T(); }}\n\
+         proc T() {{ {body} }}\n{decls}"
+    ))
+}
+
+fn findings(body: &str) -> Vec<String> {
+    findings_with(DECLS, body)
+}
+
+/// The findings on `Notified { body }`, the head itself, as messages. `H`
+/// receives on both channels; `Pick` has two overlapping branches.
+fn at_head(body: &str) -> Vec<String> {
+    messages(&format!(
+        "{INIT}@bind(microkit.notified) proc Notified() {{ {body} }}\n\
+         proc H() {{ c? -> Skip [] d? -> Skip; }}\n\
+         proc Pick() {{ [g] a -> Skip [] [h] e -> Skip default Skip; }}\n{DECLS}"
+    ))
+}
+
+#[test]
+fn notified_must_be_receive_headed() {
+    for body in [
+        "Skip;",
+        "a -> c? -> Notified();",
+        "[g] c? -> Notified();",
+        "c? -> Notified() default Skip;",
+        "Step(); c? -> Notified();",
+    ] {
+        let found = graph_findings(&format!(
+            "{INIT}@bind(microkit.notified) proc Notified() {{ {body} }}\n\
+             proc Step() {{ a -> Skip; }}\n{DECLS}"
+        ));
+        let (message, file) = &found[0];
+        assert!(
+            message.contains("`Notified` bound to `microkit.notified` is not receive-headed"),
+            "{body}: {found:?}"
+        );
+        assert_eq!(file.as_deref(), Some("p.fi"));
+    }
+    for body in [
+        "c? -> Notified();",
+        "y: int; c? -> Notified();",
+        "c? -> a -> Skip [] d? -> Skip; Notified();",
+        "Loop();",
+        "irq?7 -> Notified();",
+    ] {
+        assert_eq!(
+            messages(&format!(
+                "{INIT}@bind(microkit.notified) proc Notified() {{ {body} }}\n\
+                 proc Loop() {{ c? -> Loop(); }}\n{DECLS}"
+            )),
+            Vec::<String>::new(),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn a_guarded_helper_at_the_head_is_not_receive_headed() {
+    // The guards move `H`'s receives off `init`.
+    let found = at_head("[g] H() [] [!g] H();");
+    assert!(found[0].contains("is not receive-headed"), "{found:?}");
+    assert_eq!(
+        found
+            .iter()
+            .filter(|m| m.contains("outside the head"))
+            .count(),
+        2,
+        "{found:?}"
+    );
+}
+
+#[test]
+fn init_and_an_unreferenced_process_are_not_checked() {
+    let fi = format!(
+        "@bind(microkit.init) proc Init() {{ [g] a -> Skip [] [h] a -> Skip default Skip; }}\n\
+         @bind(microkit.notified) proc Notified() {{ c? -> Skip; }}\n\
+         proc Alone() {{ [g] a -> Skip [] [h] a -> Skip default Skip; }}\n{DECLS}"
+    );
+    assert_eq!(messages(&fi), Vec::<String>::new());
+    // Referenced, the same choice is found.
+    assert_eq!(
+        messages(&fi.replace("c? -> Skip", "c? -> Alone()")).len(),
+        1
+    );
+}
+
+#[test]
+fn guarded_choices_are_clean() {
+    for body in [
+        // The diode's shape.
+        "[g && !h] a -> Skip [] [g && h] e -> Skip default Skip;",
+        "[g] a -> Skip [] [!g] e -> Skip;",
+        "[g] a -> Skip [] [!g] a -> Skip;",
+        "[x >= 0] a -> Skip [] [x < 0] e -> Skip;",
+        "[x > 3] a -> Skip [] [x <= 3] a -> Skip;",
+        "[3 < x] a -> Skip [] [x <= 3] e -> Skip;",
+        "[x == 1] a -> Skip [] [x == 2] a -> Skip default Skip;",
+        "[x == 1] a -> Skip [] [x != 1] a -> Skip;",
+        // A guarded branch with no event races with nothing.
+        "[g] a -> Skip [] [!g] Skip;",
+        "[g] a -> Skip [] [!g] T();",
+        // Nested, judged as flattened.
+        "[g] ([h] a -> Skip [] [!h] e -> Skip) [] [!g] a -> Skip;",
+        // `u < 0` never holds of an unsigned value.
+        "[u < 0] a -> Skip [] [g] a -> Skip default Skip;",
+        // A guard with a `default` is a choice.
+        "[g] a -> Skip default Skip;",
+    ] {
+        assert_eq!(findings(body), Vec::<String>::new(), "{body}");
+    }
+}
+
+#[test]
+fn overlapping_branches_are_found() {
+    for (body, atoms) in [
+        ("[g] a -> Skip [] [h] a -> Skip default Skip;", "g and h"),
+        // Different events are compared too.
+        ("[g] a -> Skip [] [h] e -> Skip default Skip;", "g and h"),
+        ("[x < 5] a -> Skip [] [x > 3] a -> Skip default Skip;", "x"),
+        // Nested: `g && h` and `h`.
+        (
+            "[g] ([h] a -> Skip [] [!h] e -> Skip) [] [h] a -> Skip default Skip;",
+            "g and h",
+        ),
+    ] {
+        let found = findings(body);
+        assert_eq!(found.len(), 1, "{body}: {found:?}");
+        assert!(
+            found[0].contains("two branches can both be enabled"),
+            "{body}: {found:?}"
+        );
+        assert!(found[0].contains(atoms), "{body}: {found:?}");
+        assert!(found[0].starts_with("process `T`"), "{found:?}");
+    }
+}
+
+#[test]
+fn a_helper_flattened_twice_reports_once() {
+    let found = at_head("c? -> Pick() [] d? -> Pick();");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("process `Pick`"), "{found:?}");
+}
+
+#[test]
+fn an_unguarded_branch_is_found() {
+    for body in [
+        "[g] a -> Skip [] e -> Skip;",
+        "a -> Skip [] [g] e -> Skip default Skip;",
+        "[g] a -> Skip [] T() default Skip;",
+    ] {
+        let found = findings(body);
+        assert_eq!(found.len(), 1, "{body}: {found:?}");
+        assert!(
+            found[0].contains("a branch with no guard"),
+            "{body}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_choice_that_can_fall_through_is_found() {
+    for body in [
+        "[g && h] a -> Skip [] [!g] e -> Skip;",
+        "[x == 1] a -> Skip [] [x == 2] e -> Skip;",
+        // A guard outside a choice.
+        "[g] a -> Skip;",
+        "a -> Skip; [x == 1] e -> Skip;",
+    ] {
+        let found = findings(body);
+        assert_eq!(found.len(), 1, "{body}: {found:?}");
+        assert!(
+            found[0].contains("no branch is enabled"),
+            "{body}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_receive_outside_the_head_is_found() {
+    for body in [
+        "[g] c? -> Skip default a -> Skip;",
+        "[g] c? -> Skip [] [!g] a -> Skip;",
+        "a -> c? -> Skip;",
+        "irq?5 -> Skip;",
+    ] {
+        let found = findings(body);
+        assert_eq!(found.len(), 1, "{body}: {found:?}");
+        assert!(
+            found[0].contains("outside the head of the notified body"),
+            "{body}: {found:?}"
+        );
+    }
+    // After the head's own receive.
+    let found = at_head("c? -> d? -> Skip;");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("(`d?…`)"), "{found:?}");
+    // A helper reached after the head: its two receives, and its choice's
+    // two unguarded branches.
+    let found = at_head("c? -> a -> H();");
+    assert_eq!(found.len(), 4, "{found:?}");
+    assert_eq!(
+        found
+            .iter()
+            .filter(|m| m.contains("outside the head"))
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn the_head_receives_once_per_channel() {
+    for (body, on) in [
+        ("c? -> a -> Skip [] c? -> e -> Skip;", "`c?`"),
+        ("irq?5 -> Skip [] irq?5 -> Skip;", "`irq?5`"),
+        // Through a call: `H` receives on `c` and `d`.
+        ("c? -> Skip [] H();", "`c?`"),
+    ] {
+        let found = at_head(body);
+        assert_eq!(found.len(), 1, "{body}: {found:?}");
+        assert!(
+            found[0].contains(&format!(
+                "two branches of the notified head receive on {on}"
+            )),
+            "{body}: {found:?}"
+        );
+    }
+    for body in [
+        "c? -> Skip [] d? -> Skip;",
+        "H();",
+        "irq?5 -> Skip [] irq?6 -> Skip;",
+    ] {
+        assert_eq!(at_head(body), Vec::<String>::new(), "{body}");
+    }
+}
+
+#[test]
+fn too_many_conditions_is_not_a_proof() {
+    let vars: Vec<String> = (0..17).map(|i| format!("v{i}")).collect();
+    let decls = format!("{}: bool;\nevt a: {{}}\n", vars.join(": bool; "));
+    let guard = vars.join(" && ");
+    let body = format!("[{guard}] a -> Skip [] [{guard}] a -> Skip default Skip;");
+    let found = findings_with(&decls, &body);
+    assert!(!found.is_empty());
+    assert!(
+        found.iter().all(|m| m.contains("too many conditions")),
+        "{found:?}"
+    );
 }
 
 // ── The channel dependency graph (Wf2) ──────────────────────────────

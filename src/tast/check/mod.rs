@@ -3,4 +3,6 @@
 //! Ccfg and the platform rely on.
 
 pub mod infoflow;
+mod sat;
+pub mod wellformed;
 pub mod welltyped;

@@ -94,16 +94,6 @@ proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }
   `@bind(microkit.notified)` is an error — resolution rejects the second
   rather than silently keeping the first.
 
-There is no command-line platform switch: `fic` compiles what the
-annotations bind, for Microkit, and a pair naming another platform is kept
-and not used.
-
-> Resolving bindings to a platform's concrete kernel symbols — and
-> rejecting unknown or conflicting targets across platforms — remains the
-> project layer's job (`fire`, configured in `fire.toml`); see [#190].
-
-[#190]: https://github.com/fiducia-lang/fic/issues/190
-
 ## Operator precedence
 
 From loosest to tightest:

@@ -128,3 +128,74 @@ fn a_unidirectional_channel_keeps_its_name() {
     assert_eq!(syncs(template(&nta, "Pd")), ["go_c!"]);
     assert_eq!(syncs(template(&nta, "Peer")), ["c_go?"]);
 }
+
+/// Two structs, the outer one declared first, and a PD reading a field of
+/// its struct local in a guard and an event.
+const STRUCTS: &str = "
+        struct Slot { flags: uint16; msg: Message; }
+        struct Message { length: uint16; ok: bool; data: byte[3]; }
+        ProtectionDomain pd(100);
+        ProtectionDomain peer(101);
+        Chan ball = pd <-> peer;
+        System = pd ||| peer;
+    ";
+
+const READS_A_FIELD: &str = "
+        slot: Slot;
+        n: uint16;
+        evt measure: n = slot.msg.length;
+        @bind(microkit.init)
+        proc Init() { Skip; }
+        @bind(microkit.notified)
+        proc Notified() {
+            ball? -> ([slot.msg.length == 0 && !(slot.msg.ok)] measure -> Notified()
+                   [] [slot.msg.length != 0 || slot.msg.ok] ball! -> Notified());
+        }
+    ";
+
+/// A struct is a UPPAAL struct of the same fields, declared after the
+/// structs its fields are of; a struct local's default initialises every
+/// field.
+#[test]
+fn a_struct_is_a_uppaal_struct_of_the_same_fields() {
+    let nta = model(STRUCTS, &[("pd", READS_A_FIELD), ("peer", RETURN)]);
+    let text = nta.to_string();
+    let message = text.find("} Message;").expect("Message typedef");
+    let slot = text.find("} Slot;").expect("Slot typedef");
+    assert!(message < slot, "{text}");
+    assert!(
+        text.contains("typedef struct {\n    int length;\n    bool ok;\n    int data[3];\n} Message;"),
+        "{text}"
+    );
+    let decls = decl_text(&template(&nta, "Pd").declarations);
+    assert!(
+        decls.contains("Slot slot = { 0, { 0, false, { 0, 0, 0 } } };"),
+        "{decls}"
+    );
+    let Some(verifyta) = verifyta() else {
+        eprintln!("skipping: verifyta not found ($VERIFYTA or PATH)");
+        return;
+    };
+    let report = load_in_verifyta(&verifyta, &text);
+    assert!(accepted(&report), "verifyta rejected the model:\n{report}");
+}
+
+/// A struct named like a UTAP keyword gets `_t`; a PD named like a struct
+/// gets its own template name, its instance unchanged.
+#[test]
+fn a_struct_or_template_name_clash_is_renamed() {
+    let fis = "
+        struct system { n: int32; }
+        struct Pd { n: int32; }
+        ProtectionDomain pd(100);
+        ProtectionDomain peer(101);
+        Chan ball = pd <-> peer;
+        System = pd ||| peer;
+    ";
+    let nta = model(fis, &[("pd", RETURN), ("peer", RETURN)]);
+    let text = nta.to_string();
+    assert!(text.contains("} system_t;"), "{text}");
+    assert!(text.contains("} Pd;"), "{text}");
+    assert!(nta.templates.iter().any(|t| t.name == "PdPd"), "{text}");
+    assert!(text.contains("pd = PdPd();"), "{text}");
+}

@@ -11,9 +11,9 @@
 //! the branch-head checks ride on, the entry to each check, and the
 //! satisfiability procedure behind the partition. Wf1 is not checked.
 //!
-//! A failed `tailRec` is an error: the Ccfg cannot be built. A Wf2 cycle is
-//! an error for a deployment target, skipped by `--allow-wf2-cycles` and by
-//! `xta`. The rest are warnings: a finding is a program the theorem does not
+//! A failed `tailRec` is an error: the Ccfg cannot be built. The rest are
+//! warnings, a Wf2 cycle among them (`--allow-wf2-cycles` and the `xta`
+//! target skip that check): a finding is a program the theorem does not
 //! cover (and, for some, one that can block for ever), not a rejected one.
 
 pub mod branch_head;

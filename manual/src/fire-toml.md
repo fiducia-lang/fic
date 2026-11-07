@@ -35,7 +35,7 @@ args = [
 board   = "qemu_virt_aarch64"   # Microkit board identifier
 profile = "debug"               # debug | release
 # sdk / gcc / ld — optional, fall back to $MICROKIT_SDK / $GCC / $LD
-# allow_wf2_cycles = true       # skip WF2 when `fire verify` covers deadlock-freedom
+# allow_wf2_cycles = true       # skip WF2 (else a cycle is a warning) when `fire verify` covers deadlock-freedom
 
 [verify.model_checker]
 mode = "verifyta"               # verification engine
@@ -69,7 +69,7 @@ mode = "verifyta"               # verification engine
 | `sdk` | no | Path to the Microkit SDK root. Falls back to `$MICROKIT_SDK`. |
 | `gcc` | no | AArch64 cross-compiler binary. Falls back to `$GCC`. |
 | `ld` | no | AArch64 cross-linker binary. Falls back to `$LD`. |
-| `allow_wf2_cycles` | no | Pass `--allow-wf2-cycles` to `fic`: skip the structural WF2 acyclicity check. Use when deadlock-freedom is established by [`fire verify`](fire-verify.md) instead — WF2 rejects cyclic topologies even when they are deadlock-free under a fair scheduler. Default `false`. |
+| `allow_wf2_cycles` | no | Pass `--allow-wf2-cycles` to `fic`: skip the structural WF2 acyclicity check (without the flag a cycle is a warning, and the build goes on). Use when deadlock-freedom is established by [`fire verify`](fire-verify.md) instead — WF2 rejects cyclic topologies even when they are deadlock-free under a fair scheduler. Default `false`. |
 
 When `sdk` / `gcc` / `ld` are set they are passed to the `fic` child
 process as environment variables, overriding any values already in

@@ -100,7 +100,7 @@ fn sites_in_proc(p: &Proc, out: &mut Vec<Site>) {
                 sites_in_proc(part, out);
             }
         }
-        Proc::Choice { branches } => {
+        Proc::Choice(branches) => {
             for b in branches {
                 sites_in_proc(b, out);
             }

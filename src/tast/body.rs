@@ -45,10 +45,7 @@ pub enum Proc {
     /// `ρ₁ ; ... ; ρₙ`.
     Seq(Vec<Proc>),
     /// `ρ₁ [] ... [] ρₙ`; a `default` arm was desugared by `rast`.
-    Choice {
-        /// The branches.
-        branches: Vec<Proc>,
-    },
+    Choice(Vec<Proc>),
     /// `[g] ρ`; the guard is `bool`.
     Guard(Expr, Box<Proc>),
     /// `Name(args)`: a reference to a process of the same program, each
@@ -225,9 +222,7 @@ pub(super) fn process(
             Proc::Prefix(evt?, Box::new(rest?))
         }
         rast::Proc::Seq(parts) => Proc::Seq(all(parts, cx, errors)?),
-        rast::Proc::Choice { branches } => Proc::Choice {
-            branches: all(branches, cx, errors)?,
-        },
+        rast::Proc::Choice(branches) => Proc::Choice(all(branches, cx, errors)?),
         rast::Proc::Guard(g, inner) => {
             let at = cx.at("guard: ");
             let g = expr(g, Some(&Ty::BOOL), &at, errors).filter(|g| constants(g, &at, errors));

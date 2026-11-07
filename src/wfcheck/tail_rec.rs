@@ -78,7 +78,7 @@ fn tail_rec(
                 }
             }
         }
-        Proc::Choice { branches } => {
+        Proc::Choice(branches) => {
             for branch in branches {
                 tail_rec(branch, open, body, file, errors);
             }

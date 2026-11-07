@@ -230,7 +230,7 @@ pub fn check_recv_headed(tast: &Tast) -> Result<(), Diagnostics> {
 fn recv_headed(term: &Proc, body: &Body, visiting: &mut Vec<ProcId>) -> bool {
     match term {
         Proc::Prefix(..) => Head::of(term).is_some_and(Head::is_receive),
-        Proc::Choice { branches } => branches.iter().all(|b| recv_headed(b, body, visiting)),
+        Proc::Choice(branches) => branches.iter().all(|b| recv_headed(b, body, visiting)),
         // Declarations are not steps: the head is the first step after them.
         Proc::Seq(parts) => parts
             .iter()

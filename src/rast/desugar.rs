@@ -47,7 +47,7 @@ fn conditions(term: &Proc, out: &mut Vec<Expr>) {
                     .map(|cond| binary(BinaryOp::And, guard.clone(), cond)),
             );
         }
-        Proc::Choice { branches } => {
+        Proc::Choice(branches) => {
             for branch in branches {
                 conditions(branch, out);
             }

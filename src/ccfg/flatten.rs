@@ -127,7 +127,7 @@ impl<'p> Flattening<'p> {
             Proc::Guard(guard, inner) => {
                 self.flatten(inner, from, to, Some(pend_guard(pending, guard)));
             }
-            Proc::Choice { branches } => {
+            Proc::Choice(branches) => {
                 for branch in branches {
                     self.flatten(branch, from, to, pending.clone());
                 }

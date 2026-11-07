@@ -72,9 +72,9 @@ Pipeline: `discover → parse → pass → codegen → emit`, driven by `fronten
 | `ccfg/` | The IR every backend reads (`Ccfg`, `Orchestration`) |
 | `foreign/` (`pnk/`, `c/`) | What `import "file" as alias;` makes callable: `load`, `extract`, `export`; the Pancake and C readers |
 | `fic-acsl/` | The Frama-C plugin (OCaml, dune) printing ACSL specifications as JSON |
-| `c_backend/`, `image.rs`, `filib/` | The C backend; the Microkit image build; the PD runtime (`#![no_std]`, embedded by `build.rs`) |
+| `c_backend/`, `filib/` | The C backend; the PD runtime (`#![no_std]`, embedded by `build.rs`) |
 | `xta_backend/` (`xta/`) | The UPPAAL model and its XTA syntax; `fire verify` runs `verifyta` on it |
 | `emit/` | The `--emit=c`, `dot` and `xta` writers |
-| `microkit.rs`, `platform.rs`, `error.rs` | Kernel entry points, `dbg` and the SDF; `--platform`; `Diagnostic` |
+| `platform/` (`microkit/`), `error.rs` | `--platform` and the one platform: `entrypoints.rs` (what a PD binds), `sdf.rs` (the SDF), `image.rs` (the Microkit image build); `Diagnostic` |
 
 Key libraries: **winnow 1.0** (parsing), **annotate-snippets 0.12** (error rendering), **anyhow** (CLI errors only), **microkit-tool** (git dep — `SystemDescription`, image generation)

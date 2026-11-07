@@ -22,7 +22,7 @@ use crate::foreign::contract::ContractTable;
 use crate::foreign::{
     export, extract as extract_contracts, load as load_foreign, ForeignKind, ForeignModules,
 };
-use crate::microkit::EntryPoints;
+use crate::platform::microkit::EntryPoints;
 use crate::parser::{format_errors, parse_program, parse_system};
 use crate::rast::{self, Env, Rast};
 use crate::tast::{self, Tast, TyEnv};

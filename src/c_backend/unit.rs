@@ -70,7 +70,7 @@ impl CFile {
 /// [`DATA_HEADER`].
 ///
 /// Kernel entry points are selected by `@bind` (see
-/// [`crate::microkit`]): the process bound to `microkit.init`
+/// [`crate::platform::microkit`]): the process bound to `microkit.init`
 /// becomes `init()`, and the one bound to `microkit.notified` becomes the
 /// `notified()` event loop. The process *name* is not special.
 ///

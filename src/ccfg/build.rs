@@ -3,7 +3,7 @@
 
 use anyhow::Result;
 
-use crate::microkit::EntryPoints;
+use crate::platform::microkit::EntryPoints;
 use crate::tast::Tast;
 
 use super::flatten::to_ccfg;

@@ -2,9 +2,7 @@
 //!
 //! `@bind(<platform>.<entry>)` is a platform-neutral annotation the parser
 //! records on each process; the entry points a platform expects are its own
-//! module's: [`microkit`]'s `EntryPoints`.
-
-pub mod microkit;
+//! module's: [`crate::microkit`]'s `EntryPoints`.
 
 use anyhow::{bail, Result};
 

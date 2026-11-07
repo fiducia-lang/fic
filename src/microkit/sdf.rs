@@ -1,5 +1,6 @@
 //! The system as Microkit's SDF, [`to_sdf`]: a [`FiduciaNode`] tree
-//! Microkit's parser checks and builds into its `SystemDescription`.
+//! Microkit's parser checks and builds into its `SystemDescription`. The
+//! channel and IRQ ids and the vaddrs are `rast`'s.
 
 use std::ops::Range;
 use std::path::Path;

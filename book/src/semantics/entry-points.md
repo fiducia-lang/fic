@@ -48,8 +48,6 @@ grammar and ignored.
 
 ## Other platforms
 
-There is no command-line switch for the platform: the annotations are the
-only statement of what a PD binds, and `fic` compiles what they bind for
-Microkit. A process may name several platforms on one line,
-`@bind(microkit.notified, cheri.interrupt_handler)`: the pairs for a
-platform `fic` does not target are kept and not used.
+A process may name several platforms on one line,
+`@bind(microkit.notified, cheri.interrupt_handler)`. `fic` compiles the
+`microkit` pairs; the others are kept and not used.

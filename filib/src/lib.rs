@@ -1,7 +1,7 @@
 //! Runtime for Fiducia-generated systems: the code `fic` links into every
 //! protection domain beside what it generates. fic's `build.rs` compiles it
 //! for `aarch64-unknown-none` once per build of fic, and `fic` embeds the
-//! library (`fic::image::FILIB`). `dbg.rs` is a PD's debug output.
+//! library (`FILIB` in `microkit/image.rs`). `dbg.rs` is a PD's debug output.
 
 #![no_std]
 

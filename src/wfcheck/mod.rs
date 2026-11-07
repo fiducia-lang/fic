@@ -21,7 +21,7 @@ pub mod chan_cycle;
 pub mod tail_rec;
 pub mod wellformed;
 
-pub use branch_head::{check_default_recv_free, check_recv_headed};
+pub use branch_head::check_recv_headed;
 pub use chan_cycle::check_wf2;
 pub use tail_rec::check_tail_rec;
-pub use wellformed::check_choices;
+pub use wellformed::check_bodies;

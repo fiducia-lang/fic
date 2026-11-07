@@ -164,7 +164,9 @@ fn a_struct_is_a_uppaal_struct_of_the_same_fields() {
     let slot = text.find("} Slot;").expect("Slot typedef");
     assert!(message < slot, "{text}");
     assert!(
-        text.contains("typedef struct {\n    int length;\n    bool ok;\n    int data[3];\n} Message;"),
+        text.contains(
+            "typedef struct {\n    int length;\n    bool ok;\n    int data[3];\n} Message;"
+        ),
         "{text}"
     );
     let decls = decl_text(&template(&nta, "Pd").declarations);

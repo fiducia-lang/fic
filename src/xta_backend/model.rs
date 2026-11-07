@@ -51,9 +51,9 @@ use crate::ty::value::ConstValue;
 
 use super::contract::{pancake_function, Contracts};
 use super::xta::{
-    ArrayDim, DeclId, Declarator, Expr, Field, FieldInit, GlobalDecl, Initializer, Instantiation, Location,
-    LocationKind, Nta, ProcLocalDecl, Template, Transition, Type, TypeDef, TypeExpr, VarDecl,
-    KEYWORDS,
+    ArrayDim, DeclId, Declarator, Expr, Field, FieldInit, GlobalDecl, Initializer, Instantiation,
+    Location, LocationKind, Nta, ProcLocalDecl, Template, Transition, Type, TypeDef, TypeExpr,
+    VarDecl, KEYWORDS,
 };
 
 /// Transpile a typed Fiducia project and its graphs to a UPPAAL NTA.

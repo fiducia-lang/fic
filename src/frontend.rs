@@ -1,6 +1,5 @@
 //! The front end: a project parsed ([`parse`]), resolved ([`resolve`]) and
-//! typed ([`front_end`]), its graphs built and checked ([`graphs`]),
-//! printing the progress lines. Contracts
+//! typed ([`front_end`]), printing the progress lines. Contracts
 //! ([`contracts`]), information flow and WF2 run only for the targets that
 //! need them.
 //!
@@ -18,8 +17,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, bail, Context, Result};
 
 use crate::ast::{Program, RawAst, System};
-use crate::ccfg;
-use crate::error::{Diagnostic, Diagnostics};
+use crate::error::Diagnostic;
 use crate::foreign::contract::ContractTable;
 use crate::foreign::{
     export, extract as extract_contracts, load as load_foreign, ForeignKind, ForeignModules,
@@ -28,7 +26,7 @@ use crate::microkit::EntryPoints;
 use crate::parser::{format_errors, parse_program, parse_system};
 use crate::rast::{self, Env, Rast};
 use crate::tast::{self, Tast, TyEnv};
-use crate::wfcheck::{check_graphs, check_tail_rec};
+use crate::wfcheck::check_tail_rec;
 
 /// The one `.fis` of `dir`, and the stems of the `.fi` files beside it
 /// (seen in the same listing, kept for the stray warning).
@@ -270,18 +268,6 @@ pub fn front_end(
     eprintln!("  \u{2713} Bound the kernel entry points of every protection domain");
 
     Ok(tast)
-}
-
-/// Every program's graphs, and the checks on the notified ones.
-///
-/// # Errors
-///
-/// A program that does not bind both Microkit entry points.
-pub fn graphs(tast: &Tast) -> Result<ccfg::System> {
-    let system = ccfg::build(tast)?;
-    Diagnostics::warn(check_graphs(tast, &system));
-    eprintln!("  \u{2713} Built the graphs and checked the notified ones (receive-headed, receives at the head only, guarded choices)");
-    Ok(system)
 }
 
 /// Every called foreign function's contract, lifted from its notation,

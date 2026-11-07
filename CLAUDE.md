@@ -59,7 +59,7 @@ When asked to address PR review comments:
 - **Tests**: a module's unit tests stay inline (`#[cfg(test)] mod tests`); a test that runs the whole pipeline or an external tool (verifyta) is an integration test, `tests/*.rs`, sharing `tests/common/`
 
 ## Compiler Architecture (`src/`)
-Pipeline: `discover → parse → pass → codegen → emit`, driven by `frontend.rs`'s `front_end()`: `rast::build → tast::build → infoflow → wfcheck (tailRec)`, every pass after `rast::build` reading `tast`; then `frontend.rs`'s `graphs()`: `ccfg::build → wfcheck (the notified graph)`; the backends read `tast` and the Ccfg. Layers: `ast → rast → tast → ccfg`. Read a module's opening `//!` block before changing it: it says why the module is shaped as it is, and the index below only says where things are.
+Pipeline: `discover → parse → pass → codegen → emit`, driven by `frontend.rs`'s `front_end()`: `rast::build → tast::build → infoflow → wfcheck (tailRec)`, every pass after `rast::build` reading `tast`; then the CLI's `graphs()` (`main.rs`): `ccfg::build → wfcheck (the notified graph)`; the backends read `tast` and the Ccfg. Layers: `ast → rast → tast → ccfg`. Read a module's opening `//!` block before changing it: it says why the module is shaped as it is, and the index below only says where things are.
 
 | Dir/File | Role |
 |---|---|

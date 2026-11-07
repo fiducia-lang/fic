@@ -206,7 +206,7 @@ fn transpile_pd(
     orchestration: &Orchestration,
     contracts: &ContractTable,
 ) -> Template {
-    let name = upper_camel(&pd.name);
+    let name = template_name(names.tenv, &pd.name);
     let mut declarations = Vec::new();
     let render = Contracts { contracts };
 
@@ -639,6 +639,22 @@ fn uppaal_default(tenv: &TyEnv, t: &Ty) -> Initializer {
             let n = usize::try_from(len.len).unwrap_or_default();
             list(vec![uppaal_default(tenv, elem); n])
         }
+    }
+}
+
+/// A PD's template name: `UpperCamelCase`, `Pd` appended when a struct's
+/// typedef has that name (PD `slot`, struct `Slot`), as the two share
+/// UPPAAL's global scope.
+fn template_name(tenv: &TyEnv, pd_name: &str) -> String {
+    let name = upper_camel(pd_name);
+    let taken = tenv
+        .structs
+        .iter_enumerated()
+        .any(|(id, _)| typedef_name(tenv, id) == name);
+    if taken {
+        format!("{name}Pd")
+    } else {
+        name
     }
 }
 

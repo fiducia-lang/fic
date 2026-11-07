@@ -3,8 +3,9 @@
 //!
 //! `flatten ρ ℓᵢ ℓₒ g` (Lean's `lower`) flattens `ρ` from location `ℓᵢ`
 //! under pending guard `g` so that termination of `ρ` reaches `ℓₒ`. One
-//! edge per event; a guard pends until the next event edge, a `default`
-//! arm runs under the negated branch guards, a tail reference is a
+//! edge per event; a guard pends until the next event edge (a `default`
+//! arm is a branch guarded by the negated others, desugared by `rast`, as
+//! Lean's `defaultGuard`), a tail reference is a
 //! back-edge to the referenced process's head, and `;` joins a skip-like
 //! operand. Silent edges arise only for `Skip`, a reference in tail
 //! position, and a guarded first reference. A graph is one invocation:
@@ -18,15 +19,15 @@
 //! written in. A reference's arguments are not passed.
 //!
 //! Assumes the well-formedness `wfcheck` checks: a process being
-//! flattened is referenced only in tail position (`tailRec`), and no
-//! receive heads a branch directly under a `default` (`defaultRecvFree`).
+//! flattened is referenced only in tail position (`tailRec`), and a receive
+//! appears only at the head of the notified body.
 
 use std::collections::BTreeMap;
 
-use crate::ast::{BinaryOp, UnaryOp};
+use crate::ast::BinaryOp;
 use crate::base::ProcId;
-use crate::tast::guard::{binary, branches_of, lit, BOOL};
-use crate::tast::{Body, Expr, ExprKind, Proc};
+use crate::tast::guard::binary;
+use crate::tast::{Body, Expr, Proc};
 
 use super::graph::{Ccfg, Edge, Label, Location};
 
@@ -126,13 +127,9 @@ impl<'p> Flattening<'p> {
             Proc::Guard(guard, inner) => {
                 self.flatten(inner, from, to, Some(pend_guard(pending, guard)));
             }
-            Proc::Choice { branches, default } => {
+            Proc::Choice { branches } => {
                 for branch in branches {
                     self.flatten(branch, from, to, pending.clone());
-                }
-                if let Some(arm) = default {
-                    let negated = default_guard(&branches_of(branches));
-                    self.flatten(arm, from, to, Some(pend_guard(pending, &negated)));
                 }
             }
             Proc::Seq(parts) => self.flatten_seq(parts, from, to, pending),
@@ -208,33 +205,17 @@ fn pend_guard(pending: Option<Expr>, guard: &Expr) -> Expr {
     }
 }
 
-/// `¬(b₁ ∨ … ∨ bₙ)` over the ⊤-convention branch guards (`defaultGuard`):
-/// `Not(foldr Or ⊥)`.
-fn default_guard(heads: &[(Expr, &Proc)]) -> Expr {
-    let disjunction = heads.iter().rev().fold(lit(false), |acc, (b, _)| {
-        binary(BinaryOp::Or, b.clone(), acc)
-    });
-    let span = disjunction.span.clone();
-    Expr {
-        kind: ExprKind::Unary {
-            op: UnaryOp::Not,
-            operand: Box::new(disjunction),
-        },
-        ty: BOOL,
-        span,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::ast::{IrqKind, Lit};
+    use crate::ast::{IrqKind, Lit, UnaryOp};
     use crate::base::{Idx, PdId, VarRef};
     use crate::ccfg::build;
     use crate::frontend::{front_end, parse};
     use crate::tast::env::built;
+    use crate::tast::ExprKind;
     use crate::tast::{Comm, Event, ProgramView, Tast};
 
     const FIS: &str = "MemoryRegion rx(0x1000);\n\

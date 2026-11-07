@@ -22,11 +22,11 @@
 //! receive heads a branch directly under a `default` (`defaultRecvFree`).
 
 use std::collections::BTreeMap;
-use std::ops::Range;
 
-use crate::ast::{BinaryOp, Lit, PrimitiveType, UnaryOp};
+use crate::ast::{BinaryOp, UnaryOp};
 use crate::base::ProcId;
-use crate::tast::{Body, Expr, ExprKind, Proc, Ty};
+use crate::tast::guard::{binary, branches_of, lit, BOOL};
+use crate::tast::{Body, Expr, ExprKind, Proc};
 
 use super::graph::{Ccfg, Edge, Label, Location};
 
@@ -208,38 +208,6 @@ fn pend_guard(pending: Option<Expr>, guard: &Expr) -> Expr {
     }
 }
 
-/// The branches of a choice tree with their firing conditions under the
-/// ⊤-guard convention (`branchesOf`): an unguarded leaf is `[⊤]`-guarded,
-/// nested guards conjoin, a nested plain choice flattens.
-fn branches_of(branches: &[Proc]) -> Vec<(Expr, &Proc)> {
-    fn go<'a>(term: &'a Proc, out: &mut Vec<(Expr, &'a Proc)>) {
-        match term {
-            Proc::Guard(guard, inner) => {
-                let mut sub = Vec::new();
-                go(inner, &mut sub);
-                out.extend(
-                    sub.into_iter()
-                        .map(|(cond, leaf)| (binary(BinaryOp::And, guard.clone(), cond), leaf)),
-                );
-            }
-            Proc::Choice {
-                branches,
-                default: None,
-            } => {
-                for branch in branches {
-                    go(branch, out);
-                }
-            }
-            leaf => out.push((lit(true), leaf)),
-        }
-    }
-    let mut out = Vec::new();
-    for branch in branches {
-        go(branch, &mut out);
-    }
-    out
-}
-
 /// `¬(b₁ ∨ … ∨ bₙ)` over the ⊤-convention branch guards (`defaultGuard`):
 /// `Not(foldr Or ⊥)`.
 fn default_guard(heads: &[(Expr, &Proc)]) -> Expr {
@@ -257,44 +225,12 @@ fn default_guard(heads: &[(Expr, &Proc)]) -> Expr {
     }
 }
 
-const BOOL: Ty = Ty::Prim(PrimitiveType::Bool);
-
-fn lit(b: bool) -> Expr {
-    Expr {
-        kind: ExprKind::Lit(Lit::Bool(b)),
-        ty: BOOL,
-        span: 0..0,
-    }
-}
-
-fn binary(op: BinaryOp, lhs: Expr, rhs: Expr) -> Expr {
-    let span = span_union(&lhs.span, &rhs.span);
-    Expr {
-        kind: ExprKind::Binary {
-            op,
-            lhs: Box::new(lhs),
-            rhs: Box::new(rhs),
-        },
-        ty: BOOL,
-        span,
-    }
-}
-
-/// The smallest span covering both; a synthesised `0..0` does not widen.
-fn span_union(a: &Range<usize>, b: &Range<usize>) -> Range<usize> {
-    match (a.end == 0, b.end == 0) {
-        (true, _) => b.clone(),
-        (_, true) => a.clone(),
-        _ => a.start.min(b.start)..a.end.max(b.end),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::ast::IrqKind;
+    use crate::ast::{IrqKind, Lit};
     use crate::base::{Idx, PdId, VarRef};
     use crate::ccfg::build;
     use crate::frontend::{front_end, parse};

@@ -19,6 +19,7 @@ pub mod check;
 pub mod env;
 pub mod expr;
 mod fold;
+pub(crate) mod guard;
 mod ops;
 pub mod program;
 mod scope;

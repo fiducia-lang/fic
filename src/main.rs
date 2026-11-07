@@ -15,7 +15,7 @@ use fic::error::Diagnostics;
 use fic::frontend::{contracts, front_end, parse, parse_sources, resolve};
 use fic::image::Image;
 use fic::microkit::to_sdf;
-use fic::middle::middle_end;
+use fic::middle::middle;
 use fic::platform::require_supported;
 use fic::tast::infoflow::infoflow;
 use fic::tast::TyEnv;
@@ -167,7 +167,7 @@ fn main() -> Result<()> {
     if cli.check {
         let (rawast, mut foreign, env, tenv) = parse(input)?;
         let front = front_end(&rawast, &mut foreign, env, tenv)?;
-        middle_end(&front)?;
+        middle(&front)?;
         contracts(&front, &foreign)?;
         run_infoflow(&front.tenv)?;
         maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles);
@@ -209,14 +209,14 @@ fn main() -> Result<()> {
         Some("ccfg") => {
             let (rawast, mut foreign, env, tenv) = parse(input)?;
             let front = front_end(&rawast, &mut foreign, env, tenv)?;
-            let ccfg = middle_end(&front)?;
+            let ccfg = middle(&front)?;
             emit_ast_json(&ccfg, cli.output.as_ref())?;
         }
         Some("c") => {
             let (rawast, mut foreign, env, tenv) = parse(input)?;
             let front = front_end(&rawast, &mut foreign, env, tenv)?;
             run_infoflow(&front.tenv)?;
-            let ccfg = middle_end(&front)?;
+            let ccfg = middle(&front)?;
             write_c(input, &front, &ccfg, &foreign, cli.output.as_ref())?;
         }
         Some("dot") => {
@@ -233,7 +233,7 @@ fn main() -> Result<()> {
             let front = front_end(&rawast, &mut foreign, env, tenv)?;
             let contracts = contracts(&front, &foreign)?;
             run_infoflow(&front.tenv)?;
-            let ccfg = middle_end(&front)?;
+            let ccfg = middle(&front)?;
             let nta = transpile(&front, &ccfg, &contracts);
             let ext = if cli.pretty { "xml" } else { "xta" };
             let out = output_path(input, ext, cli.output.as_ref());
@@ -263,7 +263,7 @@ fn main() -> Result<()> {
             maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles);
 
             let mut system = to_sdf(&image.config, &front.tenv)?;
-            let ccfg = middle_end(&front)?;
+            let ccfg = middle(&front)?;
             image.build(input, &front, &ccfg, &foreign, &mut system)?;
         }
         Some(other) => {

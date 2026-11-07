@@ -124,6 +124,7 @@ pub mod foreign;
 pub mod frontend;
 pub mod image;
 pub mod microkit;
+pub mod middle;
 pub mod parser;
 pub mod platform;
 pub mod rast;

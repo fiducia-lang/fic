@@ -59,11 +59,11 @@ When asked to address PR review comments:
 - **Tests**: a module's unit tests stay inline (`#[cfg(test)] mod tests`); a test that runs the whole pipeline or an external tool (verifyta) is an integration test, `tests/*.rs`, sharing `tests/common/`
 
 ## Compiler Architecture (`src/`)
-Pipeline: `discover → parse → pass → codegen → emit`, driven by `frontend.rs`'s `front_end()`: `rast::build → tast::build → infoflow → wfcheck (tailRec)`, every pass after `rast::build` reading `tast`; then the CLI's `graphs()` (`main.rs`): `ccfg::build → wfcheck (the notified graph)`; the backends read `tast` and the Ccfg. Layers: `ast → rast → tast → ccfg`. Read a module's opening `//!` block before changing it: it says why the module is shaped as it is, and the index below only says where things are.
+Pipeline: `discover → parse → pass → codegen → emit`, driven by `frontend.rs`'s `front_end()`: `rast::build → tast::build → infoflow → wfcheck (tailRec)`, every pass after `rast::build` reading `tast`; then `middle.rs`'s `middle_end()`: `ccfg::build → wfcheck (the notified graph)`; the backends read `tast` and the Ccfg. Layers: `ast → rast → tast → ccfg`. Read a module's opening `//!` block before changing it: it says why the module is shaped as it is, and the index below only says where things are.
 
 | Dir/File | Role |
 |---|---|
-| `main.rs`, `frontend.rs` | CLI (`clap`); `parse_sources`, `parse`, `resolve`, `front_end`, `contracts` |
+| `main.rs`, `frontend.rs`, `middle.rs` | CLI (`clap`); `parse_sources`, `parse`, `resolve`, `front_end`, `contracts`; `middle_end` (the graphs and their checks) |
 | `ast/`, `parser/` | The `.fis`/`.fi` syntax tree and the winnow grammar (`parser/` depends on `ast/`, never the reverse) |
 | `rast/` | The resolved AST: every name an id (`Env`, `Bodies`), the vaddr layout |
 | `tast/` | The typed AST (`TyEnv`, `Tast`); `infoflow.rs`, the information-flow check |

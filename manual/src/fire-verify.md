@@ -40,7 +40,8 @@ E<> dd.L1
 ```
 
 Queries reference the process *instance* names from the emitted model
-(the PD names, snake_case) and template location names — inspect
+(the PD names, snake_case) and template location names; a PD's variables
+keep their names and types, a struct's field as `pd.var.field` — inspect
 `build/<name>.xta` (or open the pretty-printed `build/<name>.xml` from
 `fire build --pretty` in the UPPAAL GUI) to find them.
 

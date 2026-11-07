@@ -20,6 +20,10 @@
 //! application; a counterexample may be one the platform cannot produce.
 //!
 //! Translation scheme summary:
+//! - A struct → a global `typedef struct { … } Name;` of the same fields,
+//!   after the structs its fields are of; a variable's type is `bool`,
+//!   the struct's name, or `int` (UPPAAL has no widths), an array's length
+//!   on its declarator, and a local's default fills every field
 //! - Unbuffered `Chan` → native UPPAAL `chan c;`
 //! - Computation events → template-local functions; an edge firing the
 //!   event carries update label `name()`

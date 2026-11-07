@@ -4,6 +4,7 @@
 mod dbg;
 mod machine;
 mod names;
+mod ring;
 mod unit;
 
 pub use unit::{generate, CFile};

@@ -50,9 +50,9 @@ pub struct Buffer {
 
 impl Buffer {
     /// The permissions of the buffer's mapping at either end: `rw` at both,
-    /// the sender writing slots and the receiver clearing each slot's flag
-    /// as it reads it. An `r` receiver needs a ring the receive side never
-    /// writes.
+    /// the sender writing the slots and `tail`, the receiver `head` (filib's
+    /// ring). Each word has one writer by the ring's code, not by these
+    /// permissions, as in sDDF's queues.
     pub const PERMS: Permission = Permission::RW;
 
     /// Its mapping at `end`.

@@ -142,7 +142,6 @@ fn pd_unit(
     out.push('\n');
     out.push_str(DECLS);
     out.push('\n');
-    out.push_str(&ring::decls(names));
     out.push_str(&loader_symbols(names));
     out.push_str(&machine_state(names, orchestration));
     out.push_str(&runtime());
@@ -165,6 +164,8 @@ fn pd_unit(
     if !includes.is_empty() {
         let _ = write!(out, "/* ── Imported driver ── */\n{includes}\n");
     }
+    // After the imports: a driver reaches a channel only through `!`/`?`.
+    out.push_str(&ring::decls(names));
 
     let pancake = files.iter().any(|f| f.kind == ForeignKind::Pancake);
     if pancake {
@@ -971,6 +972,36 @@ mod tests {
         assert!(choice.contains("fic_hang(); /* no edge enabled */"));
         assert!(c.contains("rx = poll();"));
         assert!(c.contains("#include <ext.c>"));
+    }
+
+    /// An inlined `.c` import is in the unit's translation unit, so the
+    /// unit declares filib's ring and its calls only after it: a driver
+    /// reaches a channel only through `!` and `?`.
+    #[test]
+    fn the_ring_calls_are_declared_after_the_imports() {
+        let mut rawast = project(
+            BUFFERED_FORWARDER_FIS,
+            &[(
+                "dd",
+                "rx: bool;\n\
+                 evt probe: rx = extc.poll();\n\
+                 import \"ext.c\" as extc;\n\
+                 @bind(microkit.init)\n\
+                 proc Init() { Skip; }\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() { o2d?pkt -> probe -> d2i!pkt -> Notified(); }",
+            )],
+        );
+        let files = emit_with(
+            &mut rawast,
+            "ext.c",
+            "#include <stdbool.h>\nbool poll(void);\n",
+        )
+        .unwrap();
+        let c = unit(&files, "dd.c");
+        let import = c.find("#include <ext.c>").expect("imports");
+        assert!(import < c.find("struct fi_ring {").expect("declares the ring"));
+        assert!(import < c.find("bool fi_enq(").expect("declares fi_enq"));
     }
 
     #[test]

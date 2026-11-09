@@ -7,4 +7,5 @@ mod names;
 mod ring;
 mod unit;
 
+pub(crate) use ring::RING_CALLS;
 pub use unit::{generate, CFile};

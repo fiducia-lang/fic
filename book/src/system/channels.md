@@ -38,10 +38,11 @@ require the unidirectional `-->` form.
   calls run low to high); a `Sync` channel takes no `via` clause.
 - **Buffer** (optional, after `via`) — the `MemoryRegion` that backs the
   channel's payload buffer and its slot type, which every buffer names:
-  `via packet_buffer_outer<int>` or a declared
+  `via packet_buffer_outer<int32>` or a declared
   [data-layer struct](data-layer.md) (`via eth_outer_output<Slot>`); a
   raw byte buffer is `via ring<byte>`. The slot type is a struct or a
-  scalar, never an array; it is the value the
+  sized scalar (`int32`, not `int`), never an array, and has at least one
+  byte; it is the value the
   channel carries, `Σ(c)`. Without `via`, the channel is a Microkit
   notification: a pure synchronisation point that carries no value. A
   buffered channel is one-way and async: `via` requires `Chan … -->`; `<->`
@@ -58,6 +59,13 @@ require the unidirectional `-->` form.
   `<region>_vaddr` / `<region>_size` (and driver code may declare
   `<region>_paddr` on demand), named after the *region*, not a mapping.
 
+  The region holds the channel's **ring**, Lamport's single-producer
+  single-consumer queue: an 8-byte header of the two indices, then
+  ⌊(size − 8) / sizeof(T)⌋ slots of the slot type, packed. A send to a
+  full ring is lost and the sender goes on; a receive waits while the ring
+  is empty. A region too small for one slot after the header is an error
+  at the channel.
+
 The optional trailing semicolon is accepted but not required.
 
 ## Examples
@@ -71,7 +79,7 @@ Chan d2i = dd <-> eth_inner;
 Async Chan s2o = simulate <-> eth_outer;
 
 // Buffer-backed channel, typed slot.
-Chan packet = eth_outer --> eth_inner via packet_buffer_outer<int>;
+Chan packet = eth_outer --> eth_inner via packet_buffer_outer<int32>;
 
 // Buffer-backed, raw bytes.
 Chan ring = eth_outer --> eth_inner via ring_buffer_outer<byte>;

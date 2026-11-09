@@ -24,6 +24,7 @@ use crate::rast::{self, Env, Rast};
 use crate::ty::value::ConstValue;
 
 use super::program::{Bodies, Body, EventBody, ProcBody, VarTables};
+use super::ring::Ring;
 use super::scope::{Scope, Site};
 use super::system::Layouts;
 use super::ty::{FfnSig, Ty, Values};
@@ -97,6 +98,8 @@ pub struct Channel {
     pub payload: Option<Ty>,
     /// The shared buffer: its region and its two mappings.
     pub buffer: Option<Buffer>,
+    /// The buffer's ring in its region; `None` for an unbuffered channel.
+    pub ring: Option<Ring>,
     /// Byte span in the `.fis`.
     pub span: Range<usize>,
 }
@@ -240,7 +243,7 @@ pub fn build_data(env: &Env) -> Result<(TyEnv, Diagnostics), Diagnostics> {
 pub fn build_system(env: &Env, mut tenv: TyEnv) -> Result<(TyEnv, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let values: Values = tenv.consts.iter().map(|c| Some(c.value)).collect();
-    let chans = system::type_channels(env, &values, &mut errors);
+    let chans = system::type_channels(env, &values, &tenv.structs, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
     if !errors.is_empty() {
         return Err(failed(errors));

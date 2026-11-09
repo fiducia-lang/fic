@@ -70,7 +70,7 @@ declaration order (see [Data Layer](system/data-layer.md)).
 A struct or array variable is assigned whole. A field of a
 struct value is read with `x.f` (`frame.head.kind`); a field cannot be
 assigned to, and there is no indexing of an array element in a `.fi`.
-A channel's slot type is a struct or a scalar, never an array (see
+A channel's slot type is a struct or a sized scalar, never an array (see
 [Channel Declarations](system/channels.md)).
 
 ## Conversion

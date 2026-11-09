@@ -4,6 +4,7 @@
 
 mod entrypoints;
 mod image;
+mod runtime;
 mod sdf;
 
 pub use entrypoints::EntryPoints;

@@ -7,7 +7,8 @@
 //!   size as `tast` computed them ([`Ring`](crate::tast::Ring)), the same
 //!   numbers at both ends. Nothing binds it at run time, and the ring calls
 //!   take it by pointer, so a call names a ring the unit defines or does
-//!   not compile.
+//!   not compile. The ring calls are fic's alone: declared after the
+//!   unit's imports, and hidden from the drivers' objects at link time.
 //! - **Send** `c!e`: `e` is copied into the ring, and the receiver notified
 //!   only if it was enqueued. A lost send (the ring full) notifies no one:
 //!   the receiver was already notified for the values that fill it. The
@@ -28,8 +29,13 @@ use crate::tast::Ty;
 
 use super::names::CView;
 
-/// filib's ring and its calls: `struct fi_ring` is filib's `Ring`, laid
-/// out as its `#[repr(C)]` says.
+/// filib's ring calls, which only a unit may call: the image build hides
+/// them from foreign code (`microkit/runtime.rs`).
+pub(crate) const RING_CALLS: [&str; 4] = ["fi_enq", "fi_deq", "fi_is_full", "fi_is_empty"];
+
+/// filib's ring and the calls a unit makes: `struct fi_ring` is filib's
+/// `Ring`, laid out as its `#[repr(C)]` says. Emitted after the unit's
+/// imports, so an inlined `.c` import cannot name them.
 const DECLS: &str = "\
 /* A buffered channel's ring (filib): a value in and out by copy. */
 struct fi_ring { void *base; uint32_t slots; uint32_t idx; size_t slot; };
@@ -131,4 +137,18 @@ pub(super) fn recv(names: CView<'_>, chan: ChanId, binder: Option<&str>) -> Stri
 /// The arm's test for a receive on a buffered channel.
 pub(super) fn ready(names: CView<'_>, chan: ChanId) -> String {
     format!("!fi_is_empty(&{})", ring_of(names, chan))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DECLS, RING_CALLS};
+
+    /// Every call a unit declares is one the image build hides.
+    #[test]
+    fn every_declared_call_is_hidden() {
+        for line in DECLS.lines().filter(|l| l.starts_with("bool fi_")) {
+            let call = line["bool ".len()..].split('(').next().unwrap();
+            assert!(RING_CALLS.contains(&call), "{call}");
+        }
+    }
 }

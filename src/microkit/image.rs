@@ -6,8 +6,8 @@
 //! paired sibling `.c` (`paired_driver_sources`) is compiled and linked
 //! alongside. Pancake sources become one object per distinct import set,
 //! linked into every PD that imports it (`compile_pancake`). `filib`, fic's
-//! PD runtime (what `dbg` prints through), is built with fic (`build.rs`),
-//! embedded (`FILIB`) and linked into every PD, after its other objects.
+//! PD runtime, is linked into every PD with the unit first, its ring calls
+//! hidden from the drivers and the Pancake (`runtime.rs`).
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -23,6 +23,8 @@ use crate::c_backend::generate;
 use crate::ccfg::System;
 use crate::foreign::{ForeignKind, ForeignModules, Link, INCLUDE_DIR};
 use crate::tast::Tast;
+
+use super::runtime;
 
 /// A Microkit image to build: the board, the build profile, and the kernel
 /// configuration they give.
@@ -97,12 +99,12 @@ impl Image {
         let mut pancake_units: HashMap<Vec<PathBuf>, PathBuf> = HashMap::new();
         let mut unit_names = HashSet::new();
         // Every PD prints through it.
-        let filib = write_filib(&build)?;
+        let filib = runtime::write_filib(&build)?;
         for (id, pd) in tenv.pds.iter_enumerated() {
             let files = foreign.linked(id);
             let driver_sources = paired_driver_sources(files, project);
             let pancake = pancake_sources(files, project);
-            let mut objects = if pancake.is_empty() {
+            let objects = if pancake.is_empty() {
                 Vec::new()
             } else {
                 let object = if let Some(object) = pancake_units.get(&pancake) {
@@ -123,7 +125,6 @@ impl Image {
                 };
                 vec![object]
             };
-            objects.push(filib.clone());
             compile_c_file(
                 &gen_dir.join(format!("{}.c", pd.name)),
                 &self.board,
@@ -132,6 +133,7 @@ impl Image {
                 &build,
                 &driver_sources,
                 &objects,
+                &filib,
                 &mut compiled,
             )?;
         }
@@ -346,17 +348,6 @@ fn compile_pancake(
     Ok(object)
 }
 
-/// `filib`, fic's PD runtime, as `build.rs` built it for
-/// `aarch64-unknown-none`: an installed `fic` needs no Rust compiler.
-const FILIB: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libfilib.a"));
-
-/// Write [`FILIB`] into `out_dir`, for linking into every PD.
-fn write_filib(out_dir: &Path) -> Result<PathBuf> {
-    let lib = out_dir.join("libfilib.a");
-    fs::write(&lib, FILIB).with_context(|| format!("failed to write {}", lib.display()))?;
-    Ok(lib)
-}
-
 /// Compile a C source file and link it into a bare-metal ELF for the given
 /// Microkit board, with `$GCC` and `$LD` against the SDK's headers and linker
 /// script (`$MICROKIT_SDK`).
@@ -378,6 +369,7 @@ fn compile_c_file(
     out_dir: &Path,
     extra_sources: &[PathBuf],
     extra_objects: &[PathBuf],
+    filib: &Path,
     compiled: &mut HashSet<PathBuf>,
 ) -> Result<()> {
     let cc_env = std::env::var("GCC");
@@ -459,9 +451,12 @@ fn compile_c_file(
         objects.push(object);
     }
 
+    // The unit with filib first, its ring calls hidden from the rest.
+    let core = runtime::core(Path::new(&objects[0]), filib, ld_dir)?;
     let mut ld = std::process::Command::new(ld_dir);
     ld.arg(format!("-L{}/lib", board_path.display()));
-    for object in &objects {
+    ld.arg(&core);
+    for object in &objects[1..] {
         ld.arg(object.as_str());
     }
     // Objects built elsewhere, e.g. the PD's CakeML-compiled Pancake.

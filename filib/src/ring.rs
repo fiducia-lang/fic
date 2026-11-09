@@ -194,9 +194,9 @@ impl Ring {
     }
 }
 
-/// The C functions a PD's unit calls, each on one of its static rings. Only
-/// the unit calls them: the image build hides them from every other object
-/// in the PD.
+/// The C functions a PD's unit calls, each on one of its static rings, by
+/// their C names `fi_<name>`. Only the unit calls them: the image build
+/// hides them from every other object in the PD.
 mod pd {
     use core::slice::{from_raw_parts, from_raw_parts_mut};
 
@@ -207,8 +207,8 @@ mod pd {
     /// # Safety
     /// `ring` is the unit's sending end, a PD runs one thread, and `src` is
     /// valid for `len` bytes.
-    #[no_mangle]
-    pub unsafe extern "C" fn fi_enq(ring: *mut Ring, src: *const u8, len: usize) -> bool {
+    #[export_name = "fi_enq"]
+    pub unsafe extern "C" fn enq(ring: *mut Ring, src: *const u8, len: usize) -> bool {
         // SAFETY: the caller's contract.
         unsafe { (*ring).enq(from_raw_parts(src, len)) }
     }
@@ -219,8 +219,8 @@ mod pd {
     /// # Safety
     /// `ring` is the unit's receiving end, a PD runs one thread, and `dst`
     /// is valid for `len` bytes.
-    #[no_mangle]
-    pub unsafe extern "C" fn fi_deq(ring: *mut Ring, dst: *mut u8, len: usize) -> bool {
+    #[export_name = "fi_deq"]
+    pub unsafe extern "C" fn deq(ring: *mut Ring, dst: *mut u8, len: usize) -> bool {
         // SAFETY: the caller's contract.
         unsafe { (*ring).deq(from_raw_parts_mut(dst, len)) }
     }
@@ -229,8 +229,8 @@ mod pd {
     ///
     /// # Safety
     /// `ring` is the unit's sending end.
-    #[no_mangle]
-    pub unsafe extern "C" fn fi_is_full(ring: *const Ring) -> bool {
+    #[export_name = "fi_is_full"]
+    pub unsafe extern "C" fn is_full(ring: *const Ring) -> bool {
         // SAFETY: the caller's contract.
         unsafe { (*ring).is_full() }
     }
@@ -239,8 +239,8 @@ mod pd {
     ///
     /// # Safety
     /// `ring` is the unit's receiving end.
-    #[no_mangle]
-    pub unsafe extern "C" fn fi_is_empty(ring: *const Ring) -> bool {
+    #[export_name = "fi_is_empty"]
+    pub unsafe extern "C" fn is_empty(ring: *const Ring) -> bool {
         // SAFETY: the caller's contract.
         unsafe { (*ring).is_empty() }
     }

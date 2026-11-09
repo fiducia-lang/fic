@@ -36,9 +36,12 @@
 //! two sends before the receiver runs wake it once, and the receiver must
 //! keep receiving until [`Ring::is_empty`].
 //!
-//! The C a PD's unit calls, one per method, are `fi_bind`, `fi_enq`,
-//! `fi_deq`, `fi_is_full` and `fi_is_empty`, each naming the channel by its
-//! id.
+//! A ring is not bound at run time: fic emits each end as a static `struct
+//! fi_ring` in its PD's unit, complete before the PD runs, so there is no
+//! unbound channel to answer for. The C the unit calls, one per method, are
+//! `fi_enq`, `fi_deq`, `fi_is_full` and `fi_is_empty`, each on a pointer to
+//! one of those rings; the image build hides them from foreign code, which
+//! reaches a channel only through `!` and `?`.
 
 use core::ptr::copy_nonoverlapping;
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -56,16 +59,20 @@ const TAIL: usize = 0;
 const HEAD: usize = 4;
 
 /// One end of a ring: the sender's or the receiver's, each with its own
-/// index into the shared region.
+/// index into the shared region. A PD's unit defines each of its ends as a
+/// static `struct fi_ring`, initialised with the region's vaddr and the
+/// slot count and size fic computed and the index 0, under [`Ring::new`]'s
+/// contract; this is its layout (`FI_RING` in `c_backend/ring.rs`).
+#[repr(C)]
 pub struct Ring {
     base: *mut u8,
     /// `N`.
     slots: u32,
-    /// A slot's bytes, `sizeof(T)`.
-    slot: usize,
     /// This end's index in `0..2N`: `tail` on the sender's end, `head` on
     /// the receiver's.
     idx: u32,
+    /// A slot's bytes, `sizeof(T)`.
+    slot: usize,
 }
 
 impl Ring {
@@ -74,16 +81,16 @@ impl Ring {
     /// # Safety
     /// `base` is valid for reads and writes of `HEADER + slots * slot` bytes
     /// for as long as the ring is used, aligned to 4, and zeroed before
-    /// either end binds. `1 <= slots <= MAX_SLOTS` and `slot >= 1`. One
-    /// sender and one receiver bind the same region; no other code touches
-    /// it.
+    /// either end is used. `1 <= slots <= MAX_SLOTS` and `slot >= 1`. One
+    /// sender and one receiver are made over the same region; no other code
+    /// touches it.
     #[must_use]
-    pub unsafe fn bind(base: *mut u8, slots: u32, slot: usize) -> Self {
+    pub const unsafe fn new(base: *mut u8, slots: u32, slot: usize) -> Self {
         Self {
             base,
             slots,
-            slot,
             idx: 0,
+            slot,
         }
     }
 
@@ -169,10 +176,11 @@ impl Ring {
     /// The published index at `offset`, [`TAIL`] or [`HEAD`].
     #[allow(
         clippy::cast_ptr_alignment,
-        reason = "`bind` requires `base` aligned to 4, and both offsets are multiples of 4"
+        reason = "`new` requires `base` aligned to 4, and both offsets are multiples of 4"
     )]
     fn index(&self, offset: usize) -> &AtomicU32 {
-        // SAFETY: `bind` made `base` valid for the header and aligned to 4,
+        // SAFETY: `new`'s contract makes `base` valid for the header and
+        // aligned to 4,
         // and both offsets are multiples of 4 within it.
         unsafe { &*self.base.add(offset).cast::<AtomicU32>() }
     }
@@ -180,79 +188,61 @@ impl Ring {
     /// The slot at this end's index.
     fn at(&self) -> *mut u8 {
         let k = (self.idx % self.slots) as usize;
-        // SAFETY: `k < slots`, and `bind` made `base` valid for the header
-        // and `slots` slots.
+        // SAFETY: `k < slots`, and `new`'s contract makes `base` valid for
+        // the header and `slots` slots.
         unsafe { self.base.add(HEADER + k * self.slot) }
     }
 }
 
-/// The C functions a PD's unit calls, each on the ring of channel `ch`: one
-/// ring per channel end, and a PD runs one thread. A channel id Microkit
-/// does not have, or one not bound, has no ring: a send to it is lost and a
-/// receive from it blocks.
-#[cfg(target_os = "none")]
+/// The C functions a PD's unit calls, each on one of its static rings. Only
+/// the unit calls them: the image build hides them from every other object
+/// in the PD.
 mod pd {
-    use core::ptr::addr_of_mut;
     use core::slice::{from_raw_parts, from_raw_parts_mut};
 
     use super::Ring;
 
-    /// Microkit numbers a PD's channels 0 to 63.
-    const CHANNELS: usize = 64;
-
-    /// This PD's rings, by channel id; `None` for a channel not bound.
-    static mut RINGS: [Option<Ring>; CHANNELS] = [const { None }; CHANNELS];
-
-    /// Channel `ch`'s ring, if it is bound.
-    fn ring(ch: u64) -> Option<&'static mut Ring> {
-        let i = usize::try_from(ch).ok()?;
-        // SAFETY: a PD runs one thread, so nothing else holds `RINGS`.
-        unsafe { (*addr_of_mut!(RINGS)).get_mut(i)?.as_mut() }
+    /// Send `len` bytes at `src` on `ring`; false if lost.
+    ///
+    /// # Safety
+    /// `ring` is the unit's sending end, a PD runs one thread, and `src` is
+    /// valid for `len` bytes.
+    #[no_mangle]
+    pub unsafe extern "C" fn fi_enq(ring: *mut Ring, src: *const u8, len: usize) -> bool {
+        // SAFETY: the caller's contract.
+        unsafe { (*ring).enq(from_raw_parts(src, len)) }
     }
 
-    /// Bind channel `ch` to its region at `base`: `slots` slots of `slot`
-    /// bytes after the header.
+    /// Receive the head of `ring` into `len` bytes at `dst`; false if
+    /// empty.
+    ///
+    /// # Safety
+    /// `ring` is the unit's receiving end, a PD runs one thread, and `dst`
+    /// is valid for `len` bytes.
     #[no_mangle]
-    pub extern "C" fn fi_bind(ch: u64, base: *mut u8, slots: u32, slot: usize) {
-        let Some(entry) = usize::try_from(ch)
-            .ok()
-            // SAFETY: as `ring`'s.
-            .and_then(|i| unsafe { (*addr_of_mut!(RINGS)).get_mut(i) })
-        else {
-            return;
-        };
-        // SAFETY: the unit passes the channel's mapping, which Microkit
-        // zeroes and only these two PDs map, and the slot count and size
-        // fic computed for it, at least one slot.
-        *entry = Some(unsafe { Ring::bind(base, slots, slot) });
+    pub unsafe extern "C" fn fi_deq(ring: *mut Ring, dst: *mut u8, len: usize) -> bool {
+        // SAFETY: the caller's contract.
+        unsafe { (*ring).deq(from_raw_parts_mut(dst, len)) }
     }
 
-    /// Send `len` bytes at `src`; false if lost.
+    /// Whether a send on `ring` would be lost.
+    ///
+    /// # Safety
+    /// `ring` is the unit's sending end.
     #[no_mangle]
-    pub extern "C" fn fi_enq(ch: u64, src: *const u8, len: usize) -> bool {
-        // SAFETY: the unit passes the address of a value of the payload type.
-        let src = unsafe { from_raw_parts(src, len) };
-        ring(ch).is_some_and(|r| r.enq(src))
+    pub unsafe extern "C" fn fi_is_full(ring: *const Ring) -> bool {
+        // SAFETY: the caller's contract.
+        unsafe { (*ring).is_full() }
     }
 
-    /// Receive the head into `len` bytes at `dst`; false if empty.
+    /// Whether a receive on `ring` would block.
+    ///
+    /// # Safety
+    /// `ring` is the unit's receiving end.
     #[no_mangle]
-    pub extern "C" fn fi_deq(ch: u64, dst: *mut u8, len: usize) -> bool {
-        // SAFETY: the unit passes the address of a value of the payload type.
-        let dst = unsafe { from_raw_parts_mut(dst, len) };
-        ring(ch).is_some_and(|r| r.deq(dst))
-    }
-
-    /// Whether a send would be lost.
-    #[no_mangle]
-    pub extern "C" fn fi_is_full(ch: u64) -> bool {
-        ring(ch).is_none_or(|r| r.is_full())
-    }
-
-    /// Whether a receive would block.
-    #[no_mangle]
-    pub extern "C" fn fi_is_empty(ch: u64) -> bool {
-        ring(ch).is_none_or(|r| r.is_empty())
+    pub unsafe extern "C" fn fi_is_empty(ring: *const Ring) -> bool {
+        // SAFETY: the caller's contract.
+        unsafe { (*ring).is_empty() }
     }
 }
 
@@ -279,7 +269,7 @@ mod tests {
         let base = base.cast::<u8>();
         // SAFETY: the region outlives both ends in each test, is zeroed and
         // holds the header and `slots` slots.
-        unsafe { (Ring::bind(base, slots, slot), Ring::bind(base, slots, slot)) }
+        unsafe { (Ring::new(base, slots, slot), Ring::new(base, slots, slot)) }
     }
 
     fn word(v: u64) -> [u8; 8] {
@@ -289,6 +279,22 @@ mod tests {
     fn take(rx: &mut Ring) -> Option<u64> {
         let mut out = [0u8; 8];
         rx.deq(&mut out).then(|| u64::from_le_bytes(out))
+    }
+
+    /// The layout `struct fi_ring` in a PD's unit declares.
+    #[test]
+    fn a_ring_is_laid_out_as_the_unit_declares_it() {
+        use core::mem::{offset_of, size_of};
+        assert_eq!(
+            [
+                offset_of!(Ring, base),
+                offset_of!(Ring, slots),
+                offset_of!(Ring, idx),
+                offset_of!(Ring, slot),
+                size_of::<Ring>()
+            ],
+            [0, 8, 12, 16, 24]
+        );
     }
 
     #[test]

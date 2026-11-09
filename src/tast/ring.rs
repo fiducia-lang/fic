@@ -2,8 +2,8 @@
 //! (`filib/src/ring.rs`): a [`HEADER`] of the two published indices, then
 //! as many slots of the payload's size as fit, at most [`MAX_SLOTS`]. The
 //! ring is sized here, where the payload's size is known, so a channel
-//! whose region holds no slot is an error at the channel and filib only
-//! ever binds a ring with one.
+//! whose region holds no slot is an error at the channel, and the C
+//! backend emits each end's ring from these numbers, at least one slot.
 
 use serde::Serialize;
 

@@ -20,9 +20,9 @@
 //! no lock. The sender publishes `tail` with a release store after writing
 //! the payload and the receiver reads it with an acquire load before reading
 //! the payload; `head` the same way round, so the sender never overwrites a
-//! slot still being read. These are the orderings of the queue's proof in the
-//! C11 model (Lê, Guatto, Cohen, Pop, "Correct and Efficient Bounded FIFO
-//! Queues", SBAC-PAD 2013).
+//! slot still being read. Lamport's proof assumes sequential consistency;
+//! the queue under C11's orderings is studied by Lê, Guatto, Cohen and Pop,
+//! "Correct and Efficient Bounded FIFO Queues" (SBAC-PAD 2013).
 //!
 //! Each end keeps its own index in its own PD's [`Ring`] and only publishes
 //! a copy in the header: a slot is addressed from the private index alone,

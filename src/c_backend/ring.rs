@@ -3,8 +3,9 @@
 //! region (`via r<T>`); an unbuffered one stays a bare Microkit signal.
 //!
 //! - **Bind.** `init()` binds each buffered end to its mapping before the
-//!   machine runs: the region's `_vaddr` and `_size`, in slots of
-//!   [`STRIDE`]`(T)`. Both ends compute the stride from the same `T`.
+//!   machine runs: the region's `_vaddr`, and the ring's slot count and
+//!   size as `tast` computed them ([`Ring`](crate::tast::Ring)), the same
+//!   numbers at both ends.
 //! - **Send** `c!e`: `e` is copied into the ring, and the receiver notified
 //!   only if it was enqueued. A lost send (the ring full) notifies no one:
 //!   the receiver was already notified for the values that fill it. The
@@ -20,20 +21,18 @@
 use std::fmt::Write as _;
 
 use crate::base::{ChanId, Endpoint};
-use crate::foreign::c::header::{c_decl, c_ty};
+use crate::foreign::c::header::c_decl;
 use crate::tast::Ty;
 
 use super::names::CView;
 
-/// filib's ring calls, and a slot's size: the flag's 8 bytes (`HDR`), then
-/// the payload rounded up to 8.
+/// filib's ring calls.
 const DECLS: &str = "\
 /* A buffered channel's ring (filib): a value in and out by copy. */
-void fi_bind(uint64_t ch, void *base, size_t size, size_t stride);
+void fi_bind(uint64_t ch, void *base, uint32_t slots, size_t slot);
 bool fi_enq(uint64_t ch, const void *src, size_t len);
 bool fi_deq(uint64_t ch, void *dst, size_t len);
 bool fi_is_empty(uint64_t ch);
-#define FIC_STRIDE(T) (8u + ((sizeof(T) + 7u) & ~(size_t)7u))
 ";
 
 /// Whether `chan` is buffered.
@@ -65,7 +64,7 @@ pub(super) fn binds(names: CView<'_>) -> String {
     let mut out = String::new();
     for (chan, end, _) in names.ends() {
         let channel = names.view.chan(chan);
-        let (Some(buffer), Some(payload)) = (&channel.buffer, &channel.payload) else {
+        let (Some(buffer), Some(ring)) = (&channel.buffer, &channel.ring) else {
             continue;
         };
         let m = match end {
@@ -75,11 +74,11 @@ pub(super) fn binds(names: CView<'_>) -> String {
         let m = &names.view.tenv.mappings[m];
         let _ = writeln!(
             out,
-            "    fi_bind({}, (void *){}, {}, FIC_STRIDE({}));",
+            "    fi_bind({}, (void *){}, {}u, {}u);",
             names.c_chan(chan),
             names.c_mapping(m, "vaddr"),
-            names.c_mapping(m, "size"),
-            c_ty(names.view.tenv, payload)
+            ring.slots,
+            ring.slot
         );
     }
     out

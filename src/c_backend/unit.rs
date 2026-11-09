@@ -790,9 +790,8 @@ mod tests {
         assert!(c.contains("(void)fi_deq(o2d, &pkt, sizeof pkt);"));
         assert!(c.contains("struct Slot fic_v = pkt;"));
         assert!(c.contains("if (fi_enq(d2i, &fic_v, sizeof fic_v)) {"));
-        assert!(
-            c.contains("fi_bind(o2d, (void *)ring_a_vaddr, ring_a_size, FIC_STRIDE(struct Slot));")
-        );
+        // 0x1000 bytes: the 8-byte header, then 511 slots of the 8-byte Slot.
+        assert!(c.contains("fi_bind(o2d, (void *)ring_a_vaddr, 511u, 8u);"));
         assert!(c.contains("fic_trace(FIC_EV_SEND, d2i, 0);"));
         assert!(!c.contains("(uint64_t)(pkt)"));
     }
@@ -1093,9 +1092,7 @@ mod tests {
         let init = c.split("void init(void) {").nth(1).expect("init");
         let bind_o2d = init.find("fi_bind(o2d, ").expect("binds o2d");
         assert!(bind_o2d < init.find("fic_run(").expect("runs"));
-        assert!(
-            init.contains("fi_bind(d2i, (void *)ring_b_vaddr, ring_b_size, FIC_STRIDE(uint8_t));")
-        );
+        assert!(init.contains("fi_bind(d2i, (void *)ring_b_vaddr, 4088u, 1u);"));
         // The dispatch repeats until nothing fires; only pass one sees `ch`.
         let notified = notified_of(c);
         assert!(notified.contains("microkit_channel fic_ev = ch;"));
@@ -1124,7 +1121,7 @@ mod tests {
         ))
         .unwrap();
         let c = unit(&files, "dd.c");
-        assert!(!c.contains("fi_bind") && !c.contains("fi_enq") && !c.contains("FIC_STRIDE"));
+        assert!(!c.contains("fi_bind") && !c.contains("fi_enq"));
         assert!(!c.contains("fic_ev") && !c.contains("fic_more"));
         assert!(notified_of(c).contains("if (ch == (microkit_channel)o2d)"));
         assert!(notified_of(c).contains("fic_run(FIC_LOC_2); return;"));

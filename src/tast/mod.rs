@@ -21,6 +21,7 @@ mod fold;
 pub mod infoflow;
 mod ops;
 pub mod program;
+pub mod ring;
 mod scope;
 pub mod system;
 pub mod ty;
@@ -33,5 +34,6 @@ pub use env::{
 };
 pub use expr::{Call, Expr, ExprKind};
 pub use program::{Bodies, Body, EventBody, ProcBody};
+pub use ring::Ring;
 pub use ty::{ArrayLen, FfnSig, Ty};
 pub use view::ProgramView;

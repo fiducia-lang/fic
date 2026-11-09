@@ -431,6 +431,7 @@ dependencies = [
  "clap",
  "criterion",
  "derive_more",
+ "filib",
  "microkit-tool",
  "num-bigint",
  "num-traits",

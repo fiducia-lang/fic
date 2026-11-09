@@ -2,10 +2,12 @@
 //! where the machine sends and receives. A channel is buffered when it has a
 //! region (`via r<T>`); an unbuffered one stays a bare Microkit signal.
 //!
-//! - **Bind.** `init()` binds each buffered end to its mapping before the
-//!   machine runs: the region's `_vaddr`, and the ring's slot count and
+//! - **Ring.** Each buffered end is a static `struct fi_ring`, complete
+//!   before the PD runs: its mapping's vaddr, and the ring's slot count and
 //!   size as `tast` computed them ([`Ring`](crate::tast::Ring)), the same
-//!   numbers at both ends.
+//!   numbers at both ends. Nothing binds it at run time, and the ring calls
+//!   take it by pointer, so a call names a ring the unit defines or does
+//!   not compile.
 //! - **Send** `c!e`: `e` is copied into the ring, and the receiver notified
 //!   only if it was enqueued. A lost send (the ring full) notifies no one:
 //!   the receiver was already notified for the values that fill it. The
@@ -26,14 +28,20 @@ use crate::tast::Ty;
 
 use super::names::CView;
 
-/// filib's ring calls.
+/// filib's ring and its calls: `struct fi_ring` is filib's `Ring`, laid
+/// out as its `#[repr(C)]` says.
 const DECLS: &str = "\
 /* A buffered channel's ring (filib): a value in and out by copy. */
-void fi_bind(uint64_t ch, void *base, uint32_t slots, size_t slot);
-bool fi_enq(uint64_t ch, const void *src, size_t len);
-bool fi_deq(uint64_t ch, void *dst, size_t len);
-bool fi_is_empty(uint64_t ch);
+struct fi_ring { void *base; uint32_t slots; uint32_t idx; size_t slot; };
+bool fi_enq(struct fi_ring *r, const void *src, size_t len);
+bool fi_deq(struct fi_ring *r, void *dst, size_t len);
+bool fi_is_empty(const struct fi_ring *r);
 ";
+
+/// The C name of `chan`'s ring at this program's end.
+fn ring_of(names: CView<'_>, chan: ChanId) -> String {
+    format!("fic_ring_{}", names.c_chan(chan))
+}
 
 /// Whether `chan` is buffered.
 pub(super) fn buffered(names: CView<'_>, chan: ChanId) -> bool {
@@ -49,19 +57,10 @@ pub(super) fn receives(names: CView<'_>) -> Vec<String> {
         .collect()
 }
 
-/// The ring calls' prototypes, if the program has a buffered end.
+/// The ring calls' prototypes and this program's rings, one per buffered
+/// end, if it has one.
 pub(super) fn decls(names: CView<'_>) -> String {
-    let any = names.ends().any(|(chan, _, _)| buffered(names, chan));
-    if any {
-        format!("{DECLS}\n")
-    } else {
-        String::new()
-    }
-}
-
-/// `fi_bind` for each buffered end, to run first in `init()`.
-pub(super) fn binds(names: CView<'_>) -> String {
-    let mut out = String::new();
+    let mut rings = String::new();
     for (chan, end, _) in names.ends() {
         let channel = names.view.chan(chan);
         let (Some(buffer), Some(ring)) = (&channel.buffer, &channel.ring) else {
@@ -73,15 +72,20 @@ pub(super) fn binds(names: CView<'_>) -> String {
         };
         let m = &names.view.tenv.mappings[m];
         let _ = writeln!(
-            out,
-            "    fi_bind({}, (void *){}, {}u, {}u);",
-            names.c_chan(chan),
-            names.c_mapping(m, "vaddr"),
+            rings,
+            "static struct fi_ring {} = {{ (void *){:#x}, {}u, 0u, {}u }}; /* in `{}` */",
+            ring_of(names, chan),
+            m.vaddr,
             ring.slots,
-            ring.slot
+            ring.slot,
+            m.name
         );
     }
-    out
+    if rings.is_empty() {
+        String::new()
+    } else {
+        format!("{DECLS}{rings}\n")
+    }
 }
 
 /// `c!e` on a buffered channel: copy `val`, a C expression of the payload
@@ -95,18 +99,19 @@ pub(super) fn send(
     scalar: bool,
 ) -> String {
     let channel = names.c_chan(chan);
+    let ring = ring_of(names, chan);
     let notify = format!("microkit_notify((microkit_channel){channel});");
     // An array is its own address, and has no value to hold.
     if matches!(payload, Ty::Array { .. }) {
         return format!(
             "fic_trace(FIC_EV_SEND, {channel}, 0);\n\
-             if (fi_enq({channel}, &({val}), sizeof({val}))) {{\n    {notify}\n}}\n"
+             if (fi_enq(&{ring}, &({val}), sizeof({val}))) {{\n    {notify}\n}}\n"
         );
     }
     let seen = if scalar { "(uint64_t)fic_v" } else { "0" };
     format!(
         "{{\n    {} = {val};\n    fic_trace(FIC_EV_SEND, {channel}, {seen});\n    \
-         if (fi_enq({channel}, &fic_v, sizeof fic_v)) {{\n        {notify}\n    }}\n}}\n",
+         if (fi_enq(&{ring}, &fic_v, sizeof fic_v)) {{\n        {notify}\n    }}\n}}\n",
         c_decl(names.view.tenv, payload, "fic_v")
     )
 }
@@ -114,16 +119,16 @@ pub(super) fn send(
 /// `c?x` on a buffered channel: the head copied into `binder`, a C
 /// variable of the payload type, or dropped if `c?` binds none.
 pub(super) fn recv(names: CView<'_>, chan: ChanId, binder: Option<&str>) -> String {
-    let channel = names.c_chan(chan);
+    let ring = ring_of(names, chan);
     match binder {
-        Some(var) => format!("(void)fi_deq({channel}, &{var}, sizeof {var});\n"),
+        Some(var) => format!("(void)fi_deq(&{ring}, &{var}, sizeof {var});\n"),
         None => {
-            format!("{{\n    uint8_t fic_sink;\n    (void)fi_deq({channel}, &fic_sink, 0);\n}}\n")
+            format!("{{\n    uint8_t fic_sink;\n    (void)fi_deq(&{ring}, &fic_sink, 0);\n}}\n")
         }
     }
 }
 
 /// The arm's test for a receive on a buffered channel.
 pub(super) fn ready(names: CView<'_>, chan: ChanId) -> String {
-    format!("!fi_is_empty({})", names.c_chan(chan))
+    format!("!fi_is_empty(&{})", ring_of(names, chan))
 }

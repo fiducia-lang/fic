@@ -31,9 +31,9 @@ notification, and the generated `notified` repeats until the ring is empty:
 that is why all five arrive.
 
 With the ring full a send is lost and the sender goes on, as CoreFi's Loss
-rule says; a receive on an empty ring waits. This ring holds 256 values (a
-4 KiB page of 16-byte slots), so the demo does not reach Loss; the ring's own
-unit tests do.
+rule says; a receive on an empty ring waits. This ring holds 511 values (a
+4 KiB page: the 8-byte header, then 8-byte slots), so the demo does not reach
+Loss; the ring's own unit tests do.
 
 `ack` is a signal `rx` never sends. Microkit requires every PD's `notified` to
 start with a receive, and `tx` has no other channel to receive on; the two

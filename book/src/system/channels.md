@@ -94,6 +94,11 @@ names must match exactly; typing resolves each event back to the declared
 send or receive there (either end may do both on a `<->` channel), and
 that the value matches the payload type.
 
+Channel events are the only way to a channel. Imported C or Pancake cannot
+call the ring behind a buffered channel: in a `.c` import the ring is not
+yet declared, and a separate driver or Pancake object that calls it fails
+to link.
+
 See [Event Declarations → Channel events](../items/event-blocks.md#channel-events)
 for the inline event grammar and [Process Definitions](../items/process-blocks.md)
 for how channel events sit in a process expression.
@@ -111,10 +116,6 @@ for the check and its error.
 
 ## Limitations
 
-- A struct payload types the receive binder in the generated C, but the
-  payload **transport** (the ring copy through the backing region) is not
-  generated yet — it is an explicit follow-up under the data-diode case
-  study (#201). The generated code marks the pending copy with a comment.
 - The `Sync` modifier rejects bidirectional `<->` syntactically; sync
   bidirectional channels would require a richer call/reply protocol than
   the current implementation supports.

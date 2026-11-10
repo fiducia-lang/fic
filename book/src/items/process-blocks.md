@@ -74,8 +74,9 @@ proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }
 - **`@bind` is authoritative for entry-point selection.** The C backend
   and the UPPAAL lowering pick kernel entry points by binding, not by
   process name: the `microkit.init`-bound process becomes `init()` (the
-  boot body) and the `microkit.notified`-bound process becomes the
-  `notified()` event loop.
+  boot body), the `microkit.notified`-bound process becomes the
+  `notified()` event loop, and a `microkit.protected`-bound process
+  becomes `protected()`, which answers a `Sync` channel's call.
 - The process bound to `microkit.notified`, if it receives at all, must be
   *receive-headed*: every path at its head, through `[]`, the left of `;` and a helper's body,
   begins with a receive (`c?x`) or an IRQ await (`irq?N`), with no guard
@@ -89,8 +90,11 @@ proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }
   Microkit — Microkit invokes both on every PD, and the front end
   reports a PD that lacks one whatever the output (`--check`, `--emit=xta`,
   `--emit=c`, an image). See [Boot Initialisation](init-process.md) and
-  [Entry Points](../semantics/entry-points.md). Other platform entry points
-  are optional.
+  [Entry Points](../semantics/entry-points.md). `microkit.protected` is
+  bound exactly when a `Sync` channel ends at the PD, and its process is
+  receive-headed on those channels and runs to completion (see
+  [Well-Formedness](../checks/well-formedness.md#a-sync-channel-is-received-in-protected)).
+  Other platform entry points are optional.
 - **Each entry point binds at most one process.** Two processes both
   `@bind(microkit.notified)` is an error — resolution rejects the second
   rather than silently keeping the first.

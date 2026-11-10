@@ -1,11 +1,13 @@
 # Well-Formedness
 
-After typing, `fic` checks four structural conditions that no typing rule
+After typing, `fic` checks five structural conditions that no typing rule
 expresses. Each one is a property the later stages rely on, and each is
 reported with the declaration it concerns. They are the checks of the
 CoreFi paper's well-formedness, restricted to what a program text can
 violate: **WF2** over the whole system, and three conditions on process
-bodies. (WF1 and the rest of WF3 are not checked here.)
+bodies. The fifth, where a `Sync` channel is received, is the platform's:
+Microkit's protected procedure call. (WF1 and the rest of WF3 are not
+checked here.)
 
 > **A placeholder.** Well-formedness checking is still under research. The
 > checks below are what `fic` enforces today; which conditions the language
@@ -111,8 +113,33 @@ anywhere: it tests its ring, which the generated `notified` does on every
 pass, whichever channel notified. The echo server's copier takes a frame at
 the head and then waits for a free client buffer this way.
 
+## A `Sync` channel is received in `protected`
+
+A send on a `Sync` channel is a protected procedure call, which the kernel
+answers by invoking the receiver's `protected` and makes the caller wait on
+until it returns. So these are errors, not warnings: the C has no lowering
+for any of them.
+
+- The process bound to `microkit.protected` begins, on every path, with an
+  unguarded receive on a `Sync` channel (`c?`), one branch per channel.
+- Nothing after its head receives or awaits an interrupt: it runs to its
+  end without waiting.
+- `init` and `notified` never receive a `Sync` channel, since its call
+  does not notify.
+
+```text
+@bind(microkit.protected)
+proc Serve() { req? -> serve -> Serve(); }    // accepted
+@bind(microkit.protected)
+proc Serve() { req? -> done? -> Skip; }       // rejected: waits after the head
+@bind(microkit.notified)
+proc Notified() { req? -> Notified(); }       // rejected: `req` is Sync
+```
+
 ## Where the checks run
 
-`fic --check` runs all four after typing, and every backend assumes them.
+`fic --check` runs all five after typing, and every backend assumes them.
 The process-body checks run first, then the entry-point binding, the
-contract read and [information flow](information-flow.md); WF2 runs last.
+contract read and [information flow](information-flow.md); WF2 runs last
+among them. The `Sync` receive check reads the graphs, so it runs once they
+are built, beside the receive and choice checks.

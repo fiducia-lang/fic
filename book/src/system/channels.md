@@ -63,11 +63,16 @@ point. `c!` notifies the other end; `c?` is enabled when the PD was
 notified on `c`. Notifications do not queue: several sends before the
 receiver runs wake it once.
 
-A `Sync` channel is declared synchronous: the sender calls the receiver,
-as a protected procedure call from the lower-priority PD to the higher,
-and the receiver's end is marked `pp` in the SDF. The C backend sends it
-as a notification today; the call, and carrying a value with it, are
-[#602](https://github.com/fiducia-lang/fic/issues/602).
+A `Sync` channel is a protected procedure call from the lower-priority
+PD to the higher: `c!` is `microkit_ppcall`, and the sender waits while
+the receiver's `@bind(microkit.protected)` process handles `c?` and runs
+to its end (see [Entry Points](../semantics/entry-points.md)). The
+sender's end is marked `pp` in the SDF. It carries no value yet, and the
+reply is empty: carrying a value is
+[#602](https://github.com/fiducia-lang/fic/issues/602), a reply
+[#625](https://github.com/fiducia-lang/fic/issues/625). The UPPAAL model
+does not cover it yet: `--emit=xta` refuses a PD that binds `protected`
+([#355](https://github.com/fiducia-lang/fic/issues/355)).
 
 ## Examples
 

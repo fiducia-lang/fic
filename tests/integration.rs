@@ -165,17 +165,18 @@ fn test_emit_tast_json() {
         serde_json::from_slice(&output.stdout).expect("Output is not valid JSON");
     let tenv = &json["tenv"];
 
-    // `struct Frame { len: uint16; data: uint8[2048]; }`, packed.
+    // `struct Frame { len: uint16; origin: uint8; data: uint8[2048]; }`, C's
+    // layout: 2051 bytes, padded to uint16's 2.
     let frame = &tenv["structs"][0];
     assert_eq!(frame["name"], "Frame");
-    assert_eq!(frame["size"], 2050);
+    assert_eq!(frame["size"], 2052);
     let offsets: Vec<u64> = frame["fields"]
         .as_array()
         .expect("fields")
         .iter()
         .map(|f| f["offset"].as_u64().expect("offset"))
         .collect();
-    assert_eq!(offsets, vec![0, 2]);
+    assert_eq!(offsets, vec![0, 2, 3]);
     // `Chan o2d = eth_outer --> dd via eth_outer_output<Frame>`: Σ(o2d) =
     // Frame, eth_outer sending and dd receiving.
     let o2d = &tenv["chans"][0];

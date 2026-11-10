@@ -42,7 +42,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use anyhow::{bail, Result};
 
-use crate::ast::{ChannelKind, PrimitiveType, ProtectionDomainDecl};
+use crate::ast::{ChannelKind, IrqKind, PrimitiveType, ProtectionDomainDecl};
 use crate::base::{BodyVarKind, ChanId, PdId, StructId};
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
 use crate::ccfg::system::{Orchestration, System};
@@ -52,12 +52,12 @@ use crate::tast::{Channel, Comm, Event, ProgramView, Tast, Ty, TyEnv};
 use crate::ty::value::ConstValue;
 
 use super::contract::{pancake_function, Contracts};
-use super::queue;
 use super::xta::{
     ArrayDim, DeclId, Declarator, Expr, Field, FieldInit, GlobalDecl, Initializer, Instantiation,
     Location, LocationKind, Nta, ProcLocalDecl, Template, Transition, Type, TypeDef, TypeExpr,
     VarDecl, KEYWORDS,
 };
+use super::{irq, queue};
 
 /// What the model leaves out, refused rather than verified away: a
 /// `protected` process, the receiving end of a `Sync` channel's call
@@ -103,6 +103,8 @@ pub fn transpile(tast: &Tast, ccfg: &System, contracts: &ContractTable) -> Nta {
     }
     nta.global_declarations
         .extend(queue::decls(tenv, &ccfg.rings));
+    let irqs = irq::awaited(ccfg);
+    nta.global_declarations.extend(irq::decls(&irqs));
 
     // Pass 1: channels → global declarations.
     for ch in tenv.chans.iter() {
@@ -127,6 +129,16 @@ pub fn transpile(tast: &Tast, ccfg: &System, contracts: &ContractTable) -> Nta {
 
     nta.system_processes.push(ch_instance);
     nta.templates.push(ch_template);
+    if let Some(environment) = irq::environment(&irqs) {
+        nta.instances.push(Instantiation {
+            name: "environment".to_owned(),
+            params: Vec::new(),
+            template: environment.name.clone(),
+            args: Vec::new(),
+        });
+        nta.system_processes.push("environment".to_owned());
+        nta.templates.push(environment);
+    }
 
     nta
 }
@@ -541,9 +553,19 @@ fn transpile_edge(
             return vec![t];
         }
     }
-    let (sync, mut update) = match &edge.label {
-        None | Some(Label::Hang) => (None, None),
-        Some(Label::Event(event)) => transpile_event(names, event),
+    let (guard, sync, mut update) = match &edge.label {
+        Some(Label::Event(Event::Irq {
+            irq,
+            kind: IrqKind::Await,
+        })) => {
+            let (g, u) = irq::take(*irq, guard);
+            (Some(g), None, Some(u))
+        }
+        None | Some(Label::Hang) => (guard, None, None),
+        Some(Label::Event(event)) => {
+            let (sync, update) = transpile_event(names, event);
+            (guard, sync, update)
+        }
     };
     if edge.blocks() && !received.is_empty() {
         let wake = format!("{} = true", queue::AWAKE);

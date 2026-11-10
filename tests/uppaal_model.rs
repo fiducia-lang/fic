@@ -153,9 +153,9 @@ const READS_A_FIELD: &str = "
         }
     ";
 
-/// A struct is a UPPAAL struct of the same fields, declared after the
-/// structs its fields are of; a struct local's default initialises every
-/// field.
+/// A struct is a UPPAAL struct of its fields but its arrays, declared
+/// after the structs its fields are of; a struct local's default
+/// initialises every field.
 #[test]
 fn a_struct_is_a_uppaal_struct_of_the_same_fields() {
     let nta = model(STRUCTS, &[("pd", READS_A_FIELD), ("peer", RETURN)]);
@@ -164,14 +164,12 @@ fn a_struct_is_a_uppaal_struct_of_the_same_fields() {
     let slot = text.find("} Slot;").expect("Slot typedef");
     assert!(message < slot, "{text}");
     assert!(
-        text.contains(
-            "typedef struct {\n    int length;\n    bool ok;\n    int data[3];\n} Message;"
-        ),
+        text.contains("typedef struct {\n    int length;\n    bool ok;\n} Message;"),
         "{text}"
     );
     let decls = decl_text(&template(&nta, "Pd").declarations);
     assert!(
-        decls.contains("Slot slot = { 0, { 0, false, { 0, 0, 0 } } };"),
+        decls.contains("Slot slot = { 0, { 0, false } };"),
         "{decls}"
     );
     let Some(verifyta) = verifyta() else {

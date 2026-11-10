@@ -1,0 +1,11 @@
+// `ping` is declared only if `<decl.h>` is found, which only an extra
+// include directory (`fic -I`) holds.
+import "c/api.h" as api;
+
+evt go: api.ping();
+
+@bind(microkit.init)
+proc Init() { go -> Skip; }
+
+@bind(microkit.notified)
+proc Notified() { Skip; }

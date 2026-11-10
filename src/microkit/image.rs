@@ -35,11 +35,20 @@ pub struct Image {
     sdk: Sdk,
     /// The kernel configuration, which [`super::to_sdf`] reads.
     pub config: Config,
+    /// Searched after the project's own include path (`fic -I`).
+    includes: Vec<PathBuf>,
 }
 
 impl Image {
-    /// The target for `board` and `profile`, the image written to `out`.
-    pub fn configure(project: &Path, board: String, profile: String, out: PathBuf) -> Result<Self> {
+    /// The target for `board` and `profile`, the image written to `out`;
+    /// C is compiled with `includes` after the project's include path.
+    pub fn configure(
+        project: &Path,
+        board: String,
+        profile: String,
+        out: PathBuf,
+        includes: Vec<PathBuf>,
+    ) -> Result<Self> {
         let build = project.join("build");
         let args = Args {
             sdf_path: PathBuf::new(),
@@ -62,6 +71,7 @@ impl Image {
             args,
             sdk,
             config,
+            includes,
         })
     }
 
@@ -92,7 +102,8 @@ impl Image {
         );
 
         let include = project.join(INCLUDE_DIR);
-        let include_dirs = [project, &include, &gen_dir];
+        let mut include_dirs = vec![project, include.as_path(), gen_dir.as_path()];
+        include_dirs.extend(self.includes.iter().map(PathBuf::as_path));
         let mut compiled = HashSet::new();
         // `unit_names` keeps two import sets with the same stems
         // (`a/x.pnk`, `b/x.pnk`) in separate files.

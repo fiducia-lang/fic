@@ -113,7 +113,7 @@ fn include_dir(demo: &str) -> PathBuf {
 fn load_foreign(demo: &str) -> ForeignModules {
     let include = include_dir(demo);
     let rawast = parse_project(demo);
-    load(&demo_dir(demo), &include, &rawast).expect("libclang")
+    load(&demo_dir(demo), &include, &[], &rawast).expect("libclang")
 }
 
 /// Checkpoint `load`: `foreign::load` over the parsed programs, as the
@@ -124,11 +124,11 @@ fn bench_checkpoint_load(c: &mut Criterion) {
     let dir = demo_dir(DEMO);
     let include = include_dir(DEMO);
     let rawast = parse_project(DEMO);
-    let (_, peak) = measure_memory(|| load(&dir, &include, &rawast).expect("libclang"));
+    let (_, peak) = measure_memory(|| load(&dir, &include, &[], &rawast).expect("libclang"));
     print_peak("load", peak);
 
     c.bench_function(&format!("checkpoint: load ({DEMO})"), |b| {
-        b.iter(|| load(&dir, &include, black_box(&rawast)).expect("libclang"));
+        b.iter(|| load(&dir, &include, &[], black_box(&rawast)).expect("libclang"));
     });
 }
 

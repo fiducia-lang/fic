@@ -60,14 +60,20 @@ pub fn parse(
 /// Load every import of `rawast`'s programs, one libclang for all its C
 /// files, then record each program's files ([`ForeignModules::bind`]). A C
 /// file is read with the include path the image build compiles it with: the
-/// project directory `dir`, then `include`.
+/// project directory `dir`, then `include`, then `extra`.
 ///
 /// # Errors
 ///
 /// A missing or unreadable file, or one its reader rejects, reported at the
 /// `import` that names it.
-pub fn load(dir: &Path, include: &Path, rawast: &RawAst) -> Result<ForeignModules> {
-    let includes = [dir.to_path_buf(), include.to_path_buf()];
+pub fn load(
+    dir: &Path,
+    include: &Path,
+    extra: &[PathBuf],
+    rawast: &RawAst,
+) -> Result<ForeignModules> {
+    let mut includes = vec![dir.to_path_buf(), include.to_path_buf()];
+    includes.extend_from_slice(extra);
     let c = c::Libclang::default();
     let mut modules = ForeignModules::new();
     let pds = rawast.system.protection_domains.iter();

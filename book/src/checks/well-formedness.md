@@ -28,11 +28,11 @@ cycle and passes.
 
 WF2 is a structural over-approximation: it also rejects programs that are
 deadlock-free under a fair scheduler. When deadlock-freedom is established
-another way, typically by model-checking the emitted UPPAAL model with
-`fire verify`, skip the check with `--allow-wf2-cycles` (or
+another way, typically by model-checking the UPPAAL model `fire build`
+writes with `fire verify`, skip the check with `--allow-wf2-cycles` (or
 `allow_wf2_cycles = true` under `[run.target]` in `fire.toml`). The
-`pingpong` and `pingpongpan` demos do exactly this, and their `.q` files
-state the deadlock property instead.
+`pingpong` and `pingpongpan` demos do exactly this, and their
+`spec/*.q` files state the deadlock property instead.
 
 ## Tail recursion
 

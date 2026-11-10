@@ -16,6 +16,8 @@
 use core::ptr::copy_nonoverlapping;
 use core::sync::atomic::{fence, AtomicU32, Ordering};
 
+use crate::index::{advance, held, slot};
+
 /// Bytes before the first slot.
 pub const HEADER: usize = 16;
 
@@ -66,7 +68,7 @@ impl Ring {
     pub(crate) fn is_full(&self) -> bool {
         let tail = self.index(TAIL).load(Ordering::Relaxed);
         let head = self.index(HEAD).load(Ordering::Acquire);
-        self.len(tail, head) >= self.capacity
+        held(self.capacity, tail, head) >= self.capacity
     }
 
     /// Receiver: a receive would block.
@@ -74,7 +76,7 @@ impl Ring {
     pub(crate) fn is_empty(&self) -> bool {
         let head = self.index(HEAD).load(Ordering::Relaxed);
         let tail = self.index(TAIL).load(Ordering::Acquire);
-        self.len(tail, head) == 0
+        held(self.capacity, tail, head) == 0
     }
 
     /// Sender: enqueue `src`, cut to a slot; `false` if lost.
@@ -87,7 +89,7 @@ impl Ring {
         // SAFETY: not full, so the slot is the sender's until `tail` moves.
         unsafe { copy_nonoverlapping(src.as_ptr(), self.msg_at(tail), n) };
         self.index(TAIL)
-            .store(self.advance(tail), Ordering::Release);
+            .store(advance(self.capacity, tail), Ordering::Release);
         true
     }
 
@@ -101,7 +103,7 @@ impl Ring {
         // SAFETY: not empty, so the slot is the receiver's until `head` moves.
         unsafe { copy_nonoverlapping(self.msg_at(head), dst.as_mut_ptr(), n) };
         self.index(HEAD)
-            .store(self.advance(head), Ordering::Release);
+            .store(advance(self.capacity, head), Ordering::Release);
         true
     }
 
@@ -123,28 +125,6 @@ impl Ring {
         false
     }
 
-    const fn wrap(&self) -> u32 {
-        2 * self.capacity
-    }
-
-    /// `(tail − head) mod 2N`, by a compare.
-    const fn len(&self, tail: u32, head: u32) -> u32 {
-        if tail >= head {
-            tail - head
-        } else {
-            tail.wrapping_add(self.wrap()).wrapping_sub(head)
-        }
-    }
-
-    /// `(i + 1) mod 2N`, by a compare.
-    const fn advance(&self, i: u32) -> u32 {
-        if i >= self.wrap() - 1 {
-            0
-        } else {
-            i + 1
-        }
-    }
-
     #[allow(clippy::cast_ptr_alignment, reason = "`new`: aligned to 4")]
     fn index(&self, offset: usize) -> &AtomicU32 {
         // SAFETY: an aligned word of the header (`new`).
@@ -153,7 +133,7 @@ impl Ring {
 
     /// The slot of `index`, mod `N`.
     fn msg_at(&self, index: u32) -> *mut u8 {
-        let k = (index % self.capacity) as usize;
+        let k = slot(self.capacity, index) as usize;
         // SAFETY: `k < capacity`, in the region (`new`).
         unsafe { self.base_address.add(HEADER + k * self.slot_size) }
     }

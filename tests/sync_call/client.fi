@@ -7,7 +7,7 @@ evt back: {
 }
 
 @bind(microkit.init)
-proc Init() { req! -> back -> Skip; }
+proc Init() { req! -> back -> req! -> back -> Skip; }
 
 @bind(microkit.notified)
 proc Notified() { Skip; }

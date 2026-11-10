@@ -416,13 +416,19 @@ pub(super) fn type_ref(ty: &Type, names: &Names<'_>) -> Result<TypeRef, String> 
         },
         Type::Array { elem, size } => TypeRef::Array {
             elem: Box::new(type_ref(elem, names)?),
-            len: match size {
-                ArraySize::Lit(n) => ArrayLen::Lit(*n),
-                ArraySize::Named(c) => match names.consts.get(c.as_str()) {
-                    Some(&id) => ArrayLen::Const(id),
-                    None => return Err(format!("constant '{c}' is not declared")),
-                },
-            },
+            len: array_len(size, names)?,
+        },
+    })
+}
+
+/// Resolve a count written as a literal or a const's name: an array's
+/// length, a ring's capacity.
+pub(super) fn array_len(size: &ArraySize, names: &Names<'_>) -> Result<ArrayLen, String> {
+    Ok(match size {
+        ArraySize::Lit(n) => ArrayLen::Lit(*n),
+        ArraySize::Named(c) => match names.consts.get(c.as_str()) {
+            Some(&id) => ArrayLen::Const(id),
+            None => return Err(format!("constant '{c}' is not declared")),
         },
     })
 }

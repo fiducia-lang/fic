@@ -7,7 +7,7 @@ use serde::Serialize;
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
 
-use super::types::Type;
+use super::types::{ArraySize, Type};
 
 /// Backing memory buffer for an async channel (`via buf<Type>`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -17,6 +17,9 @@ pub struct ChannelBuffer {
     /// The slot type, `Σ(c)`: what the channel carries. Every buffer
     /// names one; a raw buffer is `via buf<byte>`.
     pub payload: Type,
+    /// The ring's capacity, `via buf<T, N>`; without one, as many slots as
+    /// fit in the region.
+    pub capacity: Option<ArraySize>,
 }
 
 /// Channel declaration connecting two protection domains.

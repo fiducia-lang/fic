@@ -45,7 +45,7 @@ use super::recovery::parse_with_recovery;
 use winnow::ascii::dec_uint;
 
 use super::lexer::{hex, identifier, keyword, offset, reserved, symbol, ws, Input, PResult};
-use super::types::{parse as parse_type, security_label};
+use super::types::{array_size, parse as parse_type, security_label};
 
 // ============================================================================
 // Declaration Parsers — Memory Region / Protection Domain / System
@@ -202,10 +202,13 @@ fn async_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
                 (reserved(keyword::VIA), ws),
                 cut_err(seq!(ChannelBuffer {
                     region: identifier.map(str::to_string),
-                    payload: delimited(('<', ws), parse_type, (ws, '>')),
+                    _: ('<', ws),
+                    payload: parse_type,
+                    capacity: opt(preceded((ws, ',', ws), array_size)),
+                    _: (ws, '>'),
                 }))
                 .context(StrContext::Expected(StrContextValue::Description(
-                    "a buffer and its payload type: `via region<T>`",
+                    "a buffer, its payload type and optionally its capacity: `via region<T>` or `via region<T, N>`",
                 ))),
             ))
                 .context(StrContext::Label("channel buffer")),
@@ -366,7 +369,7 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::{ExprKind, PrimitiveType, Type};
+    use crate::ast::{ArraySize, ExprKind, PrimitiveType, Type};
     use winnow::stream::LocatingSlice;
 
     // --- MemoryRegion ---
@@ -583,6 +586,34 @@ mod tests {
     }
 
     #[test]
+    fn a_buffer_may_declare_its_capacity() {
+        for (input, capacity) in [
+            (
+                "Chan c = pd1 --> pd2 via buf<Buf, 512>;",
+                ArraySize::Lit(512),
+            ),
+            (
+                "Chan c = pd1 --> pd2 via buf< Buf ,NUM_BUFFERS >;",
+                ArraySize::Named("NUM_BUFFERS".to_string()),
+            ),
+        ] {
+            let mut remaining = LocatingSlice::new(input);
+            let r = async_channel_decl(&mut remaining).unwrap();
+            assert_eq!(
+                r.buffer,
+                Some(ChannelBuffer {
+                    region: "buf".to_string(),
+                    payload: Type::Struct("Buf".to_string()),
+                    capacity: Some(capacity),
+                }),
+                "{input}"
+            );
+        }
+        let mut remaining = LocatingSlice::new("Chan c = pd1 --> pd2 via buf<Buf, >;");
+        assert!(async_channel_decl(&mut remaining).is_err());
+    }
+
+    #[test]
     fn test_parse_async_channel_typed_buffer_primitive() {
         let input = "Chan c = pd1 --> pd2 via buf<uint32>;";
         let mut remaining = LocatingSlice::new(input);
@@ -592,6 +623,7 @@ mod tests {
             Some(ChannelBuffer {
                 region: "buf".to_string(),
                 payload: Type::Primitive(PrimitiveType::UInt32),
+                capacity: None,
             })
         );
     }
@@ -606,6 +638,7 @@ mod tests {
             Some(ChannelBuffer {
                 region: "ring_buf".to_string(),
                 payload: Type::Struct("Packet".to_string()),
+                capacity: None,
             })
         );
     }

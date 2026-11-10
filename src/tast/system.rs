@@ -18,7 +18,7 @@ use crate::rast::{self, Env};
 use super::expr::expr;
 use super::fold::fold;
 use super::scope::{Scope, Site};
-use super::ty::{align_of, lower, size_of, Values};
+use super::ty::{align_of, array_len, lower, size_of, Values};
 use super::{Channel, Const, Field, Struct};
 
 /// Type and fold every const, in declaration order; `None` for one that
@@ -191,14 +191,22 @@ pub(super) fn type_channels(
                 Some(b) => lower(&b.payload, values, env).map(Some),
                 None => Ok(None),
             };
-            match payload {
-                Ok(payload) => Some(Channel {
+            let capacity = ch
+                .buffer
+                .as_ref()
+                .and_then(|b| b.capacity.as_ref())
+                .map(|n| array_len(n, values, env).map(|n| n.len))
+                .transpose()
+                .map_err(|m| format!("capacity: {m}"));
+            match payload.and_then(|p| capacity.map(|c| (p, c))) {
+                Ok((payload, capacity)) => Some(Channel {
                     name: ch.name.clone(),
                     kind: ch.kind,
                     sender: ch.sender,
                     receiver: ch.receiver,
                     payload,
                     buffer: ch.buffer.clone(),
+                    capacity,
                     span: ch.span.clone(),
                 }),
                 Err(m) => {

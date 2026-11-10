@@ -39,7 +39,8 @@ _Static_assert(sizeof(struct Slot) == 12, "fic: struct Slot layout");
 ```
 
 A Fiducia struct has C's layout on the target: each field at its natural
-alignment, padding included. The assertion makes a C compiler that would
+alignment, padding included; an `@attr(packed)` struct is declared
+`struct __attribute__((packed)) Name`, with no padding. The assertion makes a C compiler that would
 lay the struct out differently fail the build, rather than disagree
 silently with the model.
 

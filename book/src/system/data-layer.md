@@ -1,7 +1,8 @@
 # Data Layer: Structs and Constants
 
 ```text
-StructDecl ::= 'struct' ident '{' Field* '}'
+StructDecl ::= Attr? 'struct' ident '{' Field* '}'
+Attr       ::= '@attr' '(' 'packed' (',' 'packed')* ')'
 Field      ::= ident ':' Type ';'
 Type       ::= BaseType ('[' ArrayLen ']')?
 BaseType   ::= ScalarType | ident            // ident names a declared struct
@@ -51,6 +52,12 @@ const RING_BYTES: int = 64 * sizeof(Packet);
   b: uint16; }` is 16 bytes with `b` at 8. The generated headers assert it
   (a `_Static_assert` on each struct's size in `types.h`), so a C compiler
   that would lay the struct out differently fails the build.
+- `@attr(packed)` before `struct` packs it, as C's
+  `__attribute__((packed))`: no padding, each field right after the one
+  before, alignment 1, so `@attr(packed) struct W { a: uint8; b: uint32; }`
+  is 5 bytes with `b` at 1. A struct nested in it keeps its own padding.
+  Packing is for wire formats: a misaligned field is slower to read, and
+  on device memory or under an atomic, an aarch64 fault.
 - Struct names are usable wherever a type is expected — variable
   declarations, [typed channel buffers](channels.md) (`via buf<Packet>`),
   and `sizeof`.

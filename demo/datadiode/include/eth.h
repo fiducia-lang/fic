@@ -21,8 +21,8 @@ int64_t eth_poll(void);
  * 2 ARP request for us, 3 ICMP echo request for us. */
 int64_t eth_pkt_kind(void);
 
-/* Push the current frame onto o2d. */
-void eth_stage_forward(void);
+/* The current frame, to send on o2d. */
+struct Frame eth_frame(void);
 
 /* Build the ARP/ping reply for the current frame; returns its length. */
 uint16_t eth_make_reply(void);
@@ -30,7 +30,7 @@ uint16_t eth_make_reply(void);
 /* Transmit the reply built by eth_make_reply. */
 void eth_send_frame(uint16_t len);
 
-/* Transmit the payload of the d2i slot under the read cursor. */
-void eth_send_slot(struct Slot m);
+/* Transmit a frame received on d2i. */
+void eth_send_frame_value(struct Frame f);
 
 #endif /* ETH_H */

@@ -1,7 +1,6 @@
-// High-side NIC: transmits slots received on d2i; its own RX is acked
+// High-side NIC: transmits frames received on d2i; its own RX is acked
 // and dropped.
 import "include/eth.h" as eth;
-import "include/channel.h" as chan;
 import "include/util.h" as util;
 import "include/virtio_net.h" as vio;
 
@@ -21,12 +20,10 @@ evt nic_failed: dbg("FAIL virtio-net init");
 
 evt handle_irq: eth.eth_clear_irq();
 
-evt send_frame.|m: Slot|: {
-    eth.eth_send_slot(m);
+evt send_frame.|f: Frame|: {
+    eth.eth_send_frame_value(f);
     dbg("delivered");
 }
-
-evt next_msg: chan.d2i_read_next();
 
 @bind(microkit.init)
 proc Init() {
@@ -41,12 +38,12 @@ proc ReportNic() {
 @bind(microkit.notified)
 proc Notified() {
         irq?78 -> DrainNic()
-     [] d2i?m -> Deliver(m);
+     [] d2i?f -> Deliver(f);
     Notified();
 }
 
-proc Deliver(m: Slot) {
-    send_frame.m -> next_msg -> Skip;
+proc Deliver(f: Frame) {
+    send_frame.f -> Skip;
 }
 
 proc DrainNic() {

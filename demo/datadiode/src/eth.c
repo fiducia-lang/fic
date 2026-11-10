@@ -1,7 +1,5 @@
 #include "eth.h"
 
-
-#include "channel.h"
 #include "util.h"
 #include "virtio_net.h"
 
@@ -53,9 +51,12 @@ int64_t eth_pkt_kind(void)
     return cur_kind;
 }
 
-void eth_stage_forward(void)
+struct Frame eth_frame(void)
 {
-    o2d_push(cur, cur_len);
+    struct Frame f;
+    f.len = cur_len;
+    mycpy(f.data, cur, cur_len);
+    return f;
 }
 
 uint16_t eth_make_reply(void)
@@ -96,10 +97,7 @@ void eth_send_frame(uint16_t len)
     virtio_net_tx(scratch, len);
 }
 
-void eth_send_slot(struct Slot m)
+void eth_send_frame_value(struct Frame f)
 {
-    uint16_t len = d2i_current_len();
-    (void)m;
-    mycpy(scratch, d2i_payload(m), len);
-    virtio_net_tx(scratch, len);
+    virtio_net_tx(f.data, f.len);
 }

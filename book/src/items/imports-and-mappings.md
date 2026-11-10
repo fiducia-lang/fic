@@ -30,7 +30,7 @@ contract blocks are read alongside.
 
 ```text
 import "include/eth.h" as eth;     // C header; src/eth.c is linked
-import "include/channel.h" as chan; // call: chan.o2d_has_msg()
+import "include/virtio_net.h" as vio; // call: vio.virtio_net_ack()
 import "pingpong.pnk" as io;       // Pancake source — same call shape
 ```
 

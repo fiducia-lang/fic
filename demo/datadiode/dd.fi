@@ -1,33 +1,15 @@
-// Forwards slots one way, o2d → d2i.
-import "include/channel.h" as chan;
-import "include/util.h" as util;
-
+// Forwards frames one way, o2d -> d2i. A full d2i loses the frame: the Low
+// side is never back-pressured.
 @bind(microkit.init)
 proc Init() {
     ready -> Skip;
 }
 
-// One o2d notification may cover several slots: drain the ring.
 @bind(microkit.notified)
 proc Notified() {
-    o2d?pkt -> Drain(pkt);
-    Notified();
-}
-
-proc Drain(pkt: Slot) {
-        [chan.o2d_has_msg() && !chan.d2i_has_msg()] forward.pkt -> d2i!pkt -> next_msg -> Drain(pkt)
-     // d2i full: drop, never back-pressure the Low side.
-     [] [chan.o2d_has_msg() && chan.d2i_has_msg()] drop_full -> Skip
-     default Skip;
+    o2d?f -> forward -> d2i!f -> Notified();
 }
 
 evt ready: dbg("diode transport ready");
 
-evt forward.|pkt: Slot|: {
-    chan.dd_forward(pkt);
-    dbg("pass o2d -> d2i");
-}
-
-evt next_msg: chan.o2d_read_next();
-
-evt drop_full: dbg("can't pass buffer (no space for inner)");
+evt forward: dbg("pass o2d -> d2i");

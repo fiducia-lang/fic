@@ -116,20 +116,22 @@ fn test_emit_ccfg_json() {
     );
     let json: serde_json::Value =
         serde_json::from_slice(&output.stdout).expect("Output is not valid JSON");
-    // `dd`, the second PD's program: `Init`, `Notified`, `Drain`.
-    let edges = json["programs"][1]["notified"]["edges"]
+    // `eth_inner`, the third PD's program: `Init`, `ReportNic`, `Notified`,
+    // `Deliver`, `DrainNic`.
+    let edges = json["programs"][2]["notified"]["edges"]
         .as_array()
         .expect("edges");
 
-    // `o2d?pkt`, written in `Notified`: its binder is `Notified`'s local.
+    // `d2i?f`, written in `Notified`: its binder is `Notified`'s local.
     let recv = edges
         .iter()
         .find(|e| e["label"]["Event"]["Comm"]["Recv"].is_object())
         .expect("a receive");
-    assert_eq!(recv["process"], 1);
+    assert_eq!(recv["process"], 2);
     assert!(recv["label"]["Event"]["Comm"]["Recv"]["binder"].is_u64());
 
-    // `forward.pkt`, written in `Drain`: its carrier is `Drain`'s parameter.
+    // `send_frame.f`, written in `Deliver`: its carrier is `Deliver`'s
+    // parameter.
     let comp = edges
         .iter()
         .find(|e| {
@@ -138,7 +140,7 @@ fn test_emit_ccfg_json() {
                 .is_some_and(|c| !c.is_empty())
         })
         .expect("a computation with a carrier");
-    assert_eq!(comp["process"], 2);
+    assert_eq!(comp["process"], 3);
     assert_eq!(
         comp["label"]["Event"]["Comp"]["carriers"][0],
         serde_json::json!({ "Body": 0 })
@@ -163,32 +165,21 @@ fn test_emit_tast_json() {
         serde_json::from_slice(&output.stdout).expect("Output is not valid JSON");
     let tenv = &json["tenv"];
 
-    // `struct Slot { flags: uint16; seq: uint16; msg: Message; }`, packed
-    // after `struct Message { length: uint16; kind: uint16; offset: uint32; }`.
-    let slot = &tenv["structs"][1];
-    assert_eq!(slot["name"], "Slot");
-    assert_eq!(slot["size"], 12);
-    let offsets: Vec<u64> = slot["fields"]
+    // `struct Frame { len: uint16; data: uint8[2048]; }`, packed.
+    let frame = &tenv["structs"][0];
+    assert_eq!(frame["name"], "Frame");
+    assert_eq!(frame["size"], 2050);
+    let offsets: Vec<u64> = frame["fields"]
         .as_array()
         .expect("fields")
         .iter()
         .map(|f| f["offset"].as_u64().expect("offset"))
         .collect();
-    assert_eq!(offsets, vec![0, 2, 4]);
-    assert_eq!(slot["fields"][2]["ty"], serde_json::json!({ "Struct": 0 }));
-    // `const SLOT_SIZE: uint = 2 * 1024;`, folded, typed `uint64`.
-    assert_eq!(
-        tenv["consts"][0]["value"],
-        serde_json::json!({ "UInt64": 2048 })
-    );
-    assert_eq!(
-        tenv["consts"][0]["ty"],
-        serde_json::json!({ "Prim": "UInt64" })
-    );
-    // `Chan o2d = eth_outer --> dd via eth_outer_output<Slot>`: Σ(o2d) = Slot,
-    // eth_outer sending and dd receiving.
+    assert_eq!(offsets, vec![0, 2]);
+    // `Chan o2d = eth_outer --> dd via eth_outer_output<Frame>`: Σ(o2d) =
+    // Frame, eth_outer sending and dd receiving.
     let o2d = &tenv["chans"][0];
-    assert_eq!(o2d["payload"], serde_json::json!({ "Struct": 1 }));
+    assert_eq!(o2d["payload"], serde_json::json!({ "Struct": 0 }));
     // `o2d`'s ends, each with its Microkit id; the buffer maps itself at
     // each end.
     for (pd, end) in [("dd", "receiver"), ("eth_outer", "sender")] {

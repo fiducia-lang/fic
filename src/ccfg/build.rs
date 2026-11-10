@@ -1,5 +1,6 @@
 //! `tast → ccfg`: each program's entry points flattened into its graphs
-//! (`flatten.rs`), and each buffered channel's ring sized (`ring.rs`).
+//! (`flatten.rs`), each buffered channel's ring sized (`ring.rs`), and each
+//! typed `Sync` channel's message (`message.rs`).
 
 use anyhow::Result;
 
@@ -7,6 +8,7 @@ use crate::microkit::EntryPoints;
 use crate::tast::Tast;
 
 use super::flatten::to_ccfg;
+use super::message::messages;
 use super::ring::rings;
 use super::system::{Orchestration, System};
 
@@ -16,7 +18,7 @@ use super::system::{Orchestration, System};
 ///
 /// A program that does not bind both Microkit entry points (the front
 /// end rejects it first); a channel whose region holds no ring of its
-/// payload.
+/// payload; a `Sync` channel's value that does not fit its message.
 pub fn build(tast: &Tast) -> Result<System> {
     let Tast { tenv, bodies } = tast;
     let programs = bodies
@@ -34,5 +36,10 @@ pub fn build(tast: &Tast) -> Result<System> {
     if !warnings.is_empty() {
         eprintln!("{warnings}");
     }
-    Ok(System { programs, rings })
+    let messages = messages(tenv)?;
+    Ok(System {
+        programs,
+        rings,
+        messages,
+    })
 }

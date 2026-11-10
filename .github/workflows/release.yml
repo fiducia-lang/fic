@@ -37,9 +37,39 @@ jobs:
           fi
           echo "tag=${TAG}" >> $GITHUB_OUTPUT
 
+  # The PR gate does not build fic-lsp, so a front-end change can break it;
+  # it is fixed before a release, and nothing is published until it passes.
+  lsp:
+    name: fic-lsp clippy and tests
+    needs: resolve-tag
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve-tag.outputs.tag }}
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install stable --profile minimal --component clippy
+
+      - name: Add targets
+        # aarch64-unknown-none: fic's build.rs compiles filib for it.
+        run: rustup target add aarch64-unknown-none
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-lsp
+
+      - name: Clippy
+        run: cargo clippy -p fic-lsp --all-targets --locked -- -D warnings
+
+      - name: Tests
+        run: cargo test -p fic-lsp --locked
+
   build:
     name: build (${{ matrix.artifact }})
-    needs: resolve-tag
+    needs: [resolve-tag, lsp]
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -208,7 +238,7 @@ jobs:
 
   notify-failure:
     name: Notify on failure
-    needs: [resolve-tag, build, vsix, publish, publish-website]
+    needs: [resolve-tag, lsp, build, vsix, publish, publish-website]
     if: failure()
     runs-on: ubuntu-latest
     permissions:

@@ -5,7 +5,7 @@
  */
 #include <string.h>
 
-#include "copier.h"
+#include "copy.h"
 
 struct Buf copy_frame(uintptr_t to, struct Buf c, uintptr_t from, struct Buf v)
 {

@@ -1,4 +1,7 @@
+import "include/req.h" as mk;
+
 calls: int;
+r: Req;
 
 // After the call returns: the server has run.
 evt back: {
@@ -6,8 +9,10 @@ evt back: {
     dbg("back ", calls);
 }
 
+evt fill: r = mk.req_make();
+
 @bind(microkit.init)
-proc Init() { req! -> back -> req! -> back -> Skip; }
+proc Init() { req! -> back -> req! -> back -> fill -> ask!r -> back -> Skip; }
 
 @bind(microkit.notified)
 proc Notified() { Skip; }

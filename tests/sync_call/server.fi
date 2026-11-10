@@ -5,6 +5,11 @@ evt serve: {
     dbg("served ", served);
 }
 
+evt show.|q: Req|: {
+    served = served + 1;
+    dbg("asked ", q.a, " ", q.b, " ", q.c, " ", q.f);
+}
+
 @bind(microkit.init)
 proc Init() { Skip; }
 
@@ -12,4 +17,7 @@ proc Init() { Skip; }
 proc Notified() { Skip; }
 
 @bind(microkit.protected)
-proc Serve() { req? -> serve -> Serve(); }
+proc Serve() {
+    req? -> serve -> Serve()
+ [] ask?q -> show.q -> Serve();
+}

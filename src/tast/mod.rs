@@ -4,7 +4,7 @@
 //!
 //! The type sits on the node, as in `CompCert`'s Clight, never in a side
 //! table. Constants, `sizeof` and array lengths are folded here, each
-//! struct is laid out (packed, fields at their offsets), a receive binder
+//! struct is laid out (C's layout, fields at their offsets), a receive binder
 //! has its channel's payload type, and a parameter or carrier its
 //! signature's. What `rast` settled stays settled: names are ids, scopes
 //! are resolved, and `tast` repeats none of those checks.

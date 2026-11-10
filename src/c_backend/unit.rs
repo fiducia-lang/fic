@@ -807,10 +807,10 @@ mod tests {
         assert!(c.contains("if (fi_recv(o2d, &pkt, sizeof pkt)) {"));
         assert!(c.contains("struct Slot fic_v = pkt;"));
         assert!(c.contains("(void)fi_send(d2i, &fic_v, sizeof fic_v);"));
-        // 0x1000 bytes: the 16-byte header, then 510 slots of the 8-byte Slot,
-        // in the rings table at o2d's id (0).
+        // 0x1000 bytes: the 16-byte header, then 340 slots of the 12-byte
+        // Slot (msg at 4), in the rings table at o2d's id (0).
         assert!(c.contains("const struct fi_ring fic_rings[64] = {\n    [0] = { (void *)0x"));
-        assert!(c.contains(", 510u, 8u }, /* o2d in `ring_a` */"));
+        assert!(c.contains(", 340u, 12u }, /* o2d in `ring_a` */"));
         assert!(c.contains("fic_trace(FIC_EV_SEND, d2i, 0);"));
         assert!(!c.contains("(uint64_t)(pkt)"));
     }

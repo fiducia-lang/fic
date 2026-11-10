@@ -38,10 +38,10 @@ struct Slot {
 _Static_assert(sizeof(struct Slot) == 12, "fic: struct Slot layout");
 ```
 
-A Fiducia struct is **packed**: no padding between fields. The assertion
-makes a C compiler that would pad the struct differently fail the build,
-rather than disagree silently with the model. Order fields so the natural
-C layout is the packed one, as the data-diode demo does.
+A Fiducia struct has C's layout on the target: each field at its natural
+alignment, padding included. The assertion makes a C compiler that would
+lay the struct out differently fail the build, rather than disagree
+silently with the model.
 
 A constant is a `#define`, except under Frama-C, where it is a `static
 const` object so that a contract keeps the constant's name instead of its

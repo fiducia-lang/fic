@@ -5,8 +5,10 @@
 //!   unguarded receive (`c?x`) or IRQ await (`irq?N`).
 //! - **One per channel**: no two head edges receive on one channel or await
 //!   one IRQ, since which one takes the message is undecided.
-//! - **Only at the head**: no other edge receives, since no message arrives
-//!   inside the invocation.
+//! - **Only at the head**: no other edge receives a signal or awaits an
+//!   IRQ, since no notification arrives inside the invocation. A buffered
+//!   receive may: it tests its ring, which the generated `notified` does on
+//!   every pass, whichever channel notified.
 
 use crate::ast::IrqKind;
 use crate::base::{ChanId, ProcId};
@@ -70,11 +72,16 @@ impl Graph<'_> {
         }
     }
 
-    /// A receive off the head.
+    /// A signal receive or IRQ await off the head.
     pub(super) fn stray_receive(&mut self, edge: &Edge) {
         let Some(on) = Receive::of(edge) else {
             return;
         };
+        if let Receive::Chan(c) = on {
+            if self.view.chan(c).buffer.is_some() {
+                return;
+            }
+        }
         let name = self.receive_name(on);
         self.report(
             edge.process,

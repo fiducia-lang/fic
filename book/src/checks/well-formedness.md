@@ -98,6 +98,14 @@ each path at its head must begin with a receive (`c?x`) or an IRQ await
 (`irq?N`) — the kernel invokes it for a message
 ```
 
+A signal receive (`c?` on an unbuffered channel) or an IRQ await anywhere
+but the head is a warning: no notification arrives inside the invocation,
+so the handler would wait there for the next one, and any other
+notification meanwhile is dropped. A receive on a buffered channel may sit
+anywhere: it tests its ring, which the generated `notified` does on every
+pass, whichever channel notified. The echo server's copier takes a frame at
+the head and then waits for a free client buffer this way.
+
 ## Where the checks run
 
 `fic --check` runs all four after typing, and every backend assumes them.

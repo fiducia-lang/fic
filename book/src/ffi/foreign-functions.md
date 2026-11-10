@@ -24,6 +24,12 @@ that cannot be read. A `.c` import is compiled into the protection
 domain's unit; a `.h` import is a driver whose `.c` is found beside it, or in
 `src/` for a header under `include/` (`include/eth.h` is backed by
 `src/eth.c`), and is linked; a `.pnk` import is compiled by CakeML into the image.
+Every other `.c` in the project, outside `build/`, is compiled into one
+archive, `build/libproject.a`, linked after each PD's objects: the linker
+takes only the files that define something still missing, so a driver
+reaches the C it calls (`eth.c` calls `util.c`) without the `.fi` importing
+it, and a file nothing calls is left out. If two files define the same
+function, the linker takes the first it needs, without an error.
 
 A protection domain has no C library. Its C may call `memcpy`, `memmove`,
 `memset`, `memcmp` and `bcmp`, which fic's runtime supplies; anything else

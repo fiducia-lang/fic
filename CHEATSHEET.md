@@ -268,7 +268,7 @@ fire verify demo/pingpong/
 
 # Generate a bootable Microkit image (fic's default mode) — each PD's
 # event loop is C generated from its .fi; imports (.h/.c, .pnk) are linked
-# in — --check already verifies every alias.fn() call against the imported
+# in, with what the project's other .c files supply (build/libproject.a) — --check already verifies every alias.fn() call against the imported
 # file's exported functions
 fic path/to/project/ --board=qemu_virt_aarch64 --build-profile=debug -o output.img
 

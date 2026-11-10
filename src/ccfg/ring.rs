@@ -9,7 +9,7 @@ use crate::error::{Diagnostic, Diagnostics};
 use crate::tast::{Ty, TyEnv};
 
 /// filib's `ring::HEADER`.
-pub const HEADER: u64 = 8;
+pub const HEADER: u64 = 16;
 
 /// filib's `ring::MAX_CAPACITY`.
 pub const MAX_CAPACITY: u64 = (1 << 31) - 1;
@@ -145,14 +145,14 @@ mod tests {
         assert_eq!(
             ring_of(&system("0x200000, 0x200000", "Slot")),
             Ring {
-                capacity: (0x20_0000 - 8) / 12,
+                capacity: (0x20_0000 - 16) / 12,
                 slot_size: 12
             }
         );
         assert_eq!(
             ring_of(&system("0x1000", "uint64")),
             Ring {
-                capacity: 511,
+                capacity: 510,
                 slot_size: 8
             }
         );
@@ -164,7 +164,7 @@ mod tests {
             assert_eq!(
                 ring_of(&system("0x1000", payload)),
                 Ring {
-                    capacity: 511,
+                    capacity: 510,
                     slot_size: 8
                 },
                 "{payload}"
@@ -190,7 +190,7 @@ mod tests {
              Chan c = a --> b via ring<Big>;";
         let e = rejected(fis);
         assert!(
-            e.contains("channel 'c': region 'ring' (0x1000 bytes) holds no slot of 'Big' (4096 bytes) after the ring's 8-byte header"),
+            e.contains("channel 'c': region 'ring' (0x1000 bytes) holds no slot of 'Big' (4096 bytes) after the ring's 16-byte header"),
             "{e}"
         );
     }
@@ -199,7 +199,7 @@ mod tests {
     fn a_ring_of_more_than_the_cap_is_reported() {
         let e = rejected(&system("0x100000000, 0x200000", "byte"));
         assert!(
-            e.contains("channel 'c': region 'ring' holds 4294967288 slots of 'uint8', more than a ring's 2147483647"),
+            e.contains("channel 'c': region 'ring' holds 4294967280 slots of 'uint8', more than a ring's 2147483647"),
             "{e}"
         );
     }

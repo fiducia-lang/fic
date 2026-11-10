@@ -1,18 +1,23 @@
 //! A buffered channel's ring: Lamport's SPSC queue (TOPLAS 1983, §3.4.2)
 //! with `WeakRB`'s orderings (Lê et al., SBAC-PAD 2013, Fig. 3).
 //!
-//! Layout: [`HEADER`] (`tail` at 0, `head` at 4), then `N` packed slots of
-//! `sizeof(T)`. Indices run mod `2N`; a slot is an index mod `N`; `tail −
-//! head` is the count. Each index has one writer. A full ring loses the
-//! send; an empty one blocks the receive. fic sizes `N` (`ccfg::ring`) and
-//! notifies (`chan.rs`); the receiver drains until empty. Any header value
-//! keeps every access in the region.
+//! Layout: [`HEADER`] (`tail` at 0, `head` at 4, `signalled` at 8), then
+//! `N` packed slots of `sizeof(T)`. Indices run mod `2N`; a slot is an index
+//! mod `N`; `tail − head` is the count. Each index has one writer. A full
+//! ring loses the send; an empty one blocks the receive. fic sizes `N`
+//! (`ccfg::ring`) and notifies (`chan.rs`); the receiver drains until empty.
+//! Any header value keeps every access in the region.
+//!
+//! `signalled` is sDDF's consumer-signalled flag: 0 asks the sender for a
+//! notification, so a zeroed ring starts out asking. Each end stores one
+//! word, then a `SeqCst` fence, then reads the other's: one of them sees
+//! the other, so no wake-up is lost.
 
 use core::ptr::copy_nonoverlapping;
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{fence, AtomicU32, Ordering};
 
 /// Bytes before the first slot.
-pub const HEADER: usize = 8;
+pub const HEADER: usize = 16;
 
 /// So that the indices, `0..2N`, fit a `u32`.
 pub const MAX_CAPACITY: u32 = i32::MAX.unsigned_abs();
@@ -22,6 +27,9 @@ const TAIL: usize = 0;
 
 /// The receiver's index.
 const HEAD: usize = 4;
+
+/// 0: the receiver asks to be notified.
+const SIGNALLED: usize = 8;
 
 /// A ring, as either end sees it; `struct fi_ring` in the unit.
 #[repr(C)]
@@ -97,6 +105,24 @@ impl Ring {
         true
     }
 
+    /// Sender, after an `enq`: whether to notify; claims the request.
+    pub(crate) fn take_signal(&self) -> bool {
+        fence(Ordering::SeqCst);
+        self.index(SIGNALLED).swap(1, Ordering::Relaxed) == 0
+    }
+
+    /// Receiver, having found the ring empty: ask to be notified; `true` if
+    /// it is still empty, so the receiver may park.
+    pub(crate) fn request_signal(&self) -> bool {
+        self.index(SIGNALLED).store(0, Ordering::Relaxed);
+        fence(Ordering::SeqCst);
+        if self.is_empty() {
+            return true;
+        }
+        self.index(SIGNALLED).store(1, Ordering::Relaxed);
+        false
+    }
+
     const fn wrap(&self) -> u32 {
         2 * self.capacity
     }
@@ -142,7 +168,7 @@ mod tests {
     use std::vec;
     use std::vec::Vec;
 
-    use super::{Ring, HEAD, HEADER, TAIL};
+    use super::{Ring, HEAD, HEADER, SIGNALLED, TAIL};
 
     /// A zeroed, 4-aligned region, as Microkit maps one.
     fn region(capacity: u32, slot_size: usize) -> Vec<u32> {
@@ -288,5 +314,108 @@ mod tests {
                 let _ = take(&rx);
             }
         }
+    }
+
+    fn signalled(base: *mut u32) -> u32 {
+        // SAFETY: a header word of the region.
+        unsafe { base.add(SIGNALLED / 4).read() }
+    }
+
+    #[test]
+    fn a_zeroed_ring_asks_for_the_first_notification_only() {
+        let mut mem = region(4, 8);
+        let (tx, _) = ends(mem.as_mut_ptr(), 4, 8);
+        assert!(tx.enq(&word(1)) && tx.take_signal(), "zeroed: asked");
+        assert!(tx.enq(&word(2)) && !tx.take_signal(), "already notified");
+    }
+
+    #[test]
+    fn a_receiver_that_parks_is_notified_by_the_next_send() {
+        let mut mem = region(4, 8);
+        let base = mem.as_mut_ptr();
+        let (tx, rx) = ends(base, 4, 8);
+        assert!(tx.enq(&word(1)) && tx.take_signal());
+        assert_eq!(take(&rx), Some(1));
+        assert!(rx.request_signal(), "empty: parks");
+        assert_eq!(signalled(base), 0);
+        assert!(tx.enq(&word(2)) && tx.take_signal(), "woken");
+        assert_eq!(signalled(base), 1);
+    }
+
+    /// The send lands between the request and the re-check: the receiver
+    /// cancels and takes it; the sender, seeing 1, does not notify.
+    #[test]
+    fn a_value_sent_while_the_receiver_asks_is_taken_not_lost() {
+        let mut mem = region(4, 8);
+        let base = mem.as_mut_ptr();
+        let (tx, rx) = ends(base, 4, 8);
+        assert!(tx.enq(&word(1)) && tx.take_signal());
+        assert_eq!(take(&rx), Some(1));
+        assert!(tx.enq(&word(2)));
+        assert!(!rx.request_signal(), "the re-check sees it");
+        assert!(!tx.take_signal(), "cancelled");
+        assert_eq!(take(&rx), Some(2));
+    }
+
+    /// The sender reads the request first: it notifies, and the receiver's
+    /// re-check also sees the value; a spurious wake-up, never a lost one.
+    #[test]
+    fn a_request_the_sender_sees_first_is_answered() {
+        let mut mem = region(4, 8);
+        let base = mem.as_mut_ptr();
+        let (tx, rx) = ends(base, 4, 8);
+        assert!(tx.enq(&word(1)) && tx.take_signal());
+        assert_eq!(take(&rx), Some(1));
+        assert!(rx.request_signal());
+        assert!(tx.enq(&word(2)) && tx.take_signal());
+        assert_eq!(take(&rx), Some(2));
+    }
+
+    /// Two threads; the sender waits for each value to be taken before the
+    /// next, so every value is the last one and a lost wake-up parks the
+    /// receiver for good. Checked under Miri.
+    #[test]
+    fn no_wake_up_is_lost_between_two_threads() {
+        use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        use std::sync::Arc;
+        use std::thread;
+
+        const VALUES: u64 = if cfg!(miri) { 30 } else { 20_000 };
+        let mut mem = region(2, 8);
+        let base = mem.as_mut_ptr() as usize;
+        let pending = Arc::new(AtomicBool::new(false));
+        let taken = Arc::new(AtomicU64::new(0));
+        let receiver = {
+            let (pending, taken) = (Arc::clone(&pending), Arc::clone(&taken));
+            thread::spawn(move || {
+                let (_, rx) = ends(base as *mut u32, 2, 8);
+                while taken.load(Ordering::Relaxed) < VALUES {
+                    match take(&rx) {
+                        Some(v) => {
+                            assert_eq!(v, taken.load(Ordering::Relaxed));
+                            taken.fetch_add(1, Ordering::Release);
+                        }
+                        None if rx.request_signal() => {
+                            while !pending.swap(false, Ordering::Acquire) {
+                                thread::park();
+                            }
+                        }
+                        None => {}
+                    }
+                }
+            })
+        };
+        let (tx, _) = ends(base as *mut u32, 2, 8);
+        for v in 0..VALUES {
+            assert!(tx.enq(&word(v)));
+            if tx.take_signal() {
+                pending.store(true, Ordering::Release);
+                receiver.thread().unpark();
+            }
+            while taken.load(Ordering::Acquire) <= v {
+                thread::yield_now();
+            }
+        }
+        receiver.join().expect("the receiver");
     }
 }

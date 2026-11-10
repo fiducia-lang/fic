@@ -139,6 +139,69 @@ impl Ring {
     }
 }
 
+/// Kani (`cargo kani -p filib`): no access leaves the region, whatever the
+/// header holds (#637). The region is allocated at exactly the ring's size,
+/// so an access past it fails the proof, and the three header words hold any
+/// values, as a faulty peer might leave them. Every capacity is covered; the
+/// slot size is one of `SLOTS`, as a product of two unknowns is
+/// beyond the solver.
+#[cfg(kani)]
+mod proofs {
+    extern crate std;
+
+    use std::alloc::{alloc_zeroed, Layout};
+
+    use super::{Ring, HEAD, HEADER, MAX_CAPACITY, SIGNALLED, TAIL};
+
+    /// The longest value a harness sends or receives.
+    const VALUE: usize = 16;
+
+    /// A ring's slot size: a byte, a word, and two that are not powers of two.
+    const SLOTS: [usize; 4] = [1, 3, 8, 24];
+
+    /// A ring of any capacity, over a region of exactly its size, with any
+    /// header.
+    fn any_ring() -> Ring {
+        let capacity: u32 = kani::any();
+        let slot_size: usize = kani::any();
+        kani::assume(1 <= capacity && capacity <= MAX_CAPACITY);
+        kani::assume(SLOTS.contains(&slot_size));
+        let size = HEADER + capacity as usize * slot_size;
+        let layout = Layout::from_size_align(size, 4).expect("a layout");
+        // SAFETY: the size is not zero.
+        let base = unsafe { alloc_zeroed(layout) };
+        kani::assume(!base.is_null());
+        for offset in [TAIL, HEAD, SIGNALLED] {
+            // SAFETY: an aligned word of the header.
+            unsafe { base.add(offset).cast::<u32>().write(kani::any()) };
+        }
+        // SAFETY: the region is as `new` asks; one thread uses it.
+        unsafe { Ring::new(base, capacity, slot_size) }
+    }
+
+    #[kani::proof]
+    fn a_send_stays_in_the_region() {
+        let ring = any_ring();
+        let src: [u8; VALUE] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= VALUE);
+        let _ = ring.is_full();
+        let _ = ring.enq(&src[..len]);
+        let _ = ring.take_signal();
+    }
+
+    #[kani::proof]
+    fn a_receive_stays_in_the_region() {
+        let ring = any_ring();
+        let mut dst = [0u8; VALUE];
+        let len: usize = kani::any();
+        kani::assume(len <= VALUE);
+        let _ = ring.is_empty();
+        let _ = ring.deq(&mut dst[..len]);
+        let _ = ring.request_signal();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;

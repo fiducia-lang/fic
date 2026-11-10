@@ -160,7 +160,7 @@ process does not see it unless it is passed as an argument
 (`c?x -> Drain(x)`). The send form `c!e` transmits the expression `e`,
 of type `T`. A signalling channel is a Microkit notification, which
 carries no value: its events are `c?` and `c!`, and a value or binder on
-it is an error (`channel 'ball' has no buffer, so it carries no value`),
+it is an error (`channel 'ball' carries no value`),
 as is leaving one off a buffered channel.
 
 ### No selective receive

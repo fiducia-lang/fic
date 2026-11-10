@@ -177,7 +177,8 @@ fn layout(s: &rast::Struct, values: &Values, layouts: &Layouts<'_>) -> Result<St
     })
 }
 
-/// Type every channel's payload, `Σ(c)`, its buffer's type: an unbuffered
+/// Type every channel's payload, `Σ(c)`, its buffer's type or a `Sync
+/// Chan<T>`'s `T`: an unbuffered
 /// channel carries none. `None` for one whose type does not lower.
 pub(super) fn type_channels(
     env: &Env,
@@ -187,9 +188,10 @@ pub(super) fn type_channels(
     env.chans
         .iter()
         .map(|ch| {
-            let payload = match &ch.buffer {
-                Some(b) => lower(&b.payload, values, env).map(Some),
-                None => Ok(None),
+            let payload = match (&ch.buffer, &ch.payload) {
+                (Some(b), _) => lower(&b.payload, values, env).map(Some),
+                (None, Some(t)) => lower(t, values, env).map(Some),
+                (None, None) => Ok(None),
             };
             let capacity = ch
                 .buffer

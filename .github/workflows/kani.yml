@@ -1,0 +1,29 @@
+name: Kani
+
+# filib's Kani harnesses (`cargo kani -p filib`): the ring's unsafe shell
+# stays in its region and its index arithmetic never overflows (#637). Kani
+# is not in nixpkgs, so this is not part of `nix flake check`.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, ready_for_review, synchronize]
+    paths:
+      - "filib/**"
+      - ".github/workflows/kani.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: kani-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.draft }}
+  cancel-in-progress: true
+
+jobs:
+  kani:
+    name: kani (filib)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
+    steps:
+      - uses: actions/checkout@v7
+      - uses: model-checking/kani-github-action@v1
+        with:
+          kani-version: "0.68.0"
+          args: -p filib

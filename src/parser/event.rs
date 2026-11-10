@@ -136,7 +136,7 @@ mod tests {
         let mut remaining = LocatingSlice::new(input);
         let evt = parse_evt_decl(&mut remaining).unwrap();
         assert_eq!(evt.name, "handle_irq");
-        assert!(evt.carriers.is_empty());
+        assert!(evt.carriers.is_empty(), "{:?}", evt.carriers);
         assert_eq!(evt.body.len(), 1);
         match &evt.body[0] {
             Statement::Call(c) => {

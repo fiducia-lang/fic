@@ -689,7 +689,7 @@ export fun 1 keep_playing(1 r) {
              export fun 1 real() { /* { */ return 1; /* } */ }\n",
         );
         assert_eq!(names(&m), ["real"]);
-        assert!(annotations(&m, 0).is_empty());
+        assert!(annotations(&m, 0).is_empty(), "{:?}", annotations(&m, 0));
     }
 
     #[test]

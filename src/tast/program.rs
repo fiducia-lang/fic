@@ -396,7 +396,7 @@ mod tests {
         assert_eq!(tast.tenv.ffis.len(), 1);
         let g = &tast.tenv.ffis[FfnId::new(0)];
         assert_eq!(g.name, "g");
-        assert!(g.sig.params.is_empty());
+        assert!(g.sig.params.is_empty(), "{:?}", g.sig.params);
         assert_eq!(g.sig.ret, Some(Ty::Prim(PrimitiveType::UInt64)));
     }
 

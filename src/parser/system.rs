@@ -703,7 +703,7 @@ mod tests {
         let DataDecl::Struct(s) = parse_one_data("struct Unit {}") else {
             panic!("expected struct")
         };
-        assert!(s.fields.is_empty());
+        assert!(s.fields.is_empty(), "{:?}", s.fields);
     }
 
     #[test]

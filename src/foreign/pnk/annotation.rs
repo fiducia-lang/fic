@@ -355,6 +355,6 @@ mod tests {
     fn other_annotations_are_the_verifiers() {
         let c = build_with("f", &["r"], &["trusted", "ensures retval == r"]).unwrap();
         assert_eq!(shape(c.retval.as_ref().unwrap()), "r");
-        assert!(c.requires.is_empty());
+        assert!(c.requires.is_empty(), "{:?}", c.requires);
     }
 }

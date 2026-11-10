@@ -59,7 +59,8 @@ expression, `sizeof(` followed by a type is the size operator (see
 
 `microkit`, `init` and `notified` are ordinary identifiers; they have
 meaning only inside an `@bind` annotation (see
-[Entry Points](semantics/entry-points.md)).
+[Entry Points](semantics/entry-points.md)). Likewise `packed`, inside an
+`@attr` annotation (see [Data Layer](system/data-layer.md)).
 
 ## Literals
 

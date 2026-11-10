@@ -65,8 +65,8 @@ codes: uint16[LEN];
 
 `sizeof(T)` is the size of any type in bytes, a constant: `sizeof(Frame)`,
 `sizeof(uint16[LEN])`. A struct's fields are laid out as C lays
-them out, in declaration order and padded (see
-[Data Layer](system/data-layer.md)).
+them out, in declaration order and padded, unless the struct is
+`@attr(packed)` (see [Data Layer](system/data-layer.md)).
 
 A struct or array variable is assigned whole. A field of a
 struct value is read with `x.f` (`frame.head.kind`); a field cannot be

@@ -16,7 +16,8 @@ const PLATFORM: &str = "microkit";
 /// Microkit invokes both on every PD — so the type stores them
 /// non-optionally: a resolved `EntryPoints` cannot exist without both (see
 /// [`EntryPoints::resolve`]). `protected` answers a `Sync` channel's
-/// protected-procedure call, so a PD binds it iff a `Sync` channel ends at it
+/// protected-procedure call. It is optional, libmicrokit's own answering
+/// otherwise, but a PD binds it only if a `Sync` channel ends at it
 /// ([`EntryPoints::check_protected`]).
 #[derive(Debug, Clone, Copy)]
 pub struct EntryPoints {
@@ -67,31 +68,25 @@ impl EntryPoints {
         }
     }
 
-    /// `pd` binds `microkit.protected` iff a `Sync` channel ends at it.
+    /// `pd` binds `microkit.protected` only if a `Sync` channel ends at it.
     ///
     /// # Errors
     ///
-    /// A `Sync` channel into a PD with no `protected` process, which would
-    /// have nothing to answer the call; a `protected` process in a PD no
-    /// `Sync` channel ends at, which nothing calls.
+    /// A `protected` process in a PD no `Sync` channel ends at, which
+    /// nothing calls.
     pub fn check_protected(&self, tenv: &TyEnv, pd: PdId) -> Result<()> {
-        let name = &tenv.pds[pd].name;
         let sync_in = tenv
             .chans
             .iter()
-            .find(|c| c.kind == ChannelKind::SyncUni && c.receiver.pd == pd);
-        match (sync_in, self.protected) {
-            (Some(chan), None) => bail!(
-                "protection domain `{name}` receives the `Sync` channel `{}` but binds no \
-                 `microkit.protected` process to answer it",
-                chan.name
-            ),
-            (None, Some(_)) => bail!(
-                "protection domain `{name}` binds `microkit.protected`, but no `Sync` channel \
-                 ends at it"
-            ),
-            _ => Ok(()),
+            .any(|c| c.kind == ChannelKind::SyncUni && c.receiver.pd == pd);
+        if self.protected.is_some() && !sync_in {
+            bail!(
+                "protection domain `{}` binds `microkit.protected`, but no `Sync` channel \
+                 ends at it",
+                tenv.pds[pd].name
+            );
         }
+        Ok(())
     }
 }
 
@@ -164,13 +159,9 @@ mod tests {
     }
 
     #[test]
-    fn a_sync_receiver_binds_protected() {
+    fn a_sync_receiver_may_bind_protected() {
         protected("@bind(microkit.protected) proc Serve() { req? -> Skip; }").unwrap();
-        let err = protected("").unwrap_err().to_string();
-        assert!(
-            err.contains("`server` receives the `Sync` channel `req`"),
-            "got: {err}"
-        );
+        protected("").unwrap();
     }
 
     #[test]

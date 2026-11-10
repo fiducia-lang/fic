@@ -1,5 +1,4 @@
 import "c/pd_client.h" as impl;
-import "c/queue.h" as queue;
 
 notify_tx: bool;
 

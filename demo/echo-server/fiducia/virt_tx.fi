@@ -1,5 +1,4 @@
 import "c/pd_txvirt.h" as impl;
-import "c/queue.h" as queue;
 
 notify_drv: bool;
 notify_cli: bool;

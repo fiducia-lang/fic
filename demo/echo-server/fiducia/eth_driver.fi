@@ -1,6 +1,4 @@
 import "c/pd_driver.h" as impl;
-import "c/queue.h" as queue;
-import "c/virtqueue.h" as virt;
 
 notify_tx: bool;
 notify_rx: bool;

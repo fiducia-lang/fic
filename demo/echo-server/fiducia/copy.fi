@@ -1,5 +1,4 @@
 import "c/pd_copy.h" as impl;
-import "c/queue.h" as queue;
 
 notifications: int32;
 notify_cli: bool;

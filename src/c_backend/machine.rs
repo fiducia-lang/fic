@@ -232,7 +232,13 @@ fn run_case(names: CView<'_>, graph: Graph, ccfg: &Ccfg, l: LocationId, head: &s
             if ran {
                 body.push_str("/* mixed location: park after the computation */\n");
             }
-            let _ = writeln!(body, "fic_loc = {}; return;", member(graph, l));
+            if graph == Graph::Protected {
+                // Back at the head: the call is answered; `notified`'s
+                // resume point stays where it was.
+                body.push_str("return;\n");
+            } else {
+                let _ = writeln!(body, "fic_loc = {}; return;", member(graph, l));
+            }
         } else {
             body.push_str("fic_hang(); /* no edge enabled */\nreturn;\n");
         }

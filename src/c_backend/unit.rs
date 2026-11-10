@@ -804,10 +804,14 @@ mod tests {
             entry.contains("return microkit_msginfo_new(0, 0);"),
             "{entry}"
         );
-        // The exit returns: notified's resume point stays where it was.
+        // `serve` loops back to the head, which returns: notified's resume
+        // point stays where it was.
+        assert!(run_case_of(server, "FIC_LOC_PROT_2").contains("at = FIC_LOC_PROT_0; continue;"));
+        let head = run_case_of(server, "FIC_LOC_PROT_0");
+        assert!(head.contains("return;"), "{head}");
+        assert!(!head.contains("fic_loc"), "{head}");
         let exit = run_case_of(server, "FIC_LOC_PROT_1");
-        assert!(exit.contains("return;"), "{exit}");
-        assert!(!exit.contains("at = "), "{exit}");
+        assert!(!exit.contains("fic_loc"), "{exit}");
     }
 
     #[test]

@@ -8,7 +8,7 @@ use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 
-use crate::c_backend::RING_CALLS;
+use crate::c_backend::HIDDEN;
 
 /// `filib` as `build.rs` built it.
 const FILIB: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libfilib.a"));
@@ -26,7 +26,7 @@ pub(super) fn core(unit: &Path, filib: &Path, ld: &Path) -> Result<PathBuf> {
     let core = unit.with_extension("core.o");
     let linked = Command::new(ld)
         .arg("-r")
-        .args(["-u", RING_CALLS[0]])
+        .args(["-u", HIDDEN[0]])
         .arg(unit)
         .arg(filib)
         .arg("-o")
@@ -38,7 +38,7 @@ pub(super) fn core(unit: &Path, filib: &Path, ld: &Path) -> Result<PathBuf> {
     }
     let objcopy = sibling(ld, "objcopy")?;
     let mut localize = Command::new(&objcopy);
-    for call in RING_CALLS {
+    for call in HIDDEN {
         localize.arg(format!("--localize-symbol={call}"));
     }
     let localized = localize

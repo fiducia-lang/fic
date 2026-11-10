@@ -1,8 +1,12 @@
-// A protected-procedure call: `client` calls `server` on the `Sync` channel
-// `req` and waits, so each `server: served n` prints before `client: back n`.
+// Protected-procedure calls: `client` calls `server` and waits, so each
+// `server:` line prints before the `client:` line after it. `req` signals;
+// `ask` carries a `Req`, 6 words: 4 in registers, 2 in the IPC buffer.
+struct Req { a: int32; b: int64; c: int64; d: int64; e: int64; f: int64; }
+
 ProtectionDomain client(100);
 ProtectionDomain server(200);
 
 Sync Chan req = client --> server;
+Sync Chan<Req> ask = client --> server;
 
 System = client ||| server;

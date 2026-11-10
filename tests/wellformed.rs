@@ -125,7 +125,6 @@ fn at_head(body: &str) -> Vec<String> {
 #[test]
 fn notified_must_be_receive_headed() {
     for body in [
-        "Skip;",
         "a -> c? -> Notified();",
         "[g] c? -> Notified();",
         "c? -> Notified() default Skip;",
@@ -148,6 +147,9 @@ fn notified_must_be_receive_headed() {
         "c? -> a -> Skip [] d? -> Skip; Notified();",
         "Loop();",
         "irq?7 -> Notified();",
+        // A notified that never receives needs no receive at its head.
+        "Skip;",
+        "a -> Skip;",
     ] {
         assert_eq!(
             messages(&format!(

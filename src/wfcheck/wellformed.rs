@@ -54,10 +54,14 @@ pub fn check_graphs(tast: &Tast, system: &System) -> Result<(), Diagnostics> {
         for edge in &ccfg.edges {
             out.entry(edge.src).or_default().push(edge);
         }
+        // A notified that never receives needs no receive at its head.
+        let receives = ccfg.edges.iter().any(Edge::blocks);
         let mut checked = HashSet::new();
         for (src, edges) in &out {
             if *src == ccfg.init {
-                graph.head(notified.process, edges);
+                if receives {
+                    graph.head(notified.process, edges);
+                }
             } else if checked.insert(graph.shape(edges)) {
                 graph.choice(edges);
             }

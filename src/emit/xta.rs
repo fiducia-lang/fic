@@ -318,6 +318,7 @@ fn transition(
             .with_attribute(("ref", t.target.as_str()))
             .write_empty()?;
         let labels = [
+            ("select", &t.select),
             ("guard", &t.guard),
             ("synchronisation", &t.sync),
             ("assignment", &t.update),

@@ -193,6 +193,7 @@ fn self_loop(id: &str, guard: Option<String>, sync: String, update: String) -> T
     Transition {
         source: id.to_owned(),
         target: id.to_owned(),
+        select: None,
         guard,
         sync: Some(sync),
         update: Some(update),
@@ -234,7 +235,7 @@ fn transpile_pd(
 ) -> Template {
     let name = template_name(names.tenv, &pd.name);
     let mut declarations = Vec::new();
-    let render = Contracts { contracts };
+    let render = Contracts::new(contracts);
 
     // Locals, then process `x: T;` declarations hoisted for the guards to read;
     // the first declaration of a name wins.
@@ -490,6 +491,7 @@ fn transpile_edge(
     let at = |guard, sync, update| Transition {
         source: location_id(pd, graph, edge.src),
         target: location_id(pd, graph, edge.target),
+        select: None,
         guard,
         sync,
         update,
@@ -508,6 +510,35 @@ fn transpile_edge(
                     vec![at(Some(g), None, Some(u))]
                 }
             };
+        }
+    }
+    // A computation event whose ranged calls the edge chooses (`Choice`).
+    if let Some(Label::Event(Event::Comp { event, .. })) = &edge.label {
+        let choices = contracts.choices(names, *event);
+        if !choices.is_empty() {
+            let select = choices
+                .iter()
+                .map(|c| format!("{} : int[{}, {}]", c.name, c.range.0, c.range.1))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let ensures = choices
+                .iter()
+                .flat_map(|c| c.guard.iter().map(|g| format!("({g})")))
+                .collect::<Vec<_>>()
+                .join(" && ");
+            let guard = Some(match guard {
+                Some(g) => format!("({g}) && {ensures}"),
+                None => ensures,
+            });
+            let args: Vec<&str> = choices.iter().map(|c| c.name.as_str()).collect();
+            let call = format!(
+                "{}({})",
+                names.body().events[*event].sig.name,
+                args.join(", ")
+            );
+            let mut t = at(guard, None, Some(call));
+            t.select = Some(select);
+            return vec![t];
         }
     }
     let (sync, mut update) = match &edge.label {
@@ -782,9 +813,7 @@ mod tests {
         let ccfg = build_ccfg(&tast).expect("builds the ccfg");
         let orchestration = &ccfg.programs[PdId::new(0)];
         let no_contracts = ContractTable::default();
-        let contracts = Contracts {
-            contracts: &no_contracts,
-        };
+        let contracts = Contracts::new(&no_contracts);
         handler("pd", orchestration, names, &contracts, &BTreeSet::new())
     }
 
@@ -1000,9 +1029,7 @@ mod tests {
         let (tast, _) = built(fis, &[("pd", fi)]).expect("builds");
         let names = ProgramView::new(&tast, PdId::new(0));
         let no_contracts = ContractTable::default();
-        let contracts = Contracts {
-            contracts: &no_contracts,
-        };
+        let contracts = Contracts::new(&no_contracts);
         let body = contracts.event_function(names, EventId::new(0)).to_string();
         let vaddr = tast.tenv.mappings.iter().next().expect("one mapping").vaddr;
         assert!(body.contains(&format!("x = {vaddr};")), "{body}");
@@ -1018,9 +1045,7 @@ mod tests {
         let (tast, _) = built(fis, &[("pd", fi)]).expect("builds");
         let names = ProgramView::new(&tast, PdId::new(0));
         let no_contracts = ContractTable::default();
-        let contracts = Contracts {
-            contracts: &no_contracts,
-        };
+        let contracts = Contracts::new(&no_contracts);
         let body = contracts.event_function(names, EventId::new(0)).to_string();
         assert!(body.contains("x = /* m.paddr */ 0;"), "{body}");
     }

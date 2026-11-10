@@ -216,6 +216,7 @@ fn worker_nta() -> Nta {
             Transition {
                 source: "l0".to_string(),
                 target: "l1".to_string(),
+                select: None,
                 guard: Some("(count) < (3)".to_string()),
                 sync: Some("go!".to_string()),
                 update: Some("count = (count) + (1), n++".to_string()),
@@ -223,6 +224,7 @@ fn worker_nta() -> Nta {
             Transition {
                 source: "l1".to_string(),
                 target: "l0".to_string(),
+                select: None,
                 guard: None,
                 sync: Some("go?".to_string()),
                 update: None,

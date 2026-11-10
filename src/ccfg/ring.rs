@@ -1,11 +1,6 @@
-//! Each buffered channel's ring in its region ([`rings`]), as filib lays it
-//! out (`filib/src/ring.rs`): a [`HEADER`] of the two indices, then as many
-//! slots of the payload's size as fit, at most [`MAX_CAPACITY`].
-//!
-//! The ring is a lowering, not a type: the payload's type is `tast`'s, and
-//! how many values a region holds is the runtime's layout. So it is sized
-//! here, from the typed payload, and a channel whose region holds no slot is
-//! an error at the channel, before any backend runs.
+//! Each buffered channel's ring ([`rings`]), sized as filib lays it out:
+//! [`HEADER`], then as many payload-sized slots as fit. A lowering, not a
+//! type, so it is sized here; a region with no slot is an error.
 
 use serde::Serialize;
 
@@ -13,31 +8,30 @@ use crate::base::{ChanId, IdVec, MrId};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::tast::{Ty, TyEnv};
 
-/// filib's `ring::HEADER`: the bytes before the first slot.
+/// filib's `ring::HEADER`.
 pub const HEADER: u64 = 8;
 
-/// filib's `ring::MAX_CAPACITY`: the indices, `0..2N`, fit a `u32`.
+/// filib's `ring::MAX_CAPACITY`.
 pub const MAX_CAPACITY: u64 = (1 << 31) - 1;
 
-/// An `Address`'s bytes on the one platform, `AArch64`.
+/// An `Address` on `AArch64`.
 const ADDRESS_BYTES: u64 = 8;
 
-/// A buffered channel's ring: `capacity` slots of `slot` bytes after the
-/// header.
+/// `capacity` slots of `slot` bytes after the header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Ring {
-    /// `N`, how many values it holds: at least one.
+    /// `N`, at least one.
     pub capacity: u64,
-    /// A slot's bytes, the payload's size: at least one.
+    /// The payload's bytes, at least one.
     pub slot: u64,
 }
 
-/// Every channel's ring, by channel id; `None` for an unbuffered channel.
+/// Every channel's ring; `None` if unbuffered.
 ///
 /// # Errors
 ///
-/// A channel whose payload has no bytes, or whose region holds no slot of
-/// it after the header, or more than [`MAX_CAPACITY`]; each at the channel.
+/// A payload with no bytes, or a region with no slot or more than
+/// [`MAX_CAPACITY`], each at its channel.
 pub fn rings(tenv: &TyEnv) -> Result<IdVec<ChanId, Option<Ring>>, Diagnostics> {
     let mut errors = Vec::new();
     let rings = tenv
@@ -65,7 +59,6 @@ pub fn rings(tenv: &TyEnv) -> Result<IdVec<ChanId, Option<Ring>>, Diagnostics> {
     }
 }
 
-/// The ring of a `payload` in `region`.
 fn ring(tenv: &TyEnv, region: MrId, payload: &Ty) -> Result<Ring, String> {
     let name = named(tenv, payload);
     let slot = bytes(tenv, payload);
@@ -92,7 +85,6 @@ fn ring(tenv: &TyEnv, region: MrId, payload: &Ty) -> Result<Ring, String> {
     Ok(Ring { capacity, slot })
 }
 
-/// `ty` as a diagnostic names it.
 fn named(tenv: &TyEnv, ty: &Ty) -> String {
     match ty {
         Ty::Prim(p) => p.to_string(),
@@ -102,7 +94,7 @@ fn named(tenv: &TyEnv, ty: &Ty) -> String {
     }
 }
 
-/// The bytes a value of `ty` takes, as the C backend lays it out.
+/// A value's bytes, as the C backend lays it out.
 fn bytes(tenv: &TyEnv, ty: &Ty) -> u64 {
     match ty {
         Ty::Prim(p) => p.size_bytes().map_or(0, |n| n as u64),
@@ -118,7 +110,6 @@ mod tests {
     use crate::base::Idx;
     use crate::tast::env::built;
 
-    /// The ring of the system's first channel.
     fn ring_of(fis: &str) -> Ring {
         let tenv = built(fis, &[]).expect("builds").0.tenv;
         rings(&tenv).expect("sized")[ChanId::new(0)].expect("buffered")
@@ -146,8 +137,6 @@ mod tests {
         assert_eq!(MAX_CAPACITY, u64::from(filib::ring::MAX_CAPACITY));
     }
 
-    /// datadiode's old `Slot` in a 2 MiB region: every byte after the
-    /// header that a whole slot fits in, however many that is.
     #[test]
     fn a_ring_holds_every_slot_that_fits_after_the_header() {
         assert_eq!(
@@ -166,8 +155,6 @@ mod tests {
         );
     }
 
-    /// `int` is typed as `int64`, and an `Address` (a payload passed by
-    /// reference) is the platform's 8 bytes.
     #[test]
     fn int_and_address_are_sized_as_typed() {
         for payload in ["int", "Address"] {

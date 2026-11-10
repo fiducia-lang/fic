@@ -43,16 +43,18 @@ be rejected at compile time.
 
 ## Design (what this fixture exercises)
 
-- **Control flow lives in the `.fi` programs**; `eth.h`/`channel.h` are
-  narrow driver helpers with no `init()`/`notified()` of their own.
-- **Communication types**: `Message`/`Slot` in `datadiode.fis` are the
-  typed payload crossing `o2d`/`d2i` (typed channel buffers → typed
-  receive binders in the generated C), backed by shared regions that are
-  auto-mapped into both endpoints.
+- **Control flow lives in the `.fi` programs**; `eth.h` is a narrow driver
+  helper with no `init()`/`notified()` of its own.
+- **Frames cross by copy, on fic's channels**: `Frame` in `datadiode.fis`
+  is the value `o2d` and `d2i` carry, each on fic's ring in its region (1022
+  frames per 2 MiB). `eth_outer` copies a received frame into it and sends
+  it, `dd` forwards it, and `eth_inner` transmits it, as Microkit's ethernet
+  example copies a frame at each hop. A full `d2i` loses the frame, so the
+  Low side is never back-pressured.
 - **Real device driver**: `virtio_net.c` is a self-contained virtio-mmio
   net driver (adapted from sDDF). Each eth PD binds its own QEMU
-  virtio-net NIC; the diode's own slot ring (`eth_outer_output` /
-  `eth_inner_input` + `Slot`) is distinct from the NIC's virtqueues.
+  virtio-net NIC; the channels' rings are distinct from the NIC's
+  virtqueues.
 
 ## System topology
 
@@ -125,7 +127,6 @@ Each step logs one line, printed by `dbg` in the `.fi` programs:
 | diode ready | `dd: diode transport ready` |
 | forward | `eth_outer: forward -> o2d` |
 | diode pass | `dd: pass o2d -> d2i` |
-| diode drop | `dd: can't pass buffer (no space for inner)` |
 | deliver | `eth_inner: delivered` |
 | reply/tx | `eth_outer: Packet sent to network len=…` |
 

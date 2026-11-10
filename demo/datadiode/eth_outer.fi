@@ -1,7 +1,6 @@
 // Low-side NIC: forwards frames not addressed to us across the diode,
 // answers ARP/ping for us locally.
 import "include/eth.h" as eth;
-import "include/channel.h" as chan;
 import "include/util.h" as util;
 import "include/virtio_net.h" as vio;
 
@@ -14,8 +13,8 @@ Low Mapping dma(outer_dma, 0x2_400_000, "rw", false);
 rx: int;
 kind: int;
 reply_len: uint16;
-// What `o2d` sends: the frame itself travels in the shared ring.
-slot: Slot;
+// What `o2d` sends: the frame, copied into the ring.
+frame: Frame;
 
 // nth=1: the outer NIC (first -device) is in the higher mmio slot.
 // The slot the NIC came up in, or negative if it did not.
@@ -35,7 +34,7 @@ evt poll: {
 }
 
 evt stage_forward: {
-    eth.eth_stage_forward();
+    frame = eth.eth_frame();
     dbg("forward -> o2d");
 }
 
@@ -71,7 +70,7 @@ proc HandleRx() {
 
 proc Drain() {
     poll -> Skip;
-        [rx == 1 && kind == 1] stage_forward -> o2d!slot -> Drain()
+        [rx == 1 && kind == 1] stage_forward -> o2d!frame -> Drain()
      [] [rx == 1 && (kind == 2 || kind == 3)] handle_ping -> send_frame.reply_len -> Drain()
      [] [rx == 1 && kind == 0] Drain()
      default Skip;

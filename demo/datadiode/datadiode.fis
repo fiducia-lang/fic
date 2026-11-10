@@ -1,22 +1,13 @@
 // Data diode: eth_outer → dd → eth_inner, one-way Low → High.
 
-// Field order keeps the packed fic layout equal to the natural C layout
-// (checked by the generated _Static_asserts).
-struct Message {
-    length: uint16;
-    kind: uint16;
-    offset: uint32;
+// A frame crosses the diode by copy, as the channels' value; `data` holds
+// a virtio-net buffer (`VIRTIO_NET_BUF_SIZE`).
+struct Frame {
+    len: uint16;
+    data: uint8[2048];
 }
 
-struct Slot {
-    flags: uint16;
-    seq: uint16;
-    msg: Message;
-}
-
-const SLOT_SIZE: uint = 2 * 1024;
-
-// Slot rings, mapped into both endpoints of their channel.
+// The channels' rings, mapped into both endpoints of their channel.
 Low MemoryRegion eth_outer_output(0x200000, 0x200000);
 High MemoryRegion eth_inner_input(0x200000, 0x200000);
 
@@ -34,7 +25,7 @@ ProtectionDomain eth_outer(99, 79);
 ProtectionDomain dd(150);
 ProtectionDomain eth_inner(199, 78);
 
-Chan o2d = eth_outer --> dd via eth_outer_output<Slot>;
-Chan d2i = dd --> eth_inner via eth_inner_input<Slot>;
+Chan o2d = eth_outer --> dd via eth_outer_output<Frame>;
+Chan d2i = dd --> eth_inner via eth_inner_input<Frame>;
 
 System = eth_outer ||| dd ||| eth_inner;

@@ -2,5 +2,5 @@
    not translate the buffered channels or the C guards. */
 A[] not deadlock
 
-/* The diode starts a forward: dd reaches Drain, after receiving on o2d. */
-E<> dd.Drain
+/* The diode starts a forward: dd reaches L2, after receiving on o2d. */
+E<> dd.L2

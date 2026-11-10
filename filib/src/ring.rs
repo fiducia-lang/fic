@@ -5,7 +5,7 @@
 //! `sizeof(T)`. Indices run mod `2N`; a slot is an index mod `N`; `tail −
 //! head` is the count. Each index has one writer. A full ring loses the
 //! send; an empty one blocks the receive. fic sizes `N` (`ccfg::ring`) and
-//! notifies; the receiver drains until [`Ring::is_empty`]. Any header value
+//! notifies (`chan.rs`); the receiver drains until empty. Any header value
 //! keeps every access in the region.
 
 use core::ptr::copy_nonoverlapping;
@@ -55,7 +55,7 @@ impl Ring {
 
     /// Sender: a send would be lost.
     #[must_use]
-    pub fn is_full(&self) -> bool {
+    pub(crate) fn is_full(&self) -> bool {
         let tail = self.index(TAIL).load(Ordering::Relaxed);
         let head = self.index(HEAD).load(Ordering::Acquire);
         self.len(tail, head) >= self.capacity
@@ -63,14 +63,14 @@ impl Ring {
 
     /// Receiver: a receive would block.
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         let head = self.index(HEAD).load(Ordering::Relaxed);
         let tail = self.index(TAIL).load(Ordering::Acquire);
         self.len(tail, head) == 0
     }
 
     /// Sender: enqueue `src`, cut to a slot; `false` if lost.
-    pub fn enq(&self, src: &[u8]) -> bool {
+    pub(crate) fn enq(&self, src: &[u8]) -> bool {
         if self.is_full() {
             return false;
         }
@@ -84,7 +84,7 @@ impl Ring {
     }
 
     /// Receiver: dequeue the head into `dst`; `false` if empty.
-    pub fn deq(&self, dst: &mut [u8]) -> bool {
+    pub(crate) fn deq(&self, dst: &mut [u8]) -> bool {
         if self.is_empty() {
             return false;
         }
@@ -130,45 +130,6 @@ impl Ring {
         let k = (index % self.capacity) as usize;
         // SAFETY: `k < capacity`, in the region (`new`).
         unsafe { self.base_address.add(HEADER + k * self.slot_size) }
-    }
-}
-
-/// The C calls, `fi_<name>`; the image build hides them from foreign code.
-mod pd {
-    use core::slice::{from_raw_parts, from_raw_parts_mut};
-
-    use super::Ring;
-
-    /// # Safety
-    /// `ring` is a unit's ring; `src` is valid for `len` bytes.
-    #[export_name = "fi_enq"]
-    pub unsafe extern "C" fn enq(ring: *const Ring, src: *const u8, len: usize) -> bool {
-        // SAFETY: the caller's contract.
-        unsafe { (*ring).enq(from_raw_parts(src, len)) }
-    }
-
-    /// # Safety
-    /// `ring` is a unit's ring; `dst` is valid for `len` bytes.
-    #[export_name = "fi_deq"]
-    pub unsafe extern "C" fn deq(ring: *const Ring, dst: *mut u8, len: usize) -> bool {
-        // SAFETY: the caller's contract.
-        unsafe { (*ring).deq(from_raw_parts_mut(dst, len)) }
-    }
-
-    /// # Safety
-    /// `ring` is a unit's ring.
-    #[export_name = "fi_is_full"]
-    pub unsafe extern "C" fn is_full(ring: *const Ring) -> bool {
-        // SAFETY: the caller's contract.
-        unsafe { (*ring).is_full() }
-    }
-
-    /// # Safety
-    /// `ring` is a unit's ring.
-    #[export_name = "fi_is_empty"]
-    pub unsafe extern "C" fn is_empty(ring: *const Ring) -> bool {
-        // SAFETY: the caller's contract.
-        unsafe { (*ring).is_empty() }
     }
 }
 

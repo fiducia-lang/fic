@@ -5,11 +5,12 @@
 //!
 //! | Ccfg | C |
 //! |---|---|
-//! | the `init` graph | `init()`: runs it to its exit, then on into the `notified` head |
+//! | the `init` graph | `init()`: runs it to its exit |
 //! | the `notified` graph | `fic_run(at)`: `for (;;) switch (at)`, one `case` per location |
 //! | an edge `(ℓ, g, e, ℓ')`, `e` non-blocking | `if (g) { action; at = ℓ'; continue; }` |
 //! | a blocking edge (`c?x` or `c?`, `irq?N`) | ℓ is a *resume point*: `fic_run` parks (`fic_loc = ℓ; return;`), `notified(ch)` dispatches on `ch` and resumes at ℓ' |
-//! | an exit | `at = head; continue;` — MK-Restart, a fresh invocation of `notified` |
+//! | an exit | `fic_loc = head; return;`: back to the kernel, which invokes `notified` for the next message |
+//! | a `notified` head that does not only receive | `notified(ch)` runs it first, from the head |
 //! | `c!e` or `c!` | `fic_notify(c)` unbuffered, `fi_send(c, …)` buffered (an async send never blocks) |
 //! | `irq!N` | `microkit_irq_ack(irq)` inline |
 //! | `evt` | call to the generated `evt_<name>()` |
@@ -172,7 +173,7 @@ pub(super) fn run_fn(names: CView<'_>, orchestration: &Orchestration) -> String 
 
 /// The `case` of one location: its non-blocking out-edges in edge order,
 /// then park (a blocking out-edge exists), hang (no edge enabled), or —
-/// for an exit — back to the head (MK-Restart).
+/// for an exit — return, resuming at the `notified` head.
 fn run_case(names: CView<'_>, graph: Graph, ccfg: &Ccfg, l: LocationId, head: &str) -> String {
     let mut out = format!(
         "        case {}: /* {} */\n",
@@ -180,7 +181,7 @@ fn run_case(names: CView<'_>, graph: Graph, ccfg: &Ccfg, l: LocationId, head: &s
         ccfg.names[&l]
     );
     if ccfg.exits.contains(&l) {
-        let _ = writeln!(out, "            at = {head}; continue;");
+        let _ = writeln!(out, "            fic_loc = {head}; return;");
         return out;
     }
 
@@ -285,8 +286,8 @@ fn is_scalar(ty: &Ty) -> bool {
     matches!(ty, Ty::Prim(_) | Ty::Addr(_))
 }
 
-/// Render `void init(void)`: run the `init` graph; its exit continues into
-/// the `notified` head, where the machine parks for the first message. With
+/// Render `void init(void)`: run the `init` graph; its exit leaves the
+/// machine at the `notified` head for the first message. With
 /// Pancake imports, `cml_main()` runs first — no export may precede it.
 pub(super) fn init_entry(orchestration: &Orchestration, pancake: bool) -> String {
     let setup = if pancake {
@@ -311,7 +312,21 @@ pub(super) fn init_entry(orchestration: &Orchestration, pancake: bool) -> String
 /// buffered receive tests the ring, not the notification, so the dispatch
 /// repeats, from the notification's own arm on, until no edge fires (see
 /// `ring.rs`). Only the first pass sees the notification.
+///
+/// A head with a step that is not a receive runs first, from the head: with
+/// no receive at all, that is the whole invocation.
 pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
+    let head = member(Graph::Notified, ccfg.init);
+    let receives = ccfg.out_edges(ccfg.init).any(Edge::blocks);
+    let start = if !ccfg.out_edges(ccfg.init).any(|e| !e.blocks()) {
+        String::new()
+    } else if receives {
+        format!("    if (fic_loc == {head}) {{\n        fic_run({head});\n    }}\n")
+    } else {
+        format!(
+            "    if (fic_loc == {head}) {{\n        fic_run({head});\n        return;\n    }}\n"
+        )
+    };
     let drain = ccfg.edges.iter().any(|e| {
         matches!(&e.label, Some(Label::Event(Event::Comm(Comm::Recv { chan, .. })))
             if ring::of(names, *chan).is_some())
@@ -374,7 +389,7 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
     sw.push_str("default:\n    break;\n}\n");
     if !drain {
         return format!(
-            "void notified(microkit_channel ch) {{\n{}    fic_drop(ch);\n}}\n",
+            "void notified(microkit_channel ch) {{\n{start}{}    fic_drop(ch);\n}}\n",
             indent(&sw, 1)
         );
     }
@@ -385,6 +400,7 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
         .join(" || ");
     format!(
         "void notified(microkit_channel ch) {{\n\
+         {start}\
          \x20   bool fic_ran = false;\n\
          \x20   bool fic_more;\n\
          \x20   microkit_channel fic_ev = ch; /* the notification: only the first pass sees it */\n\

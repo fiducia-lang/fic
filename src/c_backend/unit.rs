@@ -755,7 +755,7 @@ mod tests {
     }
 
     #[test]
-    fn exit_rearms_the_head() {
+    fn an_exit_returns_at_the_notified_head() {
         let files = emit(&project(
             FORWARDER_FIS,
             &[(
@@ -768,8 +768,43 @@ mod tests {
         ))
         .unwrap();
         let c = unit(&files, "dd.c");
-        assert!(run_case_of(c, "FIC_LOC_INIT_1").contains("at = FIC_LOC_0; continue;"));
-        assert!(run_case_of(c, "FIC_LOC_1").contains("at = FIC_LOC_0; continue;"));
+        assert!(run_case_of(c, "FIC_LOC_INIT_1").contains("fic_loc = FIC_LOC_0; return;"));
+        assert!(run_case_of(c, "FIC_LOC_1").contains("fic_loc = FIC_LOC_0; return;"));
+        // A receive-headed notified dispatches straight away.
+        assert!(!notified_of(c).contains("fic_run(FIC_LOC_0)"), "{c}");
+    }
+
+    /// A notified with no receive runs once per notification, and returns.
+    #[test]
+    fn a_notified_without_a_receive_runs_once_and_returns() {
+        let files = emit(&project(
+            FORWARDER_FIS,
+            &[(
+                "dd",
+                "evt tick: {}\n\
+                 @bind(microkit.init)\n\
+                 proc Init() { Skip; }\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() { tick -> Skip; }",
+            )],
+        ))
+        .unwrap();
+        let c = unit(&files, "dd.c");
+        assert!(
+            run_case_of(c, "FIC_LOC_INIT_1").contains("fic_loc = FIC_LOC_0; return;"),
+            "{c}"
+        );
+        assert!(
+            run_case_of(c, "FIC_LOC_1").contains("fic_loc = FIC_LOC_0; return;"),
+            "{c}"
+        );
+        let entry = notified_of(c);
+        assert!(
+            entry.contains(
+                "if (fic_loc == FIC_LOC_0) {\n        fic_run(FIC_LOC_0);\n        return;\n    }"
+            ),
+            "{entry}"
+        );
     }
 
     #[test]

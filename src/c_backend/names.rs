@@ -24,6 +24,7 @@ use std::collections::HashSet;
 use std::ops::Deref;
 
 use crate::base::{BodyVarId, BodyVarKind, ChanId, IdVec, Mapping, ProcId, VarRef};
+use crate::ccfg::Ring;
 use crate::foreign::ForeignModules;
 use crate::tast::{BodyVar, ProgramView};
 
@@ -200,11 +201,13 @@ impl Spelling {
 }
 
 /// A program as the C backend reads it: [`ProgramView`], with each name
-/// spelled for C.
+/// spelled for C, and the middle end's rings.
 #[derive(Clone, Copy)]
 pub(super) struct CView<'a> {
     pub view: ProgramView<'a>,
     pub spelling: &'a Spelling,
+    /// Each channel's ring; `None` if unbuffered.
+    pub rings: &'a IdVec<ChanId, Option<Ring>>,
 }
 
 impl<'a> Deref for CView<'a> {

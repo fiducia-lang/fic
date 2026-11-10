@@ -248,11 +248,9 @@ fn action(names: CView<'_>, process: ProcId, event: &Event) -> String {
         Event::Comm(Comm::Send { chan, expr, .. }) => {
             let channel = names.c_chan(*chan);
             let payload = names.view.chan(*chan).payload.as_ref();
-            if let (Some(ty), Some(e)) = (payload, expr) {
-                if ring::buffered(names, *chan) {
-                    let val = edge_expr(names, process, e);
-                    return ring::send(names, *chan, ty, &val, is_scalar(ty));
-                }
+            if let (Some(ty), Some(e), Some(ring)) = (payload, expr, ring::of(names, *chan)) {
+                let val = edge_expr(names, process, e);
+                return ring::send(names, *chan, ring, ty, &val, is_scalar(ty));
             }
             // A scalar payload traces the sent value.
             let val = match expr {
@@ -315,7 +313,7 @@ pub(super) fn init_entry(orchestration: &Orchestration, pancake: bool) -> String
 pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
     let drain = ccfg.edges.iter().any(|e| {
         matches!(&e.label, Some(Label::Event(Event::Comm(Comm::Recv { chan, .. })))
-            if ring::buffered(names, *chan))
+            if ring::of(names, *chan).is_some())
     });
     let ev = if drain { "fic_ev" } else { "ch" };
     let mut sw = String::from("switch (fic_loc) {\n");
@@ -331,7 +329,7 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
                     let channel = names.c_chan(*chan);
                     let var =
                         binder.map(|b| &names.view.body().processes[edge.process].body_vars[b]);
-                    if ring::buffered(names, *chan) {
+                    if let Some(ring) = ring::of(names, *chan) {
                         let name = var.map(|v| names.c_body_var(v));
                         let seen = match var {
                             Some(v) if is_scalar(&v.ty) => {
@@ -340,7 +338,7 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
                             _ => "0".to_string(),
                         };
                         let bind = format!("fic_trace(FIC_EV_RECV, {channel}, {seen});\n");
-                        (ring::recv(names, *chan, name.as_deref()), bind)
+                        (ring::recv(names, *chan, ring, name.as_deref()), bind)
                     } else {
                         let trace = format!("fic_trace(FIC_EV_RECV, {channel}, 0);\n");
                         // An unbuffered channel carries no value.

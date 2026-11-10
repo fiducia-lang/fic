@@ -123,6 +123,7 @@ fn pd_unit(
     let names = CView {
         view,
         spelling: &spelling,
+        rings,
     };
     let body = view.body();
     let pd = &view.tenv.pds[view.pd];
@@ -173,7 +174,7 @@ fn pd_unit(
         let _ = write!(out, "/* ── Imported driver ── */\n{includes}\n");
     }
     // After the imports: a driver reaches a channel only through `!`/`?`.
-    out.push_str(&ring::decls(names, rings));
+    out.push_str(&ring::decls(names));
 
     let pancake = files.iter().any(|f| f.kind == ForeignKind::Pancake);
     if pancake {
@@ -1111,6 +1112,42 @@ mod tests {
         assert!(head.contains("fic_loc = FIC_LOC_0; return;"));
         // The receive's guard is evaluated at dispatch time.
         assert!(notified_of(c).contains("if ((g) && ch == (microkit_channel)o2d) {"));
+    }
+
+    /// filib's precondition: every `fi_send`/`fi_recv` names a channel whose
+    /// `fic_rings` entry the unit fills, and an unbuffered send is
+    /// `fic_notify`.
+    #[test]
+    fn every_channel_call_has_its_ring() {
+        let files = emit(&project(
+            BUFFERED_FORWARDER_FIS,
+            &[(
+                "dd",
+                "@bind(microkit.init)\n\
+                 proc Init() { Skip; }\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
+            )],
+        ))
+        .unwrap();
+        let c = unit(&files, "dd.c");
+        let table = c.split("fic_rings[64] = {").nth(1).expect("table");
+        let table = table.split("};").next().unwrap();
+        let mut calls = 0;
+        for call in ["fi_send(", "fi_recv("] {
+            for rest in c.split(call).skip(1) {
+                let chan = rest.split(',').next().unwrap();
+                if chan.contains("microkit_channel") {
+                    continue; // the prototype
+                }
+                calls += 1;
+                assert!(
+                    table.contains(&format!("/* {chan} in `")),
+                    "{chan}: {table}"
+                );
+            }
+        }
+        assert_eq!(calls, 2, "{c}");
     }
 
     #[test]

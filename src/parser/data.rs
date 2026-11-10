@@ -1,7 +1,7 @@
 //! Data-layer grammar: the `.fis`'s struct and const declarations, items
 //! of [`super::system`].
 
-use winnow::combinator::{alt, cut_err, repeat, seq};
+use winnow::combinator::{alt, cut_err, delimited, opt, peek, preceded, repeat, separated, seq};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
@@ -31,10 +31,40 @@ fn struct_field(input: &mut Input<'_>) -> PResult<StructField> {
     Ok(field)
 }
 
-/// Parse a struct declaration: `'struct' Name '{' field* '}'`.
+/// Parse a struct annotation, `@attr(packed)`: one or more attributes,
+/// `packed` the only one, then a `struct` must follow.
+fn attr(input: &mut Input<'_>) -> PResult<()> {
+    preceded(
+        (ws, "@attr", ws),
+        // Commit once the `@attr` keyword is seen.
+        cut_err(delimited(
+            ('(', ws),
+            separated(
+                1..,
+                identifier.verify(|a: &str| a == "packed"),
+                (ws, ',', ws),
+            ),
+            (ws, ')'),
+        ))
+        .map(|_: Vec<&str>| ())
+        .context(StrContext::Expected(StrContextValue::Description(
+            "@attr(packed)",
+        ))),
+    )
+    .parse_next(input)?;
+    cut_err(peek((ws, reserved(keyword::STRUCT))))
+        .context(StrContext::Expected(StrContextValue::Description(
+            "`struct` declaration after the @attr annotation",
+        )))
+        .parse_next(input)
+        .map(|_| ())
+}
+
+/// Parse a struct declaration: `attr? 'struct' Name '{' field* '}'`.
 fn struct_decl(input: &mut Input<'_>) -> PResult<StructDecl> {
     let (mut decl, span) = seq! {
         StructDecl {
+            packed: opt(attr).map(|a| a.is_some()),
             // The `struct` keyword disambiguates; everything after commits.
             _: (ws, reserved(keyword::STRUCT), ws),
             name: cut_err(identifier.map(str::to_string)).context(StrContext::Label("struct name")),

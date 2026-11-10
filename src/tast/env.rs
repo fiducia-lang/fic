@@ -120,11 +120,13 @@ impl Channel {
 pub struct Struct {
     /// Its name.
     pub name: String,
+    /// Packed, `@attr(packed)`: no padding.
+    pub packed: bool,
     /// Fields, in source order.
     pub fields: Vec<Field>,
-    /// Size in bytes, C's: padding included.
+    /// Size in bytes, C's: padding included, unless packed.
     pub size: u64,
-    /// Alignment in bytes: its largest field's.
+    /// Alignment in bytes: its largest field's, or 1 when packed.
     pub align: u64,
     /// Byte span in its file.
     pub span: Range<usize>,

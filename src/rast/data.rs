@@ -87,6 +87,7 @@ fn structure(s: &ast::StructDecl, names: &Names<'_>) -> Result<Struct, Vec<Fault
     let fields = fields.into_iter().flatten().collect();
     Ok(Struct {
         name: s.name.clone(),
+        packed: s.packed,
         fields,
         span: s.span.clone(),
     })

@@ -93,6 +93,14 @@ Run the checks only. Conflicts with `--emit`.
 
 The output path, instead of the default for the image or the emit format.
 
+### `-I, --include <DIR>`
+
+A directory searched for the headers that imported C files `#include`,
+after the project directory and its `include/` (repeatable, in order).
+The C reader, Frama-C and the image build's compiler all search it.
+`fire` passes each [`project.include`](fire-toml.md#project--identity-and-sources)
+entry this way.
+
 ### `--board <BOARD>`, `--build-profile <PROFILE>`
 
 Required for the image: the Microkit board (e.g. `qemu_virt_aarch64`)

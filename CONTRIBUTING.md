@@ -20,7 +20,7 @@ sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install)
 sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --daemon
 
 # Enter the dev shell (downloads everything on first run, and builds
-# pancake2viper once). It sets MICROKIT_SDK, GCC/LD, the Pancake toolchain
+# pancake2viper once). It sets MICROKIT_SDK, GCC/LD, SDDF (a pinned sDDF), the Pancake toolchain
 # (CAKE_ML, PANCAKE2VIPER_CAKE, PANCAKE2VIPER, VIPER_HOME, Z3_EXE) and Frama-C 33
 # with the fic-acsl plugin (FRAMAC, FIC_ACSL_PLUGIN); only
 # verifyta is yours to install. Systems: x86_64-linux, aarch64-darwin,

@@ -10,9 +10,11 @@ pub mod chan;
 pub mod dbg;
 pub mod ring;
 
-/// A PD has nowhere to unwind to. None of the runtime panics on its own.
+/// A PD has nowhere to unwind to: a panic (only a broken precondition) is
+/// an undefined instruction, so seL4 suspends the PD and reports the fault.
 #[cfg(target_os = "none")]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
-    loop {}
+    // SAFETY: it only traps.
+    unsafe { core::arch::asm!("udf #0", options(noreturn)) }
 }

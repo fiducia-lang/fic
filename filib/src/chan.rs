@@ -2,9 +2,7 @@
 //! calls exported to C, for the backends. filib finds the channel's [`Ring`]
 //! and notifies through the platform's hooks; the image build hides all of
 //! them from foreign code. A send notifies only if the value went in (else
-//! `CoreFi`'s Loss). A channel with no ring is never called (the backend
-//! calls only buffered channels), so calling one faults: `false` is only
-//! Loss or empty.
+//! `CoreFi`'s Loss). The backend calls them only on a channel with a ring.
 
 use core::slice::{from_raw_parts, from_raw_parts_mut};
 
@@ -18,40 +16,31 @@ pub const CHANNELS: usize = 64;
 /// in; `false` if lost.
 ///
 /// # Safety
-/// `src` is valid for `len` bytes.
+/// `ch` has a ring; `src` is valid for `len` bytes.
 #[export_name = "fi_send"]
 pub unsafe extern "C" fn send(ch: u32, src: *const u8, len: usize) -> bool {
     // SAFETY: the caller's contract.
-    send_bytes(ch, unsafe { from_raw_parts(src, len) })
-}
-
-/// `c?x`: take the head of `ch` into `len` bytes at `dst` (`len` 0 drops
-/// it); `false` if empty, so the receive is not enabled.
-///
-/// # Safety
-/// `dst` is valid for `len` bytes, or `len` is 0.
-#[export_name = "fi_recv"]
-pub unsafe extern "C" fn recv(ch: u32, dst: *mut u8, len: usize) -> bool {
-    if len == 0 {
-        return recv_bytes(ch, &mut []);
-    }
-    // SAFETY: the caller's contract.
-    recv_bytes(ch, unsafe { from_raw_parts_mut(dst, len) })
-}
-
-fn send_bytes(ch: u32, src: &[u8]) -> bool {
-    let ring = platform::ring(ch).unwrap_or_else(|| platform::fault(ch));
-    let sent = ring.enq(src);
+    let sent = platform::ring(ch).enq(unsafe { from_raw_parts(src, len) });
     if sent {
         platform::notify(ch);
     }
     sent
 }
 
-fn recv_bytes(ch: u32, dst: &mut [u8]) -> bool {
-    platform::ring(ch)
-        .unwrap_or_else(|| platform::fault(ch))
-        .deq(dst)
+/// `c?x`: take the head of `ch` into `len` bytes at `dst` (`len` 0 drops
+/// it); `false` if empty, so the receive is not enabled.
+///
+/// # Safety
+/// `ch` has a ring; `dst` is valid for `len` bytes, or `len` is 0.
+#[export_name = "fi_recv"]
+pub unsafe extern "C" fn recv(ch: u32, dst: *mut u8, len: usize) -> bool {
+    let dst: &mut [u8] = if len == 0 {
+        &mut []
+    } else {
+        // SAFETY: the caller's contract.
+        unsafe { from_raw_parts_mut(dst, len) }
+    };
+    platform::ring(ch).deq(dst)
 }
 
 /// Microkit: every unit defines `fic_rings`, its rings by channel id (zero
@@ -68,22 +57,15 @@ mod platform {
         fn fic_notify(ch: u32);
     }
 
-    pub(super) fn ring(ch: u32) -> Option<&'static Ring> {
-        let i = usize::try_from(ch).ok()?;
+    pub(super) fn ring(ch: u32) -> &'static Ring {
         // SAFETY: the unit's table is constant, initialised before the PD runs.
-        let ring = unsafe { &*addr_of!(fic_rings) }.get(i)?;
-        (ring.capacity() > 0).then_some(ring)
+        let rings = unsafe { &*addr_of!(fic_rings) };
+        &rings[ch as usize]
     }
 
     pub(super) fn notify(ch: u32) {
         // SAFETY: the unit defines it; it only signals `ch`.
         unsafe { fic_notify(ch) }
-    }
-
-    /// An undefined instruction: seL4 suspends the PD and reports the fault.
-    pub(super) fn fault(_ch: u32) -> ! {
-        // SAFETY: it only traps.
-        unsafe { core::arch::asm!("udf #0", options(noreturn)) }
     }
 }
 
@@ -101,21 +83,15 @@ mod platform {
     /// How many notifications, and the last channel notified.
     pub(crate) static NOTIFIED: (AtomicU64, AtomicU64) = (AtomicU64::new(0), AtomicU64::new(0));
 
-    pub(super) fn ring(ch: u32) -> Option<&'static Ring> {
-        let p = RINGS
-            .get(usize::try_from(ch).ok()?)?
-            .load(Ordering::Relaxed);
+    pub(super) fn ring(ch: u32) -> &'static Ring {
+        let p = RINGS[ch as usize].load(Ordering::Relaxed);
         // SAFETY: a test installs a ring that outlives its use.
-        unsafe { p.as_ref() }
+        unsafe { p.as_ref() }.expect("a channel with a ring")
     }
 
     pub(super) fn notify(ch: u32) {
         NOTIFIED.0.fetch_add(1, Ordering::Relaxed);
         NOTIFIED.1.store(u64::from(ch), Ordering::Relaxed);
-    }
-
-    pub(super) fn fault(ch: u32) -> ! {
-        panic!("channel {ch} has no ring")
     }
 }
 
@@ -128,8 +104,9 @@ mod tests {
     use std::boxed::Box;
     use std::vec;
 
+    use super::platform::ring;
     use super::platform::{NOTIFIED, RINGS};
-    use super::{recv, recv_bytes, send, send_bytes};
+    use super::{recv, send};
     use crate::ring::{Ring, HEADER};
 
     /// One test, so nothing else notifies meanwhile.
@@ -162,15 +139,16 @@ mod tests {
         }
     }
 
+    /// The precondition broken: a panic, never an access.
     #[test]
-    #[should_panic(expected = "channel 5 has no ring")]
-    fn a_channel_with_no_ring_faults() {
-        recv_bytes(5, &mut []);
+    #[should_panic(expected = "a channel with a ring")]
+    fn a_channel_with_no_ring_panics() {
+        ring(5);
     }
 
     #[test]
-    #[should_panic(expected = "channel 99 has no ring")]
-    fn a_channel_id_past_the_table_faults() {
-        send_bytes(99, &[0]);
+    #[should_panic(expected = "index out of bounds")]
+    fn a_channel_id_past_the_table_panics() {
+        ring(99);
     }
 }

@@ -11,7 +11,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -137,6 +137,7 @@ impl Image {
                 vec![object]
             };
             compile_c_file(
+                project,
                 &gen_dir.join(format!("{}.c", pd.name)),
                 &self.board,
                 &self.profile,
@@ -359,13 +360,25 @@ fn compile_pancake(
     Ok(object)
 }
 
+/// A driver source's object: `<out_dir>/obj/` then its path in `project`
+/// (or its absolute path, outside it), so no two sources share one, nor
+/// one a PD's unit.
+fn object_for(source: &Path, project: &Path, out_dir: &Path) -> PathBuf {
+    let rel = source.strip_prefix(project).unwrap_or(source);
+    let rel: PathBuf = rel
+        .components()
+        .filter(|c| matches!(c, Component::Normal(_)))
+        .collect();
+    out_dir.join("obj").join(rel).with_extension("o")
+}
+
 /// Compile a C source file and link it into a bare-metal ELF for the given
 /// Microkit board, with `$GCC` and `$LD` against the SDK's headers and linker
 /// script (`$MICROKIT_SDK`).
 ///
 /// `extra_sources` are the separate-driver `.c` files paired with a PD's `.h`
-/// imports (`eth.c` with `eth.h`), compiled to `<out_dir>/<stem>.o` and linked
-/// beside `file`'s object.
+/// imports (`eth.c` with `eth.h`), each compiled to its own [`object_for`]
+/// and linked beside `file`'s object, `<out_dir>/<stem>.o`.
 ///
 /// A source already in `compiled` is skipped and its earlier object reused —
 /// driver TUs are commonly imported by several PDs. That holds only while
@@ -373,6 +386,7 @@ fn compile_pancake(
 #[allow(clippy::too_many_lines, clippy::implicit_hasher)]
 #[allow(clippy::too_many_arguments)]
 fn compile_c_file(
+    project: &Path,
     file: &Path,
     board: &String,
     config: &String,
@@ -420,14 +434,21 @@ fn compile_c_file(
     let stem = file.file_stem().unwrap().display().to_string();
     let elf = format!("{}/{stem}.elf", out_dir.display());
 
-    // Compile the generated PD unit and every paired driver source, each to
-    // its own object file. The PD object name is keyed by the PD's stem; each
-    // driver object is keyed by its own stem (e.g. eth.c → eth.o). They are
-    // all linked together into the one ELF.
+    // The generated unit to `<out_dir>/<pd>.o`, every paired driver source
+    // to its own path under `obj/`, all linked into the one ELF.
     let mut objects: Vec<String> = Vec::new();
-    for source in std::iter::once(file).chain(extra_sources.iter().map(PathBuf::as_path)) {
-        let src_stem = source.file_stem().unwrap().display();
-        let object = format!("{}/{src_stem}.o", out_dir.display());
+    let unit = out_dir.join(format!("{stem}.o"));
+    let sources = std::iter::once((file, unit)).chain(
+        extra_sources
+            .iter()
+            .map(|s| (s.as_path(), object_for(s, project, out_dir))),
+    );
+    for (source, object) in sources {
+        if let Some(dir) = object.parent() {
+            fs::create_dir_all(dir)
+                .with_context(|| format!("failed to create {}", dir.display()))?;
+        }
+        let object = object.display().to_string();
 
         if compiled.insert(source.to_path_buf()) {
             let mut cc = std::process::Command::new(cc_dir);
@@ -507,8 +528,25 @@ fn generate_image(
 
 #[cfg(test)]
 mod tests {
-    use super::pancake_unit_name;
-    use std::path::PathBuf;
+    use super::{object_for, pancake_unit_name};
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn a_driver_object_is_named_by_its_path_not_its_stem() {
+        let (project, build) = (Path::new("/p"), Path::new("/p/build"));
+        assert_eq!(
+            object_for(Path::new("/p/c/copy.c"), project, build),
+            Path::new("/p/build/obj/c/copy.o")
+        );
+        assert_ne!(
+            object_for(Path::new("/p/a/x.c"), project, build),
+            object_for(Path::new("/p/b/x.c"), project, build)
+        );
+        assert_eq!(
+            object_for(Path::new("/lib/x.c"), project, build),
+            Path::new("/p/build/obj/lib/x.o")
+        );
+    }
 
     #[test]
     fn a_pancake_unit_is_named_after_its_sources_in_import_order() {

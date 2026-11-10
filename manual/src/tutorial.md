@@ -400,7 +400,7 @@ Error: one or more queries failed
 ```
 
 [Verifying: `fire verify`](fire-verify.md) runs the same steps to a pass
-on `demo/pingpong/`, whose channels are unbuffered.
+on `demo/pingpong/`, whose channels are signalling channels.
 
 ## Where to go next
 

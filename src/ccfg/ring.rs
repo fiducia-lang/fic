@@ -17,13 +17,13 @@ pub const MAX_CAPACITY: u64 = (1 << 31) - 1;
 /// An `Address` on `AArch64`.
 const ADDRESS_BYTES: u64 = 8;
 
-/// `capacity` slots of `slot` bytes after the header.
+/// `capacity` slots of `slot_size` bytes after the header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Ring {
     /// `N`, at least one.
     pub capacity: u64,
     /// The payload's bytes, at least one.
-    pub slot: u64,
+    pub slot_size: u64,
 }
 
 /// Every channel's ring; `None` if unbuffered.
@@ -61,18 +61,18 @@ pub fn rings(tenv: &TyEnv) -> Result<IdVec<ChanId, Option<Ring>>, Diagnostics> {
 
 fn ring(tenv: &TyEnv, region: MrId, payload: &Ty) -> Result<Ring, String> {
     let name = named(tenv, payload);
-    let slot = bytes(tenv, payload);
-    if slot == 0 {
+    let slot_size = bytes(tenv, payload);
+    if slot_size == 0 {
         return Err(format!(
             "payload '{name}' has no bytes: a ring's slot holds at least one"
         ));
     }
     let region = &tenv.mrs[region];
     let size = region.size.value();
-    let capacity = size.saturating_sub(HEADER) / slot;
+    let capacity = size.saturating_sub(HEADER) / slot_size;
     if capacity == 0 {
         return Err(format!(
-            "region '{}' ({size:#x} bytes) holds no slot of '{name}' ({slot} bytes) after the ring's {HEADER}-byte header",
+            "region '{}' ({size:#x} bytes) holds no slot of '{name}' ({slot_size} bytes) after the ring's {HEADER}-byte header",
             region.name
         ));
     }
@@ -82,7 +82,10 @@ fn ring(tenv: &TyEnv, region: MrId, payload: &Ty) -> Result<Ring, String> {
             region.name
         ));
     }
-    Ok(Ring { capacity, slot })
+    Ok(Ring {
+        capacity,
+        slot_size,
+    })
 }
 
 fn named(tenv: &TyEnv, ty: &Ty) -> String {
@@ -143,14 +146,14 @@ mod tests {
             ring_of(&system("0x200000, 0x200000", "Slot")),
             Ring {
                 capacity: (0x20_0000 - 8) / 12,
-                slot: 12
+                slot_size: 12
             }
         );
         assert_eq!(
             ring_of(&system("0x1000", "uint64")),
             Ring {
                 capacity: 511,
-                slot: 8
+                slot_size: 8
             }
         );
     }
@@ -162,7 +165,7 @@ mod tests {
                 ring_of(&system("0x1000", payload)),
                 Ring {
                     capacity: 511,
-                    slot: 8
+                    slot_size: 8
                 },
                 "{payload}"
             );

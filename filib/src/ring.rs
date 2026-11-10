@@ -30,21 +30,21 @@ pub struct Ring {
     /// `N`.
     capacity: u32,
     /// `sizeof(T)`.
-    slot: usize,
+    slot_size: usize,
 }
 
 impl Ring {
     /// # Safety
-    /// `base_address` is valid for `HEADER + capacity * slot` bytes while
+    /// `base_address` is valid for `HEADER + capacity * slot_size` bytes while
     /// the ring is used, aligned to 4 and zeroed;
-    /// `1 <= capacity <= MAX_CAPACITY`, `slot >= 1`; only one sender and one
+    /// `1 <= capacity <= MAX_CAPACITY`, `slot_size >= 1`; only one sender and one
     /// receiver write it.
     #[must_use]
-    pub const unsafe fn new(base_address: *mut u8, capacity: u32, slot: usize) -> Self {
+    pub const unsafe fn new(base_address: *mut u8, capacity: u32, slot_size: usize) -> Self {
         Self {
             base_address,
             capacity,
-            slot,
+            slot_size,
         }
     }
 
@@ -75,7 +75,7 @@ impl Ring {
             return false;
         }
         let tail = self.index(TAIL).load(Ordering::Relaxed);
-        let n = src.len().min(self.slot);
+        let n = src.len().min(self.slot_size);
         // SAFETY: not full, so the slot is the sender's until `tail` moves.
         unsafe { copy_nonoverlapping(src.as_ptr(), self.msg_at(tail), n) };
         self.index(TAIL)
@@ -89,7 +89,7 @@ impl Ring {
             return false;
         }
         let head = self.index(HEAD).load(Ordering::Relaxed);
-        let n = dst.len().min(self.slot);
+        let n = dst.len().min(self.slot_size);
         // SAFETY: not empty, so the slot is the receiver's until `head` moves.
         unsafe { copy_nonoverlapping(self.msg_at(head), dst.as_mut_ptr(), n) };
         self.index(HEAD)
@@ -129,7 +129,7 @@ impl Ring {
     fn msg_at(&self, index: u32) -> *mut u8 {
         let k = (index % self.capacity) as usize;
         // SAFETY: `k < capacity`, in the region (`new`).
-        unsafe { self.base_address.add(HEADER + k * self.slot) }
+        unsafe { self.base_address.add(HEADER + k * self.slot_size) }
     }
 }
 
@@ -184,18 +184,18 @@ mod tests {
     use super::{Ring, HEAD, HEADER, TAIL};
 
     /// A zeroed, 4-aligned region, as Microkit maps one.
-    fn region(capacity: u32, slot: usize) -> Vec<u32> {
-        vec![0; (HEADER + capacity as usize * slot).div_ceil(4)]
+    fn region(capacity: u32, slot_size: usize) -> Vec<u32> {
+        vec![0; (HEADER + capacity as usize * slot_size).div_ceil(4)]
     }
 
     /// Both ends over the region at `base`.
-    fn ends(base: *mut u32, capacity: u32, slot: usize) -> (Ring, Ring) {
+    fn ends(base: *mut u32, capacity: u32, slot_size: usize) -> (Ring, Ring) {
         let base = base.cast::<u8>();
         // SAFETY: the region outlives both ends, zeroed and large enough.
         unsafe {
             (
-                Ring::new(base, capacity, slot),
-                Ring::new(base, capacity, slot),
+                Ring::new(base, capacity, slot_size),
+                Ring::new(base, capacity, slot_size),
             )
         }
     }
@@ -217,7 +217,7 @@ mod tests {
             [
                 offset_of!(Ring, base_address),
                 offset_of!(Ring, capacity),
-                offset_of!(Ring, slot),
+                offset_of!(Ring, slot_size),
                 size_of::<Ring>()
             ],
             [0, 8, 16, 24]

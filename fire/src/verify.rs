@@ -106,6 +106,41 @@ pub fn annotated_sources(files: &[PathBuf], lang: Language) -> Result<Vec<PathBu
     Ok(out)
 }
 
+/// The C files WP runs on: an annotated `.c` itself, and an annotated header
+/// through the project's `.c` of the same name, which includes it, so the
+/// contracts are proved of the bodies and not of a bodiless declaration.
+///
+/// # Errors
+///
+/// An annotated header with no such source: its contracts would go
+/// unproved.
+pub fn proved_on(annotated: &[PathBuf], files: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for file in annotated {
+        let proved = if file.extension().is_some_and(|e| e == "h") {
+            files
+                .iter()
+                .find(|c| {
+                    c.extension().is_some_and(|e| e == "c") && c.file_stem() == file.file_stem()
+                })
+                .with_context(|| {
+                    format!(
+                        "{} has contracts but the project has no {}.c to prove them on",
+                        file.display(),
+                        file.file_stem().unwrap_or_default().to_string_lossy()
+                    )
+                })?
+                .clone()
+        } else {
+            file.clone()
+        };
+        if !out.contains(&proved) {
+            out.push(proved);
+        }
+    }
+    Ok(out)
+}
+
 /// The configured code verifiers, by language.
 #[derive(Debug, Default)]
 pub struct CodeVerifiers<'a> {
@@ -284,7 +319,10 @@ fn run_checks(
                 let source = pancake_source(sources, &include)?.expect("a .pnk file was found");
                 Pan2Viper(verifier).verify(&source, &include, &gen_dir, report)?;
             }
-            Language::C => FramaC(verifier).verify(&annotated, &include, report)?,
+            Language::C => {
+                let proved = proved_on(&annotated, &files)?;
+                FramaC(verifier).verify(&proved, &include, report)?;
+            }
         }
     }
 
@@ -294,6 +332,30 @@ fn run_checks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_header_is_proved_on_its_source() {
+        let files = [
+            PathBuf::from("p/include/eth.h"),
+            PathBuf::from("p/src/eth.c"),
+            PathBuf::from("p/src/util.c"),
+        ];
+        assert_eq!(
+            proved_on(&[files[0].clone()], &files).unwrap(),
+            [PathBuf::from("p/src/eth.c")]
+        );
+        assert_eq!(
+            proved_on(&[files[0].clone(), files[1].clone()], &files).unwrap(),
+            [PathBuf::from("p/src/eth.c")],
+            "once"
+        );
+        let lone = PathBuf::from("p/include/dbg.h");
+        let err = proved_on(&[lone], &files).unwrap_err().to_string();
+        assert!(
+            err.contains("has contracts but the project has no dbg.c"),
+            "{err}"
+        );
+    }
 
     #[test]
     fn an_extension_names_its_language_once() {

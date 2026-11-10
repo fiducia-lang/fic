@@ -351,6 +351,22 @@ fn a_buffered_receive_off_the_head_is_not_found() {
     assert!(found[0].0.contains("(`c?…`)"), "{found:?}");
 }
 
+/// A guard on a buffered receive at the head holds the value in its ring;
+/// on a signal receive it would leave the waking notification unconsumed.
+#[test]
+fn only_a_buffered_receive_may_be_guarded_at_the_head() {
+    let pd = "struct V { n: uint32; }\nMemoryRegion r(0x1000);\n\
+        ProtectionDomain p(100);\nProtectionDomain q(101);\n\
+        Chan c = q --> p;\nChan d = q --> p via r<V>;";
+    let fi = |body: &str| {
+        format!("{INIT}@bind(microkit.notified) proc Notified() {{ {body} }}\n{DECLS}")
+    };
+    let found = graph_findings_in(pd, &fi("[g] d?v -> Notified() [] c? -> Notified();"));
+    assert!(found.is_empty(), "{found:?}");
+    let found = graph_findings_in(pd, &fi("d?v -> Notified() [] [g] c? -> Notified();"));
+    assert!(found[0].0.contains("is not receive-headed"), "{found:?}");
+}
+
 #[test]
 fn the_head_receives_once_per_channel() {
     for (body, on) in [

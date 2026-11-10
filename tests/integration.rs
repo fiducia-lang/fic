@@ -384,10 +384,31 @@ fn test_emit_img_c_names() {
 
 /// A PD named `copy` imports `c/copy.h`, whose `c/copy.c` calls C's memory
 /// routines: the PD's unit and the driver get separate objects, and filib
-/// supplies the routines.
+/// supplies the routines. `copy.c` also calls `c/helper.c`, which no `.fi`
+/// imports: the project archive links it, and leaves out `c/unused.c`.
 #[test]
 fn test_emit_img_c_link() {
     build_image("tests/c_link", &[]);
+    let (Ok(_), Ok(ld)) = (std::env::var("GCC"), std::env::var("LD")) else {
+        return;
+    };
+    let nm = format!("{}nm", ld.strip_suffix("ld").expect("$LD is named `…ld`"));
+    let elf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c_link/build/copy.elf");
+    let output = Command::new(&nm)
+        .arg(&elf)
+        .output()
+        .expect("failed to run nm");
+    assert!(output.status.success(), "nm {} failed", elf.display());
+    let symbols = String::from_utf8_lossy(&output.stdout);
+    let defines = |name: &str| symbols.lines().any(|l| l.ends_with(&format!(" T {name}")));
+    assert!(
+        defines("fill"),
+        "helper.c's `fill` is not linked:\n{symbols}"
+    );
+    assert!(
+        !defines("unused_marker"),
+        "unused.c is linked though nothing calls it"
+    );
 }
 
 /// Build the project at `project` (relative to the crate) into an image with

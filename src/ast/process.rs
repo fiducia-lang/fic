@@ -32,6 +32,8 @@
 //! the same file; `receive`, `cleanup`, `handle_irq`, `handle_ping`
 //! are computation events declared as `evt` declarations, and `irq`,
 //! `o2d` are channel names from the surrounding `.fis`.
+//!
+//! Language reference: [Process Definitions](https://fiducia-lang.github.io/docs/lang-spec/items/process-blocks.html).
 
 use serde::Serialize;
 use std::ops::Range;

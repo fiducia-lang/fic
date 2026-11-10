@@ -42,6 +42,8 @@ pub struct ChannelBuffer {
 /// Async Chan out = sender --> recv;    // explicit async keyword
 /// Sync Chan rpc = caller --> handler;  // synchronous call
 /// ```
+///
+/// Language reference: [Channel Declarations](https://fiducia-lang.github.io/docs/lang-spec/system/channels.html).
 #[derive(Debug, Clone, Serialize)]
 pub struct ChannelDecl {
     /// Channel kind (sync/async, uni/bidirectional).

@@ -1,7 +1,7 @@
 //! Parser for Fiducia statements.
 //!
-//! Currently supports variable declarations (`ident: Type ;`). Assignment
-//! and call statements are scaffolded but not yet implemented.
+//! A statement is a variable declaration (`ident: Type;`), an assignment, a
+//! call or a `dbg`.
 
 use winnow::combinator::{alt, cut_err, delimited, preceded, separated, seq, terminated};
 use winnow::error::{StrContext, StrContextValue};

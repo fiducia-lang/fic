@@ -62,6 +62,8 @@ pub struct System {
 /// MemoryRegion mmio(0x1000, 0x1000, 0xFE00_0000);  // MMIO at fixed phys addr
 /// MemoryRegion dev(0x1000, , 0xFE00_0000);         // skip pageSize (default 4 KiB)
 /// ```
+///
+/// Language reference: [Memory Region Declarations](https://fiducia-lang.github.io/docs/lang-spec/system/memory-regions.html).
 #[derive(Debug, Clone, Serialize)]
 pub struct MemoryRegionDecl {
     /// Information flow security label (defaults to `Low`).
@@ -105,6 +107,8 @@ pub struct MemoryRegionDecl {
 /// ProtectionDomain pd(100, , 500);           // skip IRQ, set budget
 /// ProtectionDomain pd(100, , , 2000);        // skip IRQ and budget, set period
 /// ```
+///
+/// Language reference: [Protection Domain Declarations](https://fiducia-lang.github.io/docs/lang-spec/system/protection-domains.html).
 #[derive(Debug, Clone, Serialize)]
 pub struct ProtectionDomainDecl {
     /// Protection domain name.
@@ -142,6 +146,8 @@ pub struct ProtectionDomainDecl {
 /// ```text
 /// System = eth_outer ||| dd ||| eth_inner;
 /// ```
+///
+/// Language reference: [System composition](https://fiducia-lang.github.io/docs/lang-spec/system/protection-domains.html#system-composition).
 #[derive(Debug, Clone, Serialize)]
 pub struct SystemDecl {
     /// Protection domain names with their byte offsets in the source.

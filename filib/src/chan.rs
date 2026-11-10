@@ -8,7 +8,8 @@ use core::slice::{from_raw_parts, from_raw_parts_mut};
 
 use crate::ring::Ring;
 
-/// Microkit numbers a PD's channels 0 to 63.
+/// The table's size: Microkit numbers a PD's channels below 64
+/// (`microkit_channel`, an `unsigned int`).
 pub const CHANNELS: usize = 64;
 
 /// `c!v`: enqueue `len` bytes at `src` on `ch`, and notify `ch` if they went
@@ -17,7 +18,7 @@ pub const CHANNELS: usize = 64;
 /// # Safety
 /// `src` is valid for `len` bytes.
 #[export_name = "fi_send"]
-pub unsafe extern "C" fn send(ch: u64, src: *const u8, len: usize) -> bool {
+pub unsafe extern "C" fn send(ch: u32, src: *const u8, len: usize) -> bool {
     let Some(ring) = platform::ring(ch) else {
         return false;
     };
@@ -35,7 +36,7 @@ pub unsafe extern "C" fn send(ch: u64, src: *const u8, len: usize) -> bool {
 /// # Safety
 /// `dst` is valid for `len` bytes, or `len` is 0.
 #[export_name = "fi_recv"]
-pub unsafe extern "C" fn recv(ch: u64, dst: *mut u8, len: usize) -> bool {
+pub unsafe extern "C" fn recv(ch: u32, dst: *mut u8, len: usize) -> bool {
     let Some(ring) = platform::ring(ch) else {
         return false;
     };
@@ -59,17 +60,17 @@ mod platform {
 
     extern "C" {
         static fic_rings: [Ring; CHANNELS];
-        fn fic_notify(ch: u64);
+        fn fic_notify(ch: u32);
     }
 
-    pub(super) fn ring(ch: u64) -> Option<&'static Ring> {
+    pub(super) fn ring(ch: u32) -> Option<&'static Ring> {
         let i = usize::try_from(ch).ok()?;
         // SAFETY: the unit's table is constant, initialised before the PD runs.
         let ring = unsafe { &*addr_of!(fic_rings) }.get(i)?;
         (ring.capacity() > 0).then_some(ring)
     }
 
-    pub(super) fn notify(ch: u64) {
+    pub(super) fn notify(ch: u32) {
         // SAFETY: the unit defines it; it only signals `ch`.
         unsafe { fic_notify(ch) }
     }
@@ -89,7 +90,7 @@ mod platform {
     /// How many notifications, and the last channel notified.
     pub(crate) static NOTIFIED: (AtomicU64, AtomicU64) = (AtomicU64::new(0), AtomicU64::new(0));
 
-    pub(super) fn ring(ch: u64) -> Option<&'static Ring> {
+    pub(super) fn ring(ch: u32) -> Option<&'static Ring> {
         let p = RINGS
             .get(usize::try_from(ch).ok()?)?
             .load(Ordering::Relaxed);
@@ -97,9 +98,9 @@ mod platform {
         unsafe { p.as_ref() }
     }
 
-    pub(super) fn notify(ch: u64) {
+    pub(super) fn notify(ch: u32) {
         NOTIFIED.0.fetch_add(1, Ordering::Relaxed);
-        NOTIFIED.1.store(ch, Ordering::Relaxed);
+        NOTIFIED.1.store(u64::from(ch), Ordering::Relaxed);
     }
 }
 

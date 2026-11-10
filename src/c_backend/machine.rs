@@ -1,5 +1,6 @@
 //! The state machine: each PD's `ccfg::Orchestration` as `fic_run`, its
-//! `init()` and `notified()` entries, and the expressions on its edges.
+//! `init()`, `notified()` and `protected()` entries, and the expressions on
+//! its edges.
 //!
 //! ## Translation scheme
 //!
@@ -9,9 +10,10 @@
 //! | the `notified` graph | `fic_run(at)`: `for (;;) switch (at)`, one `case` per location |
 //! | an edge `(ℓ, g, e, ℓ')`, `e` non-blocking | `if (g) { action; at = ℓ'; continue; }` |
 //! | a blocking edge (`c?x` or `c?`, `irq?N`) | ℓ is a *resume point*: `fic_run` parks (`fic_loc = ℓ; return;`), `notified(ch)` dispatches on `ch` and resumes at ℓ' |
-//! | an exit | `fic_loc = head; return;`: back to the kernel, which invokes `notified` for the next message |
+//! | an exit | `fic_loc = head; return;`: back to the kernel, which invokes `notified` for the next message; `protected`'s returns, leaving `notified`'s resume point as it was |
 //! | a `notified` head that does not only receive | `notified(ch)` runs it first, from the head |
-//! | `c!e` or `c!` | `fic_notify(c)` unbuffered, `fi_send(c, …)` buffered (an async send never blocks) |
+//! | `c!e` or `c!` | `fic_notify(c)` unbuffered, `fi_send(c, …)` buffered (an async send never blocks); on a `Sync` channel `microkit_ppcall`, which waits for the receiver's `protected()` |
+//! | the `protected` head (`c?` on a `Sync` channel) | `protected(ch, msginfo)` dispatches on `ch`, runs to the exit, and returns an empty reply |
 //! | `irq!N` | `microkit_irq_ack(irq)` inline |
 //! | `evt` | call to the generated `evt_<name>()` |
 //! | `hang` (`Div`) | `fic_hang()` — diagnostic print, then spin (Ω) |
@@ -29,7 +31,7 @@
 
 use std::fmt::Write as _;
 
-use crate::ast::{IrqKind, Lit};
+use crate::ast::{ChannelKind, IrqKind, Lit};
 use crate::base::{BodyVarId, IdVec, ProcId};
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
 use crate::ccfg::system::Orchestration;
@@ -112,12 +114,13 @@ fn edge_expr<'a>(names: CView<'a>, process: ProcId, e: &'a tast::Expr) -> String
     c_expr(names, &names.body().processes[process].body_vars, e)
 }
 
-/// Which entry-point graph a location belongs to; the tag keeps the two
-/// graphs' numbering (both head `0`, exit `1`) apart in one enum.
+/// Which entry-point graph a location belongs to; the tag keeps the
+/// graphs' numbering (each head `0`, exit `1`) apart in one enum.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Graph {
     Init,
     Notified,
+    Protected,
 }
 
 /// The enum member of a location.
@@ -125,15 +128,20 @@ pub(super) fn member(graph: Graph, l: LocationId) -> String {
     match graph {
         Graph::Init => format!("FIC_LOC_INIT_{}", l.0),
         Graph::Notified => format!("FIC_LOC_{}", l.0),
+        Graph::Protected => format!("FIC_LOC_PROT_{}", l.0),
     }
 }
 
-/// Both graphs, in enum order.
-pub(super) fn graphs(orchestration: &Orchestration) -> [(Graph, &Ccfg); 2] {
-    [
+/// Every bound graph, in enum order.
+pub(super) fn graphs(orchestration: &Orchestration) -> Vec<(Graph, &Ccfg)> {
+    let mut graphs = vec![
         (Graph::Init, &orchestration.init),
         (Graph::Notified, &orchestration.notified),
-    ]
+    ];
+    if let Some(protected) = &orchestration.protected {
+        graphs.push((Graph::Protected, protected));
+    }
+    graphs
 }
 
 /// The receive binders of a graph as `(channel, binder)`, in edge order.
@@ -181,7 +189,11 @@ fn run_case(names: CView<'_>, graph: Graph, ccfg: &Ccfg, l: LocationId, head: &s
         ccfg.names[&l]
     );
     if ccfg.exits.contains(&l) {
-        let _ = writeln!(out, "            fic_loc = {head}; return;");
+        if graph == Graph::Protected {
+            out.push_str("            return;\n");
+        } else {
+            let _ = writeln!(out, "            fic_loc = {head}; return;");
+        }
         return out;
     }
 
@@ -261,6 +273,12 @@ fn action(names: CView<'_>, process: ProcId, event: &Event) -> String {
                 }
                 _ => "0".to_string(),
             };
+            if names.view.chan(*chan).kind == ChannelKind::SyncUni {
+                return format!(
+                    "fic_trace(FIC_EV_SEND, {channel}, {val});\n\
+                     microkit_ppcall((microkit_channel){channel}, microkit_msginfo_new(0, 0));\n"
+                );
+            }
             format!(
                 "fic_trace(FIC_EV_SEND, {channel}, {val});\n\
                  fic_notify({channel});\n"
@@ -416,6 +434,37 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
          \x20   }}\n\
          }}\n",
         indent(&sw, 2)
+    )
+}
+
+/// Render `microkit_msginfo protected(microkit_channel ch, microkit_msginfo
+/// msginfo)`: each head edge receives one `Sync` channel (`wfcheck`'s
+/// `protected`), so dispatch on `ch` and run that edge's target to the
+/// exit, where `fic_run` returns. The reply is empty (#625).
+pub(super) fn protected_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
+    let mut arms = String::new();
+    for edge in ccfg.out_edges(ccfg.init) {
+        let Some(Label::Event(Event::Comm(Comm::Recv { chan, .. }))) = &edge.label else {
+            unreachable!("wfcheck: the protected head is Sync receives");
+        };
+        let channel = names.c_chan(*chan);
+        let _ = writeln!(
+            arms,
+            "    if (ch == (microkit_channel){channel}) {{\n\
+             \x20       fic_trace(FIC_EV_RECV, {channel}, 0);\n\
+             \x20       fic_run({});\n\
+             \x20       return microkit_msginfo_new(0, 0);\n\
+             \x20   }}",
+            member(Graph::Protected, edge.target)
+        );
+    }
+    format!(
+        "microkit_msginfo protected(microkit_channel ch, microkit_msginfo msginfo) {{\n\
+         \x20   (void)msginfo;\n\
+         {arms}\
+         \x20   fic_drop(ch);\n\
+         \x20   return microkit_msginfo_new(0, 0);\n\
+         }}\n"
     )
 }
 

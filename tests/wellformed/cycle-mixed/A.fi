@@ -1,6 +1,10 @@
-// The least program that is a Microkit PD; nothing here matters to the test.
+// The least program that is a Microkit PD and answers `sync_ba`; nothing
+// here matters to the test.
 @bind(microkit.init)
 proc Init() { Skip; }
 
 @bind(microkit.notified)
-proc Notified() { sync_ba? -> Notified(); }
+proc Notified() { Skip; }
+
+@bind(microkit.protected)
+proc Serve() { sync_ba? -> Skip; }

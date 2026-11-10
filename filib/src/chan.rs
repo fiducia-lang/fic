@@ -2,7 +2,8 @@
 //! calls exported to C, for the backends. filib finds the channel's [`Ring`]
 //! and notifies through the platform's hooks; the image build hides all of
 //! them from foreign code. A send notifies only if the value went in (else
-//! `CoreFi`'s Loss). The backend calls them only on a channel with a ring.
+//! `CoreFi`'s Loss) and the receiver asked; a receive that finds the ring
+//! empty asks. The backend calls them only on a channel with a ring.
 
 use core::slice::{from_raw_parts, from_raw_parts_mut};
 
@@ -13,22 +14,24 @@ use crate::ring::Ring;
 pub const CHANNELS: usize = 64;
 
 /// `c!v`: enqueue `len` bytes at `src` on `ch`, and notify `ch` if they went
-/// in; `false` if lost.
+/// in and the receiver asked; `false` if lost.
 ///
 /// # Safety
 /// `ch` has a ring; `src` is valid for `len` bytes.
 #[export_name = "fi_send"]
 pub unsafe extern "C" fn send(ch: u32, src: *const u8, len: usize) -> bool {
     // SAFETY: the caller's contract.
-    let sent = platform::ring(ch).enq(unsafe { from_raw_parts(src, len) });
-    if sent {
+    let ring = platform::ring(ch);
+    let sent = ring.enq(unsafe { from_raw_parts(src, len) });
+    if sent && ring.take_signal() {
         platform::notify(ch);
     }
     sent
 }
 
 /// `c?x`: take the head of `ch` into `len` bytes at `dst` (`len` 0 drops
-/// it); `false` if empty, so the receive is not enabled.
+/// it); `false` if empty, so the receive is not enabled, having asked to be
+/// notified.
 ///
 /// # Safety
 /// `ch` has a ring; `dst` is valid for `len` bytes, or `len` is 0.
@@ -40,7 +43,8 @@ pub unsafe extern "C" fn recv(ch: u32, dst: *mut u8, len: usize) -> bool {
         // SAFETY: the caller's contract.
         unsafe { from_raw_parts_mut(dst, len) }
     };
-    platform::ring(ch).deq(dst)
+    let ring = platform::ring(ch);
+    ring.deq(dst) || (!ring.request_signal() && ring.deq(dst))
 }
 
 /// Microkit: every unit defines `fic_rings`, its rings by channel id (zero
@@ -111,7 +115,7 @@ mod tests {
 
     /// One test, so nothing else notifies meanwhile.
     #[test]
-    fn a_send_notifies_only_if_it_went_in_and_a_receive_takes_the_head() {
+    fn a_send_notifies_only_if_it_went_in_and_was_asked_for() {
         let mem = Box::leak(vec![0u32; (HEADER + 8) / 4].into_boxed_slice());
         // SAFETY: `mem` is zeroed, aligned, holds one 8-byte slot, and lives
         // for the rest of the run.
@@ -134,8 +138,15 @@ mod tests {
             assert_eq!(count(), before + 1, "a lost send notifies no one");
             assert!(recv(3, out.as_mut_ptr(), 8));
             assert_eq!(u64::from_le_bytes(out), 42);
-            assert!(!recv(3, out.as_mut_ptr(), 8), "empty: not enabled");
-            assert!(send(3, v.as_ptr(), 8) && recv(3, null_mut(), 0), "dropped");
+            assert!(send(3, v.as_ptr(), 8));
+            assert_eq!(count(), before + 1, "not asked: the receiver is draining");
+            assert!(recv(3, null_mut(), 0), "dropped");
+            assert!(
+                !recv(3, out.as_mut_ptr(), 8),
+                "empty: not enabled, and asks"
+            );
+            assert!(send(3, v.as_ptr(), 8));
+            assert_eq!(count(), before + 2, "asked: notified");
         }
     }
 

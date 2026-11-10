@@ -807,10 +807,10 @@ mod tests {
         assert!(c.contains("if (fi_recv(o2d, &pkt, sizeof pkt)) {"));
         assert!(c.contains("struct Slot fic_v = pkt;"));
         assert!(c.contains("(void)fi_send(d2i, &fic_v, sizeof fic_v);"));
-        // 0x1000 bytes: the 8-byte header, then 511 slots of the 8-byte Slot,
+        // 0x1000 bytes: the 16-byte header, then 510 slots of the 8-byte Slot,
         // in the rings table at o2d's id (0).
         assert!(c.contains("const struct fi_ring fic_rings[64] = {\n    [0] = { (void *)0x"));
-        assert!(c.contains(", 511u, 8u }, /* o2d in `ring_a` */"));
+        assert!(c.contains(", 510u, 8u }, /* o2d in `ring_a` */"));
         assert!(c.contains("fic_trace(FIC_EV_SEND, d2i, 0);"));
         assert!(!c.contains("(uint64_t)(pkt)"));
     }
@@ -1176,7 +1176,7 @@ mod tests {
         // Each end is in the rings table, over its own mapping; nothing is
         // bound in init().
         assert!(c.contains("    [0] = { (void *)0x"));
-        assert!(c.contains(", 4088u, 1u }, /* d2i in `ring_b` */"));
+        assert!(c.contains(", 4080u, 1u }, /* d2i in `ring_b` */"));
         let init = c.split("void init(void) {").nth(1).expect("init");
         assert!(
             !c.contains("fi_bind") && !init.split("fic_run(").next().unwrap().contains("fic_rings")

@@ -13,7 +13,7 @@ use super::ring::Ring;
 #[derive(Debug, Clone, Serialize)]
 pub struct System {
     /// One per program, as `tast`'s `programs`: every program binds both
-    /// entry points.
+    /// mandatory entry points.
     pub programs: IdVec<PdId, Orchestration>,
     /// Each channel's ring, by the channel's id; `None` for an unbuffered
     /// channel.
@@ -28,4 +28,6 @@ pub struct Orchestration {
     pub init: Ccfg,
     /// `microkit.notified`'s graph.
     pub notified: Ccfg,
+    /// `microkit.protected`'s graph, if the program binds it.
+    pub protected: Option<Ccfg>,
 }

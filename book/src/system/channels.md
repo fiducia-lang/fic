@@ -5,7 +5,8 @@ ChannelDecl       ::= SyncChannelDecl | AsyncChannelDecl
 
 SyncChannelDecl   ::= 'Sync' 'Chan' ident '=' ident '-->' ident ';'?
 
-AsyncChannelDecl  ::= 'Async'? 'Chan' ident '=' ident ('<->' | '-->') ident ViaClause? ';'?
+AsyncChannelDecl  ::= 'Async'? 'Chan' ident '=' ident '-->' ident ViaClause? ';'?
+                    | 'Async'? 'Chan' ident '=' ident '<->' ident ';'?
 
 ViaClause         ::= 'via' ident '<' Type '>'
 ```
@@ -21,12 +22,12 @@ files; the `.fi` files reference channels by name only.
 | Kind        | Direction          | Notation       | Notes                                                |
 |-------------|--------------------|----------------|------------------------------------------------------|
 | `SyncUni`   | Unidirectional     | `pd_a --> pd_b`| Synchronous call/reply; only the unidirectional shape is allowed, from the lower-priority PD to the higher. |
-| `AsyncUni`  | Unidirectional     | `pd_a --> pd_b`| Notification-only; no payload acknowledgement. |
+| `AsyncUni`  | Unidirectional     | `pd_a --> pd_b`| A notification, or with `via` a [buffered channel](#buffered-channels) carrying values. |
 | `AsyncBi`   | Bidirectional      | `pd_a <-> pd_b`| Each side can send and receive on the same channel. Parses, but see [WF2](#wf2-and-bidirectional-channels). |
 
 The `Async` keyword may be omitted — a `Chan` without a leading `Sync` is
-asynchronous by default. The default arrow is `<->`. Only `Sync` channels
-require the unidirectional `-->` form.
+asynchronous by default. The arrow is always written: `Sync` channels and
+buffered channels take `-->` only.
 
 ## Fields
 
@@ -58,12 +59,8 @@ require the unidirectional `-->` form.
   `<region>_vaddr` / `<region>_size` (and driver code may declare
   `<region>_paddr` on demand), named after the *region*, not a mapping.
 
-  The region holds the channel's **ring**, Lamport's single-producer
-  single-consumer queue: an 8-byte header of the two indices, then
-  ⌊(size − 8) / sizeof(T)⌋ slots of the slot type, packed. A send to a
-  full ring is lost and the sender goes on; a receive waits while the ring
-  is empty. A region too small for one slot after the header is an error
-  at the channel.
+  The region holds the channel's ring; see
+  [Buffered channels](#buffered-channels).
 
 The optional trailing semicolon is accepted but not required.
 
@@ -83,6 +80,33 @@ Chan packet = eth_outer --> eth_inner via packet_buffer_outer<int>;
 // Buffer-backed, raw bytes.
 Chan ring = eth_outer --> eth_inner via ring_buffer_outer<byte>;
 ```
+
+## Buffered channels
+
+A channel declared `Chan c = a --> b via region<T>;` is a FIFO queue of
+`T` values from `a` to `b`, held in `region` as a *ring*: Lamport's
+single-producer single-consumer queue, which needs no lock because each
+index has one writer (the sender moves the tail, the receiver the head).
+
+- **Layout.** An 8-byte header holding the two indices, then
+  N = ⌊(size − 8) / sizeof(T)⌋ slots of `T`, packed. N is the channel's
+  capacity. A region too small for one slot after the header is an error
+  at the channel.
+- **Order.** Values are received in the order they were sent, each once.
+- **Send, `c!e`.** Copies the value of `e` into the next slot and notifies
+  the receiver. A send to a full ring is lost: the sender goes on and no
+  notification is sent.
+- **Receive, `c?x`.** Copies the oldest value into `x`. A receive waits
+  while the ring is empty, and is enabled whenever the ring holds a value,
+  whatever notification woke the PD, so a receiver drains everything that
+  is queued.
+- **By copy.** Values cross by copy, in both directions; neither PD holds a
+  reference into the region.
+
+A buffered channel carries data one way, but the indices carry
+back-pressure the other: the sender reads the receiver's head to find a
+free slot. The [Information Flow](../checks/information-flow.md) check
+does not model this today.
 
 ## Channel events in process bodies
 

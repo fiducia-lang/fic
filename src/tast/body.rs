@@ -13,6 +13,7 @@ use crate::base::{
 use crate::error::Diagnostic;
 use crate::rast;
 
+use super::env::Channel;
 use super::expr::{call, expr, Call, Expr};
 use super::fold::{all_constants, constants};
 use super::program::VarTables;
@@ -310,7 +311,8 @@ fn event(evt: &rast::Event, cx: &Scope<'_>, errors: &mut Vec<Diagnostic>) -> Opt
             span,
         }) => {
             let ch = endpoint(*chan, Endpoint::Sender, span, cx, errors)?;
-            let payload = cx.typed().chans[*chan].payload.as_ref();
+            let channel = &cx.typed().chans[*chan];
+            let payload = channel.payload.as_ref();
             let e = match (e, payload) {
                 (Some(e), Some(payload)) => {
                     let at = cx.at(&format!("send on '{ch}': "));
@@ -321,7 +323,7 @@ fn event(evt: &rast::Event, cx: &Scope<'_>, errors: &mut Vec<Diagnostic>) -> Opt
                 }
                 (None, None) => None,
                 (Some(_), None) => {
-                    cx.fail(errors, &no_value(ch, "!"), span);
+                    cx.fail(errors, &no_value(channel, "!"), span);
                     return None;
                 }
                 (None, Some(t)) => {
@@ -351,10 +353,17 @@ fn event(evt: &rast::Event, cx: &Scope<'_>, errors: &mut Vec<Diagnostic>) -> Opt
     })
 }
 
-/// A value or binder on an unbuffered channel, which carries none; `form`
-/// is the event to write instead (`!` or `?`).
-pub(super) fn no_value(ch: &str, form: &str) -> String {
-    format!("channel '{ch}' has no buffer, so it carries no value: write `{ch}{form}`")
+/// A value or binder on a channel that carries none; `form` is the event to
+/// write instead (`!` or `?`). An async channel's value is its buffer's, a
+/// sync channel's its declared `Sync Chan<T>`.
+pub(super) fn no_value(chan: &Channel, form: &str) -> String {
+    let ch = &chan.name;
+    let declare = match chan.kind {
+        ChannelKind::SyncUni => ", or declare `Sync Chan<T>`",
+        ChannelKind::AsyncUni => ", or give it a buffer (`via region<T>`)",
+        ChannelKind::AsyncBi => "",
+    };
+    format!("channel '{ch}' carries no value: write `{ch}{form}`{declare}")
 }
 
 /// A send or receive without the value its buffered channel carries.
@@ -457,7 +466,9 @@ mod tests {
         Chan uni = a --> b via ring<Slot>;
         Chan bi = a <-> b;
         Chan far = b --> c;
-        Chan bbuf = a --> b via ring2<uint8>;";
+        Chan bbuf = a --> b via ring2<uint8>;
+        Sync Chan call = a --> b;
+        Sync Chan<int32> ask = a --> b;";
 
     /// The diagnostics of program `pd`'s `rest`, around the entry points.
     fn errors(pd: &str, rest: &str) -> Vec<String> {
@@ -580,13 +591,45 @@ mod tests {
         rejects(
             "a",
             "proc P() { bi!1 -> Skip; }",
-            "process 'P': channel 'bi' has no buffer, so it carries no value: write `bi!`",
+            "process 'P': channel 'bi' carries no value: write `bi!`",
         );
         rejects(
             "b",
             "proc P() { bi?x -> Skip; }",
-            "process 'P', receive binder 'x': channel 'bi' has no buffer, so it carries no value: write `bi?`",
+            "process 'P', receive binder 'x': channel 'bi' carries no value: write `bi?`",
         );
+        rejects(
+            "b",
+            "proc P() { far!1 -> Skip; }",
+            "channel 'far' carries no value: write `far!`, or give it a buffer (`via region<T>`)",
+        );
+    }
+
+    #[test]
+    fn a_sync_channel_carries_its_declared_value() {
+        rejects(
+            "a",
+            "proc P() { call!1 -> Skip; }",
+            "channel 'call' carries no value: write `call!`, or declare `Sync Chan<T>`",
+        );
+        rejects(
+            "b",
+            "proc P() { call?x -> Skip; }",
+            "channel 'call' carries no value: write `call?`, or declare `Sync Chan<T>`",
+        );
+        rejects(
+            "a",
+            "proc P() { ask! -> Skip; }",
+            "channel 'ask' carries a 'int32': write `ask!e`",
+        );
+        rejects(
+            "b",
+            "proc P() { ask? -> Skip; }",
+            "channel 'ask' carries a 'int32': write `ask?x`",
+        );
+        let src = "@bind(microkit.init) proc Init() { ask!7 -> Skip; }
+                   @bind(microkit.notified) proc Notified() { Skip; }";
+        built(FIS, &[("a", src)]).expect("a typed sync send");
     }
 
     #[test]

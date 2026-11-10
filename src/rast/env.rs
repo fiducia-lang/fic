@@ -111,6 +111,8 @@ pub struct Channel {
     pub receiver: ChannelEnd,
     /// The shared buffer, if the channel has one.
     pub buffer: Option<Buffer>,
+    /// The value a `Sync Chan<T>` carries; `None` for every other channel.
+    pub payload: Option<TypeRef>,
     /// Byte span in the `.fis`.
     pub span: Range<usize>,
 }

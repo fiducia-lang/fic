@@ -198,7 +198,7 @@ fn vars(
             }
             (None, BodyVarKind::Binder { chan }) => match &chans[chan].payload {
                 Some(payload) => Ok(payload.clone()),
-                None => Err(no_value(&chans[chan].name, "?")),
+                None => Err(no_value(&chans[chan], "?")),
             },
             (None, _) => unreachable!("rast types every declared variable"),
         };

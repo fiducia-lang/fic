@@ -132,9 +132,20 @@ fn channel(
         })()
         .map_err(|m: String| (m, ch.span.clone())),
     };
-    let (sender, receiver, buffer) = match (sender, receiver, buffer) {
-        (Ok(s), Ok(r), Ok(b)) => (s, r, b),
-        (s, r, b) => return Err([s.err(), r.err(), b.err()].into_iter().flatten().collect()),
+    let payload = ch
+        .payload
+        .as_ref()
+        .map(|t| type_ref(t, names))
+        .transpose()
+        .map_err(|m| (m, ch.span.clone()));
+    let (sender, receiver, buffer, payload) = match (sender, receiver, buffer, payload) {
+        (Ok(s), Ok(r), Ok(b), Ok(p)) => (s, r, b, p),
+        (s, r, b, p) => {
+            return Err([s.err(), r.err(), b.err(), p.err()]
+                .into_iter()
+                .flatten()
+                .collect())
+        }
     };
     let sender = ChannelEnd {
         pd: sender,
@@ -174,6 +185,7 @@ fn channel(
         sender,
         receiver,
         buffer,
+        payload,
         span: ch.span.clone(),
     })
 }

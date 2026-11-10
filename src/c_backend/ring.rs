@@ -2,7 +2,7 @@
 //! where the machine sends and receives. A channel is buffered when it has a
 //! region (`via r<T>`); an unbuffered one stays a bare Microkit signal.
 //!
-//! - **Ring.** Each buffered end is a static `struct fi_ring`, complete
+//! - **Ring.** Each buffered end is a static `const struct fi_ring`, complete
 //!   before the PD runs: its mapping's vaddr, and the ring's slot count and
 //!   size as `tast` computed them ([`Ring`](crate::tast::Ring)), the same
 //!   numbers at both ends. Nothing binds it at run time, and the ring calls
@@ -38,9 +38,9 @@ pub(crate) const RING_CALLS: [&str; 4] = ["fi_enq", "fi_deq", "fi_is_full", "fi_
 /// imports, so an inlined `.c` import cannot name them.
 const DECLS: &str = "\
 /* A buffered channel's ring (filib): a value in and out by copy. */
-struct fi_ring { void *base; uint32_t slots; uint32_t idx; size_t slot; };
-bool fi_enq(struct fi_ring *r, const void *src, size_t len);
-bool fi_deq(struct fi_ring *r, void *dst, size_t len);
+struct fi_ring { void *base_address; uint32_t capacity; size_t slot; };
+bool fi_enq(const struct fi_ring *r, const void *src, size_t len);
+bool fi_deq(const struct fi_ring *r, void *dst, size_t len);
 bool fi_is_empty(const struct fi_ring *r);
 ";
 
@@ -79,10 +79,10 @@ pub(super) fn decls(names: CView<'_>) -> String {
         let m = &names.view.tenv.mappings[m];
         let _ = writeln!(
             rings,
-            "static struct fi_ring {} = {{ (void *){:#x}, {}u, 0u, {}u }}; /* in `{}` */",
+            "static const struct fi_ring {} = {{ (void *){:#x}, {}u, {}u }}; /* in `{}` */",
             ring_of(names, chan),
             m.vaddr,
-            ring.slots,
+            ring.capacity,
             ring.slot,
             m.name
         );

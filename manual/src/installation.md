@@ -141,7 +141,7 @@ which `fic` uses to read the contracts. For Pancake, `fire verify` runs
 | `FIC_ACSL_PLUGIN` | `fic`, with ACSL imports | A `fic-acsl` plugin build that is not installed into Frama-C. |
 | `VERIFYTA` | `fire verify` | The `verifyta` binary (falls back to `PATH`). |
 | `PANCAKE2VIPER` | `fire verify`, with `.pnk` imports | The `pancake2viper` binary (falls back to `PATH`). |
-| `FIRE_FIC` | `fire` | The `fic` binary `fire` runs (falls back to `PATH`). |
+| `FIRE_FIC` | `fire` | The `fic` binary `fire` runs (falls back to the `fic` beside `fire`, then `PATH`). |
 
 ```bash
 # Set once — add to your shell profile

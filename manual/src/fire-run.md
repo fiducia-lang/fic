@@ -64,7 +64,7 @@ and the values patched into each PD.
 | `could not read .../fire.toml` | `PROJECT_DIR` has no manifest: pass the project directory, not the repository root. |
 | `Could not read MICROKIT_SDK environment variable` | Set `$MICROKIT_SDK` or `[run.target] sdk`. Likewise for `GCC` and `LD`. |
 | `board path '...' does not exist` | `[run.target] board` / `profile` is not a directory under `<sdk>/board/`. |
-| `failed to launch fic` | Put `fic` on `PATH` or set `$FIRE_FIC`. |
+| `failed to launch fic` | Put `fic` beside `fire` or on `PATH`, or set `$FIRE_FIC`. |
 | `warning: WF2 violation: channel dependency graph contains a cycle` | See [`--allow-wf2-cycles`](fic-reference.md#--allow-wf2-cycles). |
 | C compile errors | The C is compiled with `-Wall -Werror`: fix the warning in the imported file. |
 | QEMU exits at once | Check the `[run] args` loader address against the board: `addr=0x70000000` for `qemu_virt_aarch64`. |

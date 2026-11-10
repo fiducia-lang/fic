@@ -47,7 +47,7 @@ pub fn invoke_fic(fic: &Path, src: &Path, out_img: &Path, target: &TargetSection
     let status = cmd.status().with_context(|| {
         format!(
             "failed to launch fic ({}) — is it installed? \
-                 Set $FIRE_FIC or run `cargo install --path fic`",
+                 Put fic beside fire or on PATH, or set $FIRE_FIC",
             fic.display()
         )
     })?;
@@ -74,7 +74,7 @@ pub fn invoke_fic_xta(fic: &Path, src: &Path, out: &Path, pretty: bool) -> Resul
         .with_context(|| {
             format!(
                 "failed to launch fic ({}) — is it installed? \
-                 Set $FIRE_FIC or run `cargo install --path fic`",
+                 Put fic beside fire or on PATH, or set $FIRE_FIC",
                 fic.display()
             )
         })?;

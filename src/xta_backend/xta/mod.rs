@@ -86,7 +86,7 @@ macro_rules! keywords {
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         $vis enum $name {
             $(
-                #[doc = concat!("`", $text, "`")]
+                #[doc = concat!("<code>", $text, "</code>")]
                 $(#[$vmeta])*
                 $variant
             ),+

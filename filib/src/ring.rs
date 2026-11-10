@@ -101,9 +101,13 @@ impl Ring {
         2 * self.capacity
     }
 
-    /// `(tail − head) mod 2N`.
-    fn len(&self, tail: u32, head: u32) -> u32 {
-        tail.wrapping_sub(head).wrapping_add(self.wrap()) % self.wrap()
+    /// `(tail − head) mod 2N`, by a compare.
+    const fn len(&self, tail: u32, head: u32) -> u32 {
+        if tail >= head {
+            tail - head
+        } else {
+            tail.wrapping_add(self.wrap()).wrapping_sub(head)
+        }
     }
 
     /// `(i + 1) mod 2N`, by a compare.

@@ -23,9 +23,16 @@ pub enum Statement {
     Dbg(Dbg),
 }
 
-/// Debug output, `dbg("round ", r);`: a line of its arguments.
+/// Debug output, a line of its arguments.
 ///
-/// The language reference: [Debug Output](https://fiducia-lang.github.io/docs/lang-spec/items/debug-output.html).
+/// ## Syntax
+///
+/// ```text
+/// dbg("round ", r);
+/// ```
+///
+/// Erased wherever output has no meaning (the model), so an argument
+/// never calls a function.
 #[derive(Debug, Clone, Serialize)]
 pub struct Dbg {
     /// The arguments, printed in order.
@@ -43,10 +50,24 @@ pub enum DbgArg {
     Expr(Expr),
 }
 
-/// A variable declaration, `name: Type;`; at the top of a `.fi`, a global.
+/// A variable declaration.
 ///
-/// The language reference:
-/// [Variable Declarations](https://fiducia-lang.github.io/docs/lang-spec/items/variable-declarations.html).
+/// ## Syntax
+///
+/// ```text
+/// varname: Type [= expr] ;
+/// ```
+///
+/// When declared at the top level of a `.fi` file, the variable is a
+/// *global* — its scope is the entire file. The optional initialiser is
+/// reserved syntax; parsing of `= expr` is deferred until the expression
+/// grammar lands.
+///
+/// ```text
+/// counter: int;              // global declaration without initialiser
+/// ready: bool;               // boolean global
+/// frame_size: uint32 = 64;   // (initialiser TBD)
+/// ```
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct VarDecl {
     /// The variable's type.

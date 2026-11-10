@@ -19,11 +19,29 @@ pub struct ChannelBuffer {
     pub payload: Type,
 }
 
-/// A channel between two protection domains, `[Sync|Async] Chan name = a --> b [via region<T>];`
-/// or `[Async] Chan name = a <-> b;`.
+/// Channel declaration connecting two protection domains.
 ///
-/// The language reference has its forms and rules:
-/// [Channel Declarations](https://fiducia-lang.github.io/docs/lang-spec/system/channels.html).
+/// ## `Chan` Declaration (`.fis`)
+///
+/// Declares a communication channel between two protection domains.
+/// Three forms are available:
+///
+/// | Form | Syntax | Direction | Delivery |
+/// |------|--------|-----------|---------|
+/// | Async bidirectional | `[Async] Chan name = sender <-> receiver;` | both ways | async notify |
+/// | Async unidirectional | `[Async] Chan name = sender --> receiver;` | sender → receiver only | async notify |
+/// | Sync unidirectional | `Sync Chan name = sender --> receiver;` | sender → receiver only | sync call/reply |
+///
+/// The `Async` keyword is optional for async channels; `Chan` without `Sync` is always async.
+/// Only an async `-->` channel has a buffer (`via region<T>`); `<->` and `Sync` carry none.
+/// The trailing `;` is optional.
+///
+/// ```text
+/// Chan link = client <-> server;       // async bidirectional
+/// Chan tx = producer --> consumer;     // async unidirectional
+/// Async Chan out = sender --> recv;    // explicit async keyword
+/// Sync Chan rpc = caller --> handler;  // synchronous call
+/// ```
 #[derive(Debug, Clone, Serialize)]
 pub struct ChannelDecl {
     /// Channel kind (sync/async, uni/bidirectional).

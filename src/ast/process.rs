@@ -18,8 +18,20 @@
 //!                                       name)
 //! ```
 //!
-//! A `.fi` declares processes with `proc`; the surface syntax is in the
-//! language reference: [Process Definitions](https://fiducia-lang.github.io/docs/lang-spec/items/process-blocks.html).
+//! Processes appear in `.fi` files as flat declarations with the `proc`
+//! keyword:
+//!
+//! ```text
+//! proc Notified()      { irq?159 -> Handle_eth(); Notified(); }
+//! proc Handle_eth()    { handle_irq -> Dispatch(); }
+//! proc Dispatch()      { [rx] receive -> Skip [] [!rx] cleanup -> Skip; }
+//! proc Reply(pkt: int) { [pass] o2d!pkt -> Skip [] [!pass] handle_ping -> Skip; }
+//! ```
+//!
+//! Every process referenced (`Handle_eth`, `Dispatch`) is declared in
+//! the same file; `receive`, `cleanup`, `handle_irq`, `handle_ping`
+//! are computation events declared as `evt` declarations, and `irq`,
+//! `o2d` are channel names from the surrounding `.fis`.
 
 use serde::Serialize;
 use std::ops::Range;

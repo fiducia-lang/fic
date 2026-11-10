@@ -151,12 +151,14 @@ fn a_ranged_contract_is_chosen_on_the_edge() {
         text.contains("// frame = eth_frame(): opaque, left unchanged"),
         "{text}"
     );
-    // The NIC's IRQ, raised by the Environment whenever it is not, and taken
-    // by eth_outer.
+    // The NIC's IRQ as seL4 handles it: the Environment raises it while it
+    // is unmasked, masking it; eth_outer takes it, and its ack unmasks it.
     for expected in [
         "bool irq_79_pend;",
-        "guard !irq_79_pend; assign irq_79_pend = true;",
+        "bool irq_79_masked;",
+        "guard !irq_79_masked; assign irq_79_pend = true, irq_79_masked = true;",
         "guard irq_79_pend; assign irq_79_pend = false;",
+        "assign irq_79_masked = false;",
         "environment = Environment();",
     ] {
         assert!(text.contains(expected), "{expected} in {text}");

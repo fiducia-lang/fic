@@ -1,10 +1,11 @@
 /* Queries for `fire verify demo/datadiode/`. Each buffered channel is a
    queue of its length, the signal word and Microkit's pending bit, at most
    3 long in the model; the Environment raises each NIC's IRQ for ever, as
-   inject.py keeps feeding frames (#355, #601). */
+   inject.py keeps feeding frames, masked until the driver acks it, as seL4
+   does (#355, #601). */
 
-/* Never stuck: the device always has a move unless a raised IRQ is never
-   taken, so a deadlock would be a stuck PD. */
+/* Never stuck: the device always has a move unless a driver never takes or
+   never acks its IRQ, so a deadlock would be a stuck driver. */
 A[] not deadlock
 
 /* A frame crosses each hop: dd takes one from o2d, eth_inner one from d2i. */

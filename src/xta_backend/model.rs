@@ -62,7 +62,7 @@ use super::{irq, queue};
 
 /// What the model leaves out, refused rather than verified away: a
 /// `protected` process, the receiving end of a `Sync` channel's call
-/// (#355).
+/// (#602).
 ///
 /// # Errors
 ///
@@ -75,7 +75,7 @@ pub fn modelled(tast: &Tast, ccfg: &System) -> Result<()> {
     {
         Some((pd, _)) => bail!(
             "protection domain `{}` binds `microkit.protected`, which the UPPAAL model does not \
-             cover yet (#355)",
+             cover yet (#602)",
             tast.tenv.pds[pd].name
         ),
         None => Ok(()),

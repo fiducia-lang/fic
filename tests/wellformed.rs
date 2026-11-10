@@ -362,7 +362,7 @@ fn too_many_conditions_is_not_a_proof() {
     let guard = vars.join(" && ");
     let body = format!("[{guard}] a -> Skip [] [{guard}] a -> Skip default Skip;");
     let found = findings_with(&decls, &body);
-    assert!(!found.is_empty());
+    assert!(!found.is_empty(), "expected a diagnostic");
     assert!(
         found.iter().all(|m| m.contains("too many conditions")),
         "{found:?}"

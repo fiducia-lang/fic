@@ -472,7 +472,7 @@ mod tests {
     fn test_process_skip_only() {
         let sp = parse_one_process("proc Done() { Skip; }");
         assert_eq!(sp.name, "Done");
-        assert!(sp.params.is_empty());
+        assert!(sp.params.is_empty(), "{:?}", sp.params);
         assert!(matches!(sp.body, Process::Skip));
     }
 
@@ -493,7 +493,7 @@ mod tests {
         // `init` is not a process name.
         let sp = parse_one_process("proc Init() { notify_peer!1 -> Skip; }");
         assert_eq!(sp.name, "Init");
-        assert!(sp.params.is_empty());
+        assert!(sp.params.is_empty(), "{:?}", sp.params);
 
         let input = "proc init() { notify_peer!1 -> Skip; }";
         let mut remaining = LocatingSlice::new(input);
@@ -556,7 +556,7 @@ mod tests {
     #[test]
     fn test_unannotated_process_has_no_binds() {
         let sp = parse_one_process("proc Done() { Skip; }");
-        assert!(sp.binds.is_empty());
+        assert!(sp.binds.is_empty(), "{:?}", sp.binds);
     }
 
     #[test]
@@ -702,7 +702,7 @@ mod tests {
         match &sp.body {
             Process::Prefix(Event::CPEvent { name, carriers, .. }, _) => {
                 assert_eq!(name, "handle_irq");
-                assert!(carriers.is_empty());
+                assert!(carriers.is_empty(), "{carriers:?}");
             }
             other => panic!("expected computation prefix, got {other:?}"),
         }
@@ -849,7 +849,7 @@ mod tests {
         match &sp.body {
             Process::ProcessRef { name, params, .. } => {
                 assert_eq!(name, "Notified");
-                assert!(params.is_empty());
+                assert!(params.is_empty(), "{params:?}");
             }
             other => panic!("expected ProcessRef, got {other:?}"),
         }

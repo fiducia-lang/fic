@@ -310,7 +310,11 @@ mod tests {
         assert_eq!(rawast.programs.len(), 2);
         assert_eq!(pds[0].fi, dir.join("a.fi"));
         assert_eq!(pds[1].fi, dir.join("b.fi"));
-        assert!(rawast.programs[0].vars.is_empty());
+        assert!(
+            rawast.programs[0].vars.is_empty(),
+            "{:?}",
+            rawast.programs[0].vars
+        );
         assert_eq!(rawast.programs[1].vars.len(), 1);
     }
 

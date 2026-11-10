@@ -509,7 +509,7 @@ mod tests {
         assert!(setvars[0].1.contains("\"mr1\""), "{setvars:?}");
 
         let unread = sdf_of("Low Mapping buffer(mr1, \"rw\", false);");
-        assert!(paddr(&unread).is_empty());
+        assert!(paddr(&unread).is_empty(), "{:?}", paddr(&unread));
     }
 
     #[test]
@@ -525,7 +525,11 @@ mod tests {
         let sdf = to_sdf(&config, &tenv).unwrap();
 
         // The C unit defines `buffer_vaddr`/`buffer_size`: nothing to patch.
-        assert!(sdf.protection_domains[0].setvars.is_empty());
+        assert!(
+            sdf.protection_domains[0].setvars.is_empty(),
+            "{:?}",
+            sdf.protection_domains[0].setvars
+        );
     }
 
     #[test]

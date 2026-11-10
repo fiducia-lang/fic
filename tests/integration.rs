@@ -86,7 +86,7 @@ fn test_emit_rast_json() {
     // The foreign functions the programs call, each once: its name and
     // signature; where it is stays in the foreign store.
     let ffis = env["ffis"].as_array().expect("ffis");
-    assert!(!ffis.is_empty());
+    assert!(!ffis.is_empty(), "expected a foreign function");
     assert!(ffis
         .iter()
         .all(|f| f["name"].is_string() && f["params"].is_array() && f.get("module").is_none()));

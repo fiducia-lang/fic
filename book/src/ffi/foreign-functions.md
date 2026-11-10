@@ -25,6 +25,10 @@ domain's unit; a `.h` import is a driver whose `.c` is found beside it, or in
 `src/` for a header under `include/` (`include/eth.h` is backed by
 `src/eth.c`), and is linked; a `.pnk` import is compiled by CakeML into the image.
 
+A protection domain has no C library. Its C may call `memcpy`, `memmove`,
+`memset`, `memcmp` and `bcmp`, which fic's runtime supplies; anything else
+it calls, it brings.
+
 ## From a foreign signature to a Fiducia one
 
 Each called function's parameter and return types are lowered to

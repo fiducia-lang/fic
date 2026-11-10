@@ -1,0 +1,11 @@
+import "c/copy.h" as c;
+
+same: bool;
+
+evt check: same = c.same();
+
+@bind(microkit.init)
+proc Init() { check -> Skip; }
+
+@bind(microkit.notified)
+proc Notified() { Skip; }

@@ -382,6 +382,14 @@ fn test_emit_img_c_names() {
     build_image("tests/c_names", &["--allow-wf2-cycles"]);
 }
 
+/// A PD named `copy` imports `c/copy.h`, whose `c/copy.c` calls C's memory
+/// routines: the PD's unit and the driver get separate objects, and filib
+/// supplies the routines.
+#[test]
+fn test_emit_img_c_link() {
+    build_image("tests/c_link", &[]);
+}
+
 /// Build the project at `project` (relative to the crate) into an image with
 /// the cross toolchain, or skip loudly when `GCC`/`LD` are unset.
 fn build_image(project: &str, extra_args: &[&str]) {

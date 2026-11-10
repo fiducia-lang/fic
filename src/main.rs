@@ -32,6 +32,11 @@ struct Cli {
     #[arg(short, long)]
     output: Option<PathBuf>,
 
+    /// A directory to search for the headers that imported C files include,
+    /// after the project's own (repeatable)
+    #[arg(short = 'I', long = "include", value_name = "DIR")]
+    include: Vec<PathBuf>,
+
     /// Emit an intermediate representation instead of the default
     /// Microkit bootable image
     #[arg(
@@ -148,7 +153,7 @@ fn main() -> Result<()> {
 
     // --check: front-end only, no artifact.
     if cli.check {
-        let (rawast, mut foreign, env, tenv) = parse(input)?;
+        let (rawast, mut foreign, env, tenv) = parse(input, &cli.include)?;
         let front = front_end(&rawast, &mut foreign, env, tenv)?;
         middle(&front)?;
         contracts(&front, &foreign)?;
@@ -173,30 +178,30 @@ fn main() -> Result<()> {
             // The front end still runs (so out-of-space/overlap/misaligned
             // vaddrs are caught here too), but writes nothing back onto the
             // AST: the dumped JSON shows exactly the vaddrs the user wrote.
-            let (rawast, mut foreign, env, tenv) = parse(input)?;
+            let (rawast, mut foreign, env, tenv) = parse(input, &cli.include)?;
             let _front = front_end(&rawast, &mut foreign, env, tenv)?;
             emit_ast_json(&rawast, cli.output.as_ref())?;
         }
         Some("rast") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
-            let (rawast, mut foreign, env, tenv) = parse(input)?;
+            let (rawast, mut foreign, env, tenv) = parse(input, &cli.include)?;
             let (resolved, _) = resolve(&rawast, &mut foreign, env, tenv)?;
             emit_ast_json(&resolved, cli.output.as_ref())?;
         }
         Some("tast") => {
             // Inspection path — WF2 and the graph checks are intentionally skipped (no deployment target).
-            let (rawast, mut foreign, env, tenv) = parse(input)?;
+            let (rawast, mut foreign, env, tenv) = parse(input, &cli.include)?;
             let front = front_end(&rawast, &mut foreign, env, tenv)?;
             emit_ast_json(&front, cli.output.as_ref())?;
         }
         Some("ccfg") => {
-            let (rawast, mut foreign, env, tenv) = parse(input)?;
+            let (rawast, mut foreign, env, tenv) = parse(input, &cli.include)?;
             let front = front_end(&rawast, &mut foreign, env, tenv)?;
             let ccfg = middle(&front)?;
             emit_ast_json(&ccfg, cli.output.as_ref())?;
         }
         Some("c") => {
-            let (rawast, mut foreign, env, tenv) = parse(input)?;
+            let (rawast, mut foreign, env, tenv) = parse(input, &cli.include)?;
             let front = front_end(&rawast, &mut foreign, env, tenv)?;
             run_infoflow(&front.tenv)?;
             let ccfg = middle(&front)?;
@@ -204,7 +209,7 @@ fn main() -> Result<()> {
         }
         Some("dot") => {
             // Inspection path — WF2 and the graph checks are intentionally skipped (no deployment target).
-            let (rawast, mut foreign, env, tenv) = parse(input)?;
+            let (rawast, mut foreign, env, tenv) = parse(input, &cli.include)?;
             let front = front_end(&rawast, &mut foreign, env, tenv)?;
             run_infoflow(&front.tenv)?;
             let out = output_path(input, "dot", cli.output.as_ref());
@@ -212,7 +217,7 @@ fn main() -> Result<()> {
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
         Some("xta") => {
-            let (rawast, mut foreign, env, tenv) = parse(input)?;
+            let (rawast, mut foreign, env, tenv) = parse(input, &cli.include)?;
             let front = front_end(&rawast, &mut foreign, env, tenv)?;
             let contracts = contracts(&front, &foreign)?;
             run_infoflow(&front.tenv)?;
@@ -239,8 +244,8 @@ fn main() -> Result<()> {
             })?;
 
             let out = output_path(input, "img", cli.output.as_ref());
-            let image = Image::configure(input, board, build_profile, out)?;
-            let (rawast, mut foreign, env, tenv) = parse(input)?;
+            let image = Image::configure(input, board, build_profile, out, cli.include.clone())?;
+            let (rawast, mut foreign, env, tenv) = parse(input, &cli.include)?;
             let front = front_end(&rawast, &mut foreign, env, tenv)?;
             run_infoflow(&front.tenv)?;
             maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles);

@@ -12,9 +12,14 @@ use std::process::Command;
 use common::fic_bin;
 
 fn check(fixture: &str) -> std::process::Output {
+    check_with(fixture, &[])
+}
+
+fn check_with(fixture: &str, args: &[&str]) -> std::process::Output {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(fixture);
     Command::new(fic_bin())
         .args([dir.to_str().unwrap(), "--check"])
+        .args(args)
         .output()
         .unwrap_or_else(|e| panic!("failed to run fic on {fixture}: {e}"))
 }
@@ -220,4 +225,27 @@ fn missing_imported_file_is_reported_at_the_import() {
         "points at the import:\n{stderr}"
     );
     assert!(!stderr.contains("Resolved names"), "{stderr}");
+}
+
+/// `-I` adds a directory the imported C's `#include`s are searched in:
+/// `ping` is declared only when `<decl.h>` is found there.
+#[test]
+fn an_include_directory_reaches_the_imported_c() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/declarations/include-dir");
+    let without = check("tests/declarations/imports-include");
+    let stderr = String::from_utf8_lossy(&without.stderr);
+    assert!(!without.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("foreign function 'api.ping' is not declared"),
+        "{stderr}"
+    );
+    let with = check_with(
+        "tests/declarations/imports-include",
+        &["-I", dir.to_str().unwrap()],
+    );
+    assert!(
+        with.status.success(),
+        "{}",
+        String::from_utf8_lossy(&with.stderr)
+    );
 }

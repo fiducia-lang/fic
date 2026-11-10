@@ -568,7 +568,7 @@ mod tests {
             let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("demo")
                 .join(demo);
-            let (rawast, mut foreign, env, tenv) = parse(&dir).expect("demo parses");
+            let (rawast, mut foreign, env, tenv) = parse(&dir, &[]).expect("demo parses");
             let front = front_end(&rawast, &mut foreign, env, tenv).expect("demo checks");
             let ccfg = build(&front).expect("demo builds");
             assert!(!ccfg.programs.is_empty(), "{demo}");

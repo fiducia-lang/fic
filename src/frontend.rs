@@ -188,12 +188,13 @@ pub fn data_layer(rawast: &RawAst) -> Result<(Env, TyEnv)> {
 
 /// Parse a Fiducia directory and load what its programs import:
 /// [`parse_sources`], its [`data_layer`] built and its headers written, then
-/// the imports read. Returns the AST, the imports and the data layer.
-pub fn parse(dir: &Path) -> Result<(RawAst, ForeignModules, Env, TyEnv)> {
+/// the imports read, with `includes` after the project's own include path.
+/// Returns the AST, the imports and the data layer.
+pub fn parse(dir: &Path, includes: &[PathBuf]) -> Result<(RawAst, ForeignModules, Env, TyEnv)> {
     let rawast = parse_sources(dir)?;
     let (env, tenv) = data_layer(&rawast)?;
     let include = write_include(dir, &rawast, &tenv)?;
-    let foreign = load_foreign(dir, &include, &rawast)?;
+    let foreign = load_foreign(dir, &include, includes, &rawast)?;
 
     eprintln!(
         "  \u{2713} Parsed 1 system + {} program files + {} foreign module(s)",

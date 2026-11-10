@@ -199,6 +199,13 @@ proc Notified() { ball? -> Notified(); tally -> Skip; }   // error: non-tail
 proc Notified() { ball? -> tally -> Notified(); }         // ok
 ```
 
+This holds for the entry process too: `Notified()` at the end of
+`Notified` loops back to its head within the invocation. Only reaching the
+end (`Skip`) returns to the kernel, and the next notification invokes
+`notified` again. A loop whose head receives waits there for the next
+message; one that never receives never returns (`Skip; Notified()` on a
+PD's own CPU budget).
+
 Inside a non-final operand of `;`, no enclosing process may be referenced:
 its continuation would need a return stack. See
 [Well-Formedness](../checks/well-formedness.md#tail-recursion).

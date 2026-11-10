@@ -35,10 +35,10 @@ Microkit is the platform fic targets, and it has three entry points:
 `init` and `notified` are **mandatory**. Every protection domain binds both, and the front
 end reports one that does not, naming the PD and the missing entry, before
 any backend runs: `fic --check`, `--emit=xta` and `--emit=c` all stop.
-`protected` is bound exactly when a `Sync` channel ends at the PD: a PD
-that receives one without it has nothing to answer the call, and one with
-it but no `Sync` channel in is reported too. Each entry point binds at most
-one process.
+`protected` is optional. A PD that receives a `Sync` channel without it
+leaves the call to libmicrokit's default `protected()`; a PD that binds it
+with no `Sync` channel in is reported, since nothing calls it. Each entry
+point binds at most one process.
 
 A `notified` process that receives must be *receive-headed*: it starts by consuming
 the message or interrupt that woke it (see

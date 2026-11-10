@@ -32,6 +32,45 @@ pub(crate) const fn slot_idx(capacity: u32, i: u32) -> u32 {
     i % capacity
 }
 
+/// Kani (`cargo kani -p filib`): for every capacity a ring may have and
+/// every index, nothing overflows or divides by zero, a slot is in the ring,
+/// and an index below `2N` advances to one.
+#[cfg(kani)]
+mod proofs {
+    use super::{advance, len, slot_idx};
+    use crate::ring::MAX_CAPACITY;
+
+    fn any_capacity() -> u32 {
+        let capacity: u32 = kani::any();
+        kani::assume(1 <= capacity && capacity <= MAX_CAPACITY);
+        capacity
+    }
+
+    #[kani::proof]
+    fn any_index_gives_a_slot_in_the_ring() {
+        let capacity = any_capacity();
+        let (tail, head): (u32, u32) = (kani::any(), kani::any());
+        let _ = len(capacity, tail, head);
+        assert!(slot_idx(capacity, tail) < capacity);
+        let next = advance(capacity, tail);
+        assert!(next == 0 || next == tail + 1);
+        if tail < 2 * capacity {
+            assert!(next < 2 * capacity);
+        }
+    }
+
+    /// Indices in step with counters at most `N` apart hold their difference.
+    #[kani::proof]
+    fn len_is_the_count() {
+        let capacity = any_capacity();
+        let (head, count): (u32, u32) = (kani::any(), kani::any());
+        kani::assume(head < 2 * capacity && count <= capacity);
+        let wrap = 2 * u64::from(capacity);
+        let tail = (u64::from(head) + u64::from(count)) % wrap;
+        assert!(len(capacity, tail as u32, head) == count);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{advance, len, slot_idx};

@@ -64,6 +64,10 @@ derive_more = { version = "2.1.1", features = ["from", "try_into"] }
 # The ring's layout constants, checked against `tast::ring`'s copy.
 filib = { path = "filib" }
 
+# `cfg(kani)` gates filib's Kani harnesses (`cargo kani -p filib`).
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }

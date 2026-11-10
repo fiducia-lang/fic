@@ -71,6 +71,9 @@ pub struct ChannelDecl {
     ///
     /// `None` — signal only, no shared memory.
     pub buffer: Option<ChannelBuffer>,
+    /// The value a `Sync Chan<T>` carries, in the message registers; `None`
+    /// for every other channel, whose value (if any) is its buffer's.
+    pub payload: Option<Type>,
     /// Byte offset of `sender` identifier in the source.
     pub sender_offset: usize,
     /// Byte offset of `receiver` identifier in the source.

@@ -66,6 +66,20 @@ struct Buf nth_rx(int64_t i)
     return (struct Buf) { .io_or_offset = (uint64_t)i * NET_BUFFER_SIZE };
 }
 
+/* The test's stall (inject.py): UDP to the echo port carrying "STALL" and a
+ * count of millions spins the client that long, returning no buffer. */
+static bool stall(const uint8_t *udp, size_t len)
+{
+    const uint8_t *data = udp + 8;
+    if (len < 8 + 9 || memcmp(data, "STALL", 5) != 0) {
+        return false;
+    }
+    uint32_t millions = (uint32_t)be16(data + 5) << 16 | be16(data + 7);
+    for (volatile uint64_t i = 0; i < (uint64_t)millions * 1000000; i++) {
+    }
+    return true;
+}
+
 bool wants_reply(int64_t client, uintptr_t rx, struct Buf b)
 {
     const uint8_t *f = (const uint8_t *)(rx + b.io_or_offset);
@@ -82,7 +96,7 @@ bool wants_reply(int64_t client, uintptr_t rx, struct Buf b)
     case IP_ICMP:
         return l4[0] == 8;
     case IP_UDP:
-        return be16(l4 + 2) == ECHO_PORT;
+        return be16(l4 + 2) == ECHO_PORT && !stall(l4, b.len - ETH_HDR - ihl);
     default:
         return false;
     }

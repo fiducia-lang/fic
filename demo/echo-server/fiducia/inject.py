@@ -13,11 +13,15 @@ dgram netdev in fire.toml (QEMU receives on 5030, sends the guest's TX to
     buffers in each pool, all come back from the right client.
   * More broadcast ARPs than the driver has rx buffers are all answered: a
     broadcast buffer returns to the driver once both copiers free it.
+  * Isolation: while client 0 stalls (a STALL datagram makes it spin), a
+    flood of frames for it, more than the shared rx pool, is dropped by its
+    copier once its free buffers run out, and client 1 still answers.
 """
 
 import socket
 import struct
 import sys
+import time
 
 CLIENTS = [
     (bytes([0x52, 0x54, 0x01, 0x00, 0x00, 0x10]), bytes([10, 0, 7, 10])),
@@ -28,7 +32,10 @@ HOST_IP = bytes([10, 0, 7, 1])
 OTHER_MAC = bytes([0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5])
 QEMU = ("127.0.0.1", 5030)
 BURST = 300
+STALL_MILLIONS = 600   # about 6.5 s of spinning under QEMU
+FLOOD = 1500           # frames for the stalled client: more than its pool and the rx pool
 BROADCASTS = 100
+NUM_BUFFERS = 512
 
 
 def cksum(data):
@@ -108,6 +115,46 @@ def exchange(s, name, request, ok):
     return True
 
 
+def stalled(s, fails):
+    """Stall client 0, flood it, check client 1 answers meanwhile."""
+    (mac0, ip0), (mac1, ip1) = CLIENTS
+    stall = udp(40000, 7, b"STALL" + STALL_MILLIONS.to_bytes(4, "big"))
+    s.sendto(eth(mac0, HOST_MAC, 0x0800, ipv4(17, HOST_IP, ip0, stall)), QEMU)
+    time.sleep(0.3)
+    for n in range(FLOOD):
+        payload = b"F" + n.to_bytes(4, "big")
+        s.sendto(eth(mac0, HOST_MAC, 0x0800, ipv4(17, HOST_IP, ip0, udp(42000, 7, payload))), QEMU)
+    time.sleep(0.5)
+    ping = eth(mac1, HOST_MAC, 0x0800, ipv4(1, HOST_IP, ip1, icmp_echo(8)))
+    answered = 0
+    s.settimeout(1.0)
+    for _ in range(3):
+        s.sendto(ping, QEMU)
+        deadline = time.time() + 1.0
+        while time.time() < deadline:
+            try:
+                reply, _ = s.recvfrom(4096)
+            except socket.timeout:
+                break
+            if reply[6:12] == mac1 and reply[34:] == icmp_echo(0):
+                answered += 1
+                break
+    echoed = 0
+    s.settimeout(15.0)  # client 0 resumes when its stall ends
+    try:
+        while True:
+            reply, _ = s.recvfrom(4096)
+            s.settimeout(3.0)
+            if reply[6:12] == mac0 and reply[42:43] == b"F":
+                echoed += 1
+    except socket.timeout:
+        pass
+    print(f"stall: client 1 answered {answered} of 3 pings while client 0 stalled; "
+          f"client 0 echoed {echoed} of {FLOOD} afterwards, its copier dropped the rest")
+    if answered != 3 or not 0 < echoed <= NUM_BUFFERS:
+        fails.append("stall")
+
+
 def main():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.bind(("127.0.0.1", 5031))
@@ -164,6 +211,7 @@ def main():
     print(f"broadcast: {answered} of {BROADCASTS} ARPs answered by their owner")
     if answered != BROADCASTS:
         fails.append("broadcast")
+    stalled(s, fails)
     print("RESULT:", "PASS" if not fails else "FAIL " + ", ".join(fails))
     return 1 if fails else 0
 

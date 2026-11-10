@@ -1,7 +1,8 @@
 // sDDF's virtio-net driver (drivers/network/virtio/common/ethernet.c): its
 // device code is c/eth.c over sDDF's virtio transport; its queue moves are
 // these transitions. Every receive is at the head of Notified, so no IRQ or
-// buffer waits behind another.
+// buffer waits behind another. While a virtq is full its buffers stay in
+// their queue, as sDDF's driver leaves them.
 import "c/eth.h" as eth;
 
 Mapping regs(virtio_window, "rw", false);
@@ -30,8 +31,8 @@ proc Init() {
 @bind(microkit.notified)
 proc Notified() {
         irq?79 -> ack -> TxReturn()
-     [] drv_rx_free?d -> rx_put.d -> Notified()
-     [] drv_tx_active?d -> tx_put.d -> Notified();
+     [] [eth.eth_rx_room()] drv_rx_free?d -> rx_put.d -> Notified()
+     [] [eth.eth_tx_room()] drv_tx_active?d -> tx_put.d -> Notified();
 }
 
 // The NIC's used rings: sent buffers back to net_virt_tx, filled ones up to

@@ -24,8 +24,9 @@
    <pred> and <term> are objects with a "node" field first:
      {"node": "Prel", "rel": "Rle", "lhs": <term>, "rhs": <term>}
      {"node": "TBinOp", "op": "PlusA", "lhs": <term>, "rhs": <term>}
-     {"node": "TLval", "host": {"kind": "TVar", "name": "r"}, "offset": false}
-     {"node": "TLval", "host": {"kind": "TResult"}, "offset": false}
+     {"node": "TLval", "host": {"kind": "TVar", "name": "r"}, "offset": []}
+     {"node": "TLval", "host": {"kind": "TResult"},
+      "offset": [{"kind": "TField", "name": "origin"}]}
      {"node": "Tat", "label": "Old", "term": <term>}
      {"node": "Tif", "cond": <pred>, "then": <term>, "else": <term>}   (Frama-C 33)
      {"node": "TConst", "const": {"kind": "Integer", "value": "5"}}
@@ -120,7 +121,7 @@ let rec term t =
   match t.term_node with
   | TConst c -> node "TConst" [ ("const", constant c) ]
   | TLval (host, offset) ->
-      node "TLval" [ ("host", lhost host); ("offset", `Bool (offset <> TNoOffset)) ]
+      node "TLval" [ ("host", lhost host); ("offset", `List (offsets offset)) ]
   | TUnOp (op, a) -> node "TUnOp" [ ("op", str (unop op)); ("term", term a) ]
   | TBinOp (op, a, b) ->
       node "TBinOp" [ ("op", str (binop op)); ("lhs", term a); ("rhs", term b) ]
@@ -131,6 +132,12 @@ let rec term t =
       node
         (constructor (pretty Cil_types_debug.pp_term_node other))
         [ ("text", str (pretty Printer.pp_term t)) ]
+
+and offsets = function
+  | TNoOffset -> []
+  | TField (f, rest) -> `Assoc [ ("kind", str "TField"); ("name", str f.fname) ] :: offsets rest
+  | TModel (m, rest) -> `Assoc [ ("kind", str "TModel"); ("name", str m.mi_name) ] :: offsets rest
+  | TIndex (i, rest) -> `Assoc [ ("kind", str "TIndex"); ("term", term i) ] :: offsets rest
 
 and lhost = function
   | TVar v -> `Assoc [ ("kind", str "TVar"); ("name", str v.lv_name) ]

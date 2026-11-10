@@ -235,6 +235,15 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    With all of it set, `cargo test -p fire pancake2viper_proves` runs the
    prover against `demo/pingpongpan/`; without it, that test skips.
 
+   **Kani** checks filib's ring (`filib/src/ring.rs`, `arithmetic.rs`): no access
+   leaves the ring's region whatever its header holds, and the index
+   arithmetic never overflows. It is not in nixpkgs, so it is not part of
+   `nix flake check`; CI runs it on a PR that touches `filib/`. Locally:
+   ```bash
+   cargo install --locked kani-verifier && cargo kani setup   # once
+   cargo kani -p filib
+   ```
+
 8. **Address review comments** — for each round of feedback, apply fixes and repeat steps 4–7. Keep the conversation respectful and constructive; once all comments are resolved, ask the reviewer for a final approval.
 
 9. **Rebase and merge** — once approved, rebase-merge the PR into `main` (squash-merge is disabled on this repo — squashing breaks any stacked/descendant branches). Ensure the PR description includes `Closes #<issue>` so the issue is closed automatically.
@@ -286,5 +295,6 @@ Aim to open, iterate, and merge a PR within one week. PRs that stay open longer 
 ## GitHub Actions
 
 - **Every merged PR** — a version tag is created automatically. All tags are visible in the [Tags history](https://github.com/fiducia-lang/fic/tags).
+- **Every PR that touches `filib/`** — Kani checks the ring's harnesses (`kani.yml`).
 - **Weekly** — Dependabot opens PRs to update Cargo crate and GitHub Actions dependencies. When merging a Dependabot cargo PR, `Cargo.lock` is updated automatically; the version-bump workflow runs immediately after and regenerates `Cargo.lock` via `cargo generate-lockfile` so the Nix build stays in sync. No manual action is needed.
 - **Official releases** — manually triggered via Actions → Release → Run workflow. Builds binaries (linux, macOS) and the VSCode extension, then publishes to [GitHub Releases](https://github.com/fiducia-lang/fic/releases).

@@ -12,22 +12,29 @@ ViaClause         ::= 'via' ident '<' Type '>'
 ```
 
 A *channel declaration* introduces one named communication endpoint between
-two protection domains. Channels carry the events that show up inside a
-process expression — `c?x` (receive) and `c!e` (send) on a buffered
-channel, `c?` and `c!` on an unbuffered one. They live in `.fis` system
-files; the `.fi` files reference channels by name only.
+two protection domains. Channels live in `.fis` system files; the `.fi`
+files reference them by name only, in the channel events of a process.
 
-## Channel kinds
+A channel is one of two kinds:
 
-| Kind        | Direction          | Notation       | Notes                                                |
-|-------------|--------------------|----------------|------------------------------------------------------|
-| `SyncUni`   | Unidirectional     | `pd_a --> pd_b`| Synchronous call/reply; only the unidirectional shape is allowed, from the lower-priority PD to the higher. |
-| `AsyncUni`  | Unidirectional     | `pd_a --> pd_b`| A notification, or with `via` a [buffered channel](#buffered-channels) carrying values. |
-| `AsyncBi`   | Bidirectional      | `pd_a <-> pd_b`| Each side can send and receive on the same channel. Parses, but see [WF2](#wf2-and-bidirectional-channels). |
+- a **signalling channel** carries no value: a send `c!` wakes the other
+  side, and a receive `c?` waits for it;
+- a **message-passing channel** carries values of a type: a send `c!e`
+  passes the value of `e`, and a receive `c?x` binds it to `x`. Today the
+  one message-passing channel is the [buffered channel](#buffered-channels);
+  a [synchronised channel](#synchronised-channels) that passes a message
+  is planned.
+
+| Declaration                          | Kind            | Direction   |
+|--------------------------------------|-----------------|-------------|
+| `Chan c = a --> b;`                  | signalling      | `a` to `b`  |
+| `Chan c = a <-> b;`                  | signalling      | both ways; see [WF2](#wf2-and-bidirectional-channels) |
+| `Sync Chan c = a --> b;`             | signalling      | `a` to `b`, `a` of lower priority |
+| `Chan c = a --> b via region<T>;`    | message passing | `a` to `b`, values of `T` |
 
 The `Async` keyword may be omitted — a `Chan` without a leading `Sync` is
-asynchronous by default. The arrow is always written: `Sync` channels and
-buffered channels take `-->` only.
+asynchronous. The arrow is always written: `Sync` channels and buffered
+channels take `-->` only. The trailing semicolon is optional.
 
 ## Fields
 
@@ -36,48 +43,48 @@ buffered channels take `-->` only.
 - **Endpoints** — two *distinct* protection-domain names. Both must be
   declared in the same `.fis` file. A `Sync` channel's sender must have a
   strictly lower priority than its receiver (seL4 protected procedure
-  calls run low to high); a `Sync` channel takes no `via` clause.
-- **Buffer** (optional, after `via`) — the `MemoryRegion` that backs the
-  channel's payload buffer and its slot type, which every buffer names:
-  `via packet_buffer_outer<int>` or a declared
-  [data-layer struct](data-layer.md) (`via eth_outer_output<Slot>`); a
-  raw byte buffer is `via ring<byte>`. The slot type is a struct or a
-  scalar, never an array, and has at least one byte; it is the value the
-  channel carries, `Σ(c)`. Without `via`, the channel is a Microkit
-  notification: a pure synchronisation point that carries no value. A
-  buffered channel is one-way and async: `via` requires `Chan … -->`; `<->`
-  and `Sync` channels have no buffer, and `via` on them is a parse error. A
-  struct payload is the channel's
-  **communication type**, a [data-layer struct](data-layer.md), and the C
+  calls run low to high).
+- **Buffer** (optional, after `via`; `-->` channels only) — the
+  `MemoryRegion` that holds the channel's values and the type of a value:
+  `via packet_buffer_outer<int>`, a declared
+  [data-layer struct](data-layer.md) (`via eth_outer_output<Slot>`), or raw
+  bytes, `via ring<byte>`. The type is a struct or a scalar, never an
+  array, and has at least one byte; it is the value the channel carries,
+  `Σ(c)`. A struct is the channel's **communication type**, and the C
   backend types receive binders from it (`o2d?pkt` declares
-  `static struct Slot pkt;`).
+  `static struct Slot pkt;`). `via` on a `<->` or `Sync` channel is a
+  parse error.
 
-  A buffer region is **implicitly mapped into both endpoint PDs** (`rw`,
-  cached) at compiler-allocated vaddrs — it must not also appear in an
-  explicit `Mapping`, and it may back only one channel. Each endpoint's
-  generated unit declares the loader-patched symbols
-  `<region>_vaddr` / `<region>_size` (and driver code may declare
-  `<region>_paddr` on demand), named after the *region*, not a mapping.
+## Signalling channels
 
-  The region holds the channel's ring; see
-  [Buffered channels](#buffered-channels).
+A signalling channel is a Microkit notification: a pure synchronisation
+point. `c!` notifies the other end; `c?` is enabled when the PD was
+notified on `c`. Notifications do not queue: several sends before the
+receiver runs wake it once.
 
-The optional trailing semicolon is accepted but not required.
+A `Sync` channel is declared synchronous: the sender calls the receiver,
+as a protected procedure call from the lower-priority PD to the higher,
+and the receiver's end is marked `pp` in the SDF. The C backend sends it
+as a notification today; the call, and carrying a value with it, are
+[#602](https://github.com/fiducia-lang/fic/issues/602).
 
 ## Examples
 
 ```text
-// Synchronous unidirectional — outer PD calls into the diode.
-Sync Chan o2d = eth_outer --> dd;
+// Signalling, one way.
+Chan tick = timer --> worker;
 
-// Asynchronous bidirectional — `Async` is the default, can be omitted.
+// Signalling, both ways — `Async` is the default, can be omitted.
 Chan d2i = dd <-> eth_inner;
 Async Chan s2o = simulate <-> eth_outer;
 
-// Buffer-backed channel, typed slot.
-Chan packet = eth_outer --> eth_inner via packet_buffer_outer<int>;
+// Signalling, synchronous: the lower-priority eth_outer calls dd.
+Sync Chan call = eth_outer --> dd;
 
-// Buffer-backed, raw bytes.
+// Message passing: buffered, a value of a declared struct.
+Chan o2d = eth_outer --> dd via eth_outer_output<Slot>;
+
+// Message passing: buffered, raw bytes.
 Chan ring = eth_outer --> eth_inner via ring_buffer_outer<byte>;
 ```
 
@@ -102,12 +109,23 @@ index has one writer (the sender moves the tail, the receiver the head).
   is queued.
 - **By copy.** Values cross by copy, in both directions; neither PD holds a
   reference into the region.
+- **The region.** It is **mapped into both endpoint PDs** by `fic` (`rw`,
+  cached, at addresses `fic` chooses): it must not also appear in a
+  `Mapping`, and it backs one channel only. Each endpoint's generated unit
+  declares the loader-patched symbols `<region>_vaddr` / `<region>_size`
+  (driver code may declare `<region>_paddr`), named after the region.
+
+## Synchronised channels
+
+Planned, not yet in the language: a `Sync` channel that passes a message,
+the value carried in the protected procedure call itself, by copy
+([#602](https://github.com/fiducia-lang/fic/issues/602)).
 
 ## Channel events in process bodies
 
 Inside a process, channel events are written `chan_name '?' ident` (receive)
-and `chan_name '!' expr` (send) on a buffered channel, and `chan_name '?'`
-and `chan_name '!'` on an unbuffered one, which carries no value. The
+and `chan_name '!' expr` (send) on a message-passing channel, and
+`chan_name '?'` and `chan_name '!'` on a signalling one. The
 names must match exactly; typing resolves each event back to the declared
 `ChannelDecl` and checks that the PD is one of its endpoints, that it may
 send or receive there (either end may do both on a `<->` channel), and

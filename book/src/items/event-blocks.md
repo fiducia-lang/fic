@@ -151,13 +151,14 @@ declarations](../system/channels.md) in the surrounding `.fis`.
 Channel events appear inline inside [process expressions](process-blocks.md)
 — they have no top-level declaration.
 
-A channel carries a value if and only if it has a buffer (`via r<T>`),
-whose type `T` is the value's. On a buffered channel the receive form
+A [message-passing channel](../system/channels.md) carries a value; today
+that is a buffered channel (`via r<T>`), whose type `T` is the value's. On
+it the receive form
 `c?x` binds the incoming value to `x` for the rest of that prefix only
 (`c?x -> P`): the binder is gone at the next `;`, and a referenced
 process does not see it unless it is passed as an argument
 (`c?x -> Drain(x)`). The send form `c!e` transmits the expression `e`,
-of type `T`. An unbuffered channel is a Microkit notification, which
+of type `T`. A signalling channel is a Microkit notification, which
 carries no value: its events are `c?` and `c!`, and a value or binder on
 it is an error (`channel 'ball' has no buffer, so it carries no value`),
 as is leaving one off a buffered channel.

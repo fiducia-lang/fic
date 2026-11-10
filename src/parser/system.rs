@@ -28,7 +28,7 @@
 
 use std::path::PathBuf;
 
-use winnow::combinator::{alt, cut_err, delimited, not, opt, preceded, separated, seq};
+use winnow::combinator::{alt, cut_err, delimited, not, opt, preceded, separated, seq, terminated};
 use winnow::error::{AddContext, ContextError, ErrMode, StrContext, StrContextValue};
 
 use winnow::prelude::*;
@@ -183,6 +183,11 @@ fn async_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
         ChannelDecl {
             _: (ws, opt(reserved(keyword::ASYNC)), ws),
             _: reserved(keyword::CHAN),
+            _: cut_err(not((ws, '<')))
+                .context(StrContext::Label("channel type"))
+                .context(StrContext::Expected(StrContextValue::Description(
+                    "no type on an async channel: `Chan<T>` is for `Sync` channels; a buffered one names its type in `via region<T>`",
+                ))),
             _: ws,
 
             // After Chan keyword, commit
@@ -213,6 +218,7 @@ fn async_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
             ))
                 .context(StrContext::Label("channel buffer")),
             _: opt((";", ws)),
+            payload: "".value(None),
             span: "".value(0..0usize),
         }
     }
@@ -226,6 +232,7 @@ fn async_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
 ///
 /// ```text
 /// Sync Chan name = pdA --> pdB;
+/// Sync Chan<T> name = pdA --> pdB;    // carries a `T` in the message registers
 /// [Async] Chan name = pdA <-> pdB;
 /// ```
 ///
@@ -248,6 +255,13 @@ fn signal_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
     let mut decl = seq! {
         ChannelDecl {
             _: reserved(keyword::CHAN),
+            payload: opt(preceded(
+                (ws, '<', ws),
+                cut_err(terminated(parse_type, (ws, '>')))
+                    .context(StrContext::Expected(StrContextValue::Description(
+                        "the value's type: `Sync Chan<T>`",
+                    ))),
+            )),
             _: ws,
 
             // After Chan keyword, commit
@@ -548,6 +562,37 @@ mod tests {
         assert_eq!(r.name, "notify");
         assert_eq!(r.sender, "producer");
         assert_eq!(r.receiver, "consumer");
+    }
+
+    #[test]
+    fn a_sync_channel_may_carry_a_type() {
+        for input in [
+            "Sync Chan<Req> ask = client --> server;",
+            "Sync Chan < int32 > ask = client --> server;",
+        ] {
+            let r = channel_decl(&mut LocatingSlice::new(input)).unwrap();
+            assert_eq!(r.kind, ChannelKind::SyncUni, "{input}");
+            assert_eq!(r.name, "ask", "{input}");
+            assert!(r.payload.is_some(), "{input}");
+            assert_eq!(r.buffer, None, "{input}");
+        }
+        let r = channel_decl(&mut LocatingSlice::new("Sync Chan ask = a --> b;")).unwrap();
+        assert!(r.payload.is_none());
+    }
+
+    #[test]
+    fn an_async_channel_carries_no_type() {
+        for input in [
+            "Chan<int32> c = a --> b;",
+            "Async Chan<int32> c = a --> b;",
+            "Chan<int32> c = a <-> b;",
+        ] {
+            let err = channel_decl(&mut LocatingSlice::new(input)).unwrap_err();
+            assert!(
+                format!("{err:?}").contains("`Chan<T>` is for `Sync` channels"),
+                "{input}: {err:?}"
+            );
+        }
     }
 
     #[test]

@@ -33,7 +33,7 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 
-use crate::base::{BodyVarKind, ChanId, DbgArg, EventId, IdVec};
+use crate::base::{BodyVarKind, ChanId, DbgArg, EventId, IdVec, MappingId};
 use crate::ccfg::graph::Edge;
 use crate::ccfg::system::{Orchestration, System};
 use crate::ccfg::Ring;
@@ -201,11 +201,11 @@ fn pd_unit(
 
 /// The platform's symbols, non-`static` and non-`const` so drivers can
 /// `extern` them: each channel's id in this PD (the channel's name), the
-/// IRQ's (`irq`), each mapping's `_vaddr`/`_size` (a channel's buffer is a
-/// mapping, named after its region), all defined
-/// with the values fic allocated; and the one only the loader knows,
-/// patched in: `m_paddr` for each mapping the program reads `m.paddr` of.
-/// A symbol whose name C or the unit already has is `var_<name>`.
+/// IRQ's (`irq`), each mapping's `_vaddr`/`_size`, all defined with the
+/// values fic allocated; and the one only the loader knows, patched in:
+/// `m_paddr` for each mapping the program reads `m.paddr` of. A channel's
+/// buffer is not exported: only filib reaches it, through `fic_rings`. A
+/// symbol whose name C or the unit already has is `var_<name>`.
 fn loader_symbols(names: CView<'_>) -> String {
     let mut out = String::from("/* ── Platform symbols ── */\n");
     for (chan, _, end) in names.ends() {
@@ -219,7 +219,15 @@ fn loader_symbols(names: CView<'_>) -> String {
     if let Some(irq) = names.irq_id() {
         let _ = writeln!(out, "uint64_t irq = {irq}; /* IRQ channel id */");
     }
-    for (_, m) in names.mappings() {
+    let buffers: HashSet<MappingId> = names
+        .view
+        .tenv
+        .chans
+        .iter()
+        .filter_map(|c| c.buffer.as_ref())
+        .flat_map(|b| [b.sender, b.receiver])
+        .collect();
+    for (_, m) in names.mappings().filter(|(id, _)| !buffers.contains(id)) {
         let _ = writeln!(
             out,
             "uintptr_t {} = {:#x}; /* mapping `{}` */\nuint64_t {} = {:#x};",
@@ -837,7 +845,7 @@ mod tests {
     }
 
     #[test]
-    fn buffer_region_loader_symbols_on_endpoints_only() {
+    fn a_buffer_region_has_no_loader_symbols() {
         let fis = "struct Slot { flags: uint16; }\n\
                    ProtectionDomain a(10);\n\
                    ProtectionDomain dd(30);\n\
@@ -865,16 +873,16 @@ mod tests {
         ))
         .unwrap();
 
-        for endpoint in ["a.c", "dd.c"] {
+        // The buffer is filib's alone: its ring is in `fic_rings`, and no
+        // `_vaddr`/`_size` symbol names it for a driver.
+        for endpoint in ["a.c", "dd.c", "other.c"] {
             let c = unit(&files, endpoint);
-            assert!(c.contains("uintptr_t ring_vaddr = 0x"), "{endpoint}: {c}");
-            // The buffer is a mapping of its region, named after it.
-            assert!(c.contains("/* mapping `ring` */"), "{endpoint}");
-            assert!(c.contains("uint64_t ring_size = 0x1000;"), "{endpoint}");
+            assert!(
+                !c.contains("ring_vaddr") && !c.contains("ring_size"),
+                "{endpoint}: {c}"
+            );
         }
-        // `other` is not an o2d endpoint; its unbuffered channel adds none.
-        let c = unit(&files, "other.c");
-        assert!(!c.contains("ring_vaddr"));
+        assert!(unit(&files, "dd.c").contains("/* o2d in `ring` */"));
     }
 
     #[test]

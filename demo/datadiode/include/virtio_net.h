@@ -15,16 +15,13 @@
 /* Per-frame buffer: 12-byte virtio-net header + frame, 2 KiB stride. */
 #define VIRTIO_NET_BUF_SIZE 2048
 
-/* Rings + buffers for both queues; must be uncached and physically
- * contiguous. */
-#define VIRTIO_NET_DMA_SIZE (2 * 1024 * 1024)
-
 /* Number of virtio-mmio slots in one 4 KiB window page (0x200 stride). */
 #define VIRTIO_MMIO_SLOTS_PER_PAGE 8
 
 /* Bring up the `nth` virtio-net device (counting from slot 0) in the
  * window page at `window_vaddr`, with its virtqueues in
- * [dma_vaddr, +VIRTIO_NET_DMA_SIZE), seen by the device at dma_paddr.
+ * [dma_vaddr, +2 MiB), uncached and physically contiguous, seen by the
+ * device at dma_paddr.
  * Returns the slot index (0..7), negative on failure. */
 int virtio_net_up(uintptr_t window_vaddr, unsigned nth, uintptr_t dma_vaddr, uintptr_t dma_paddr);
 

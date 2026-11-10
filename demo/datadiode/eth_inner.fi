@@ -1,8 +1,6 @@
 // High-side NIC: transmits frames received on d2i; its own RX is acked
 // and dropped.
 import "include/eth.h" as eth;
-import "include/util.h" as util;
-import "include/virtio_net.h" as vio;
 
 // Mapping names match eth_outer's: one eth.c serves both PDs.
 High Mapping vwin(virtio_window, 0x2_000_000, "rw", false);

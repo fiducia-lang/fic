@@ -17,7 +17,6 @@ use crate::rast::{self, Env};
 
 use super::expr::expr;
 use super::fold::fold;
-use super::ring::ring;
 use super::scope::{Scope, Site};
 use super::ty::{lower, size_of, Values};
 use super::{Channel, Const, Field, Struct};
@@ -155,32 +154,28 @@ fn layout(s: &rast::Struct, values: &Values, layouts: &Layouts<'_>) -> Result<St
     })
 }
 
-/// Type every channel's payload, `Σ(c)`, its buffer's type, and size its
-/// ring: an unbuffered channel carries none. `None` for one whose type does
-/// not lower or whose region holds no ring of it.
+/// Type every channel's payload, `Σ(c)`, its buffer's type: an unbuffered
+/// channel carries none. `None` for one whose type does not lower.
 pub(super) fn type_channels(
     env: &Env,
     values: &Values,
-    structs: &IdVec<StructId, Struct>,
     errors: &mut Vec<Diagnostic>,
 ) -> IdVec<ChanId, Option<Channel>> {
     env.chans
         .iter()
         .map(|ch| {
-            let typed = match &ch.buffer {
-                Some(b) => lower(&b.payload, values, env)
-                    .and_then(|ty| Ok((Some(ty), Some(ring(b, env, values, structs)?)))),
-                None => Ok((None, None)),
+            let payload = match &ch.buffer {
+                Some(b) => lower(&b.payload, values, env).map(Some),
+                None => Ok(None),
             };
-            match typed {
-                Ok((payload, ring)) => Some(Channel {
+            match payload {
+                Ok(payload) => Some(Channel {
                     name: ch.name.clone(),
                     kind: ch.kind,
                     sender: ch.sender,
                     receiver: ch.receiver,
                     payload,
                     buffer: ch.buffer.clone(),
-                    ring,
                     span: ch.span.clone(),
                 }),
                 Err(m) => {

@@ -103,8 +103,9 @@ qemu-system-aarch64 \
     -netdev dgram,id=i,local.type=inet,local.host=127.0.0.1,local.port=5020,remote.type=inet,remote.host=127.0.0.1,remote.port=5021 &
 
 # 4. Inject traffic: sends foreign-destination frames into eth_outer's NIC
-#    and checks they emerge on eth_inner's NIC (forwarding), and that a
-#    frame injected on the inner NIC never reaches the outer NIC.
+#    and checks they emerge on eth_inner's NIC (forwarding); that eth_outer
+#    answers a ping and an ARP request on the outer NIC; and that a frame
+#    injected on the inner NIC never reaches the outer NIC.
 python3 demo/datadiode/inject.py
 ```
 

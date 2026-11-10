@@ -29,7 +29,9 @@ Each of these channels has a free queue back the other way
 - **The C is sDDF's where it can be.** [`c/eth.c`](c/eth.c) is sDDF's
   virtio-net driver, split so each call moves one descriptor, over sDDF's
   virtio transport, virtq, `ialloc` and `printf`, which it compiles from
-  `$SDDF` (`fire.toml`'s `project.include`). [`c/virt.c`](c/virt.c) is
+  `$SDDF` (`fire.toml`'s `project.include`). sDDF's `printf` prints
+  through filib (`_sddf_putchar` in `c/eth.c`), so the driver's lines carry
+  its PD's name as `dbg`'s do. [`c/virt.c`](c/virt.c) is
   sDDF's routing by MAC, its reference count on broadcast buffers, and its
   owner lookup for sent ones, over sDDF's `mac802.h`.
 - **The clients are not lwIP.** [`c/echo.c`](c/echo.c) answers ARP for the

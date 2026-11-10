@@ -25,8 +25,23 @@
 /* sDDF's library sources this driver uses, compiled with it. */
 #include "util/assert.c"
 #include "util/printf.c"
-#include "util/putchar_debug.c"
 #include "virtio/transport/mmio.c"
+
+/* sDDF's printf writes through _sddf_putchar; here it goes to filib, so the
+ * driver's lines carry the PD's name as dbg's do, not to the kernel's debug
+ * console directly (sDDF's util/putchar_debug.c). fic generates no header
+ * for filib's printers yet (#565). */
+void fi_dbg_str(const uint8_t *s, size_t len);
+void fi_dbg_end(void);
+
+void _sddf_putchar(char c)
+{
+    if (c == '\n') {
+        fi_dbg_end();
+    } else {
+        fi_dbg_str((const uint8_t *)&c, 1);
+    }
+}
 
 #define RX_COUNT 512
 #define TX_COUNT 512

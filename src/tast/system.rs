@@ -140,6 +140,7 @@ impl<'a> Layouts<'a> {
 
 /// C's layout of `s`: each field at the first offset after the one before
 /// that is a multiple of its alignment; the size rounded up to the largest.
+/// A packed struct's alignment, and so each of its fields', is 1.
 fn layout(s: &rast::Struct, values: &Values, layouts: &Layouts<'_>) -> Result<Struct, String> {
     let overflow = || format!("size of '{}' overflows", s.name);
     let mut fields = Vec::with_capacity(s.fields.len());
@@ -148,7 +149,11 @@ fn layout(s: &rast::Struct, values: &Values, layouts: &Layouts<'_>) -> Result<St
     for f in &s.fields {
         let field = |m: String| format!("field '{}': {m}", f.name);
         let bytes = layouts.sizeof(&f.ty, values).map_err(field)?;
-        let field_align = layouts.alignof(&f.ty, values).map_err(field)?;
+        let field_align = if s.packed {
+            1
+        } else {
+            layouts.alignof(&f.ty, values).map_err(field)?
+        };
         let ty = lower(&f.ty, values, layouts.env).map_err(field)?;
         let offset = size
             .checked_next_multiple_of(field_align)
@@ -164,6 +169,7 @@ fn layout(s: &rast::Struct, values: &Values, layouts: &Layouts<'_>) -> Result<St
     }
     Ok(Struct {
         name: s.name.clone(),
+        packed: s.packed,
         fields,
         size: size.checked_next_multiple_of(align).ok_or_else(overflow)?,
         align,
@@ -293,6 +299,20 @@ mod tests {
         );
         assert_eq!(size(&tenv, "Outer"), 32);
         assert_eq!(tenv.structs[StructId::new(1)].align, 8);
+    }
+
+    #[test]
+    fn a_packed_struct_has_no_padding() {
+        let tenv = system(
+            "struct Inner { tag: uint8; word: uint32; }
+             @attr(packed) struct Wire { a: uint8; b: uint32; inner: Inner; }
+             struct Outer { c: uint8; wire: Wire; }",
+        );
+        assert_eq!(offsets(&tenv, 1), vec![("a", 0), ("b", 1), ("inner", 5)]);
+        assert_eq!(size(&tenv, "Wire"), 13, "Inner keeps its own padding");
+        assert_eq!(tenv.structs[StructId::new(1)].align, 1);
+        assert_eq!(offsets(&tenv, 2), vec![("c", 0), ("wire", 1)]);
+        assert_eq!(size(&tenv, "Outer"), 14);
     }
 
     #[test]

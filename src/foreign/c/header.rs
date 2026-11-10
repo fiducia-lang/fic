@@ -27,7 +27,7 @@ impl Header for C {
 
     fn structure(&self, out: &mut String, tenv: &TyEnv, s: &Struct) {
         let fields = s.fields.iter().map(|f| c_decl(tenv, &f.ty, &f.name));
-        struct_decl(out, &s.name, fields, Some(s.size));
+        struct_decl(out, &s.name, s.packed, fields, Some(s.size));
     }
 
     // Under Frama-C a constant is a named object, so a contract keeps its
@@ -49,15 +49,21 @@ impl Header for C {
     }
 }
 
-/// `struct <name> { <field declarators>; };`, then, with its size, the
-/// layout `_Static_assert`.
+/// `struct <name> { <field declarators>; };`, `__attribute__((packed))`
+/// when packed, then, with its size, the layout `_Static_assert`.
 fn struct_decl(
     out: &mut String,
     name: &str,
+    packed: bool,
     fields: impl IntoIterator<Item = String>,
     size: Option<u64>,
 ) {
-    let _ = writeln!(out, "struct {name} {{");
+    let attr = if packed {
+        "__attribute__((packed)) "
+    } else {
+        ""
+    };
+    let _ = writeln!(out, "struct {attr}{name} {{");
     for f in fields {
         let _ = writeln!(out, "    {f};");
     }
@@ -151,5 +157,17 @@ mod tests {
              static const uint64_t RING_BYTES = 512;\n\
              #else\n"
         ));
+    }
+
+    #[test]
+    fn types_h_packs_a_packed_struct() {
+        let (tast, _) = built(
+            "@attr(packed) struct Wire { a: uint8; b: uint32; }\nProtectionDomain a(10);",
+            &[],
+        )
+        .expect("types");
+        let h = render(&C, &tast.tenv);
+        assert!(h.contains("struct __attribute__((packed)) Wire {"), "{h}");
+        assert!(h.contains("_Static_assert(sizeof(struct Wire) == 5"), "{h}");
     }
 }

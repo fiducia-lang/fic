@@ -120,6 +120,8 @@ pub struct Channel {
 pub struct Struct {
     /// Its name.
     pub name: String,
+    /// Packed: no padding, alignment 1.
+    pub packed: bool,
     /// Fields, in source order.
     pub fields: Vec<Field>,
     /// Byte span in its file.

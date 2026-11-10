@@ -47,11 +47,14 @@ pub struct StructField {
 /// Struct names use `UpperCamelCase` by convention. Fields are flat — no
 /// collection types, no pointers (#107); a field may be another declared
 /// struct, but recursion (direct or indirect) is rejected so `sizeof` is
-/// always computable at compile time.
+/// always computable at compile time. `@attr(packed)` before `struct`
+/// drops the padding, as C's `__attribute__((packed))`.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct StructDecl {
     /// Type name.
     pub name: String,
+    /// Packed: no padding, alignment 1.
+    pub packed: bool,
     /// Fields, in declaration (and layout) order.
     pub fields: Vec<StructField>,
     /// Byte span of the declaration in the source.

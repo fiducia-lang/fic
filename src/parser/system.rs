@@ -716,6 +716,34 @@ mod tests {
     }
 
     #[test]
+    fn test_struct_packed() {
+        let src = "@attr(packed)\nstruct P { a: uint8; b: uint32; }";
+        let DataDecl::Struct(s) = parse_one_data(src) else {
+            panic!("expected struct")
+        };
+        assert!(s.packed);
+        assert_eq!(&src[s.span.clone()], src, "the span covers the annotation");
+        let DataDecl::Struct(s) = parse_one_data("struct P {}") else {
+            panic!("expected struct")
+        };
+        assert!(!s.packed, "padded by default");
+    }
+
+    #[test]
+    fn test_attr_rejects_an_unknown_attribute_or_a_const() {
+        for input in [
+            "@attr(aligned) struct P {}",
+            "@attr(packed) const N: uint = 1;",
+        ] {
+            let mut remaining = LocatingSlice::new(input);
+            assert!(
+                matches!(data_decl(&mut remaining), Err(ErrMode::Cut(_))),
+                "{input}"
+            );
+        }
+    }
+
+    #[test]
     fn test_struct_missing_semicolon_rejected() {
         let input = "struct P { id: uint32 }";
         let mut remaining = LocatingSlice::new(input);

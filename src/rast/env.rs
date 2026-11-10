@@ -359,6 +359,8 @@ pub(super) struct Names<'s> {
     pub mrs: HashMap<&'s str, MrId>,
     pub pds: HashMap<&'s str, PdId>,
     pub chans: HashMap<&'s str, ChanId>,
+    /// The channels declared with a buffer.
+    pub buffered: HashSet<ChanId>,
     pub structs: HashMap<&'s str, StructId>,
     pub consts: HashMap<&'s str, ConstId>,
 }
@@ -370,6 +372,10 @@ impl<'s> Names<'s> {
             mrs: index(system.memory_regions.iter().map(|m| m.name.as_str())),
             pds: index(system.protection_domains.iter().map(|p| p.name.as_str())),
             chans: index(system.channels.iter().map(|c| c.name.as_str())),
+            buffered: (system.channels.iter().enumerate())
+                .filter(|(_, c)| c.buffer.is_some())
+                .map(|(i, _)| ChanId::new(i))
+                .collect(),
             structs: index(system.structs.iter().map(|s| s.name.as_str())),
             consts: index(system.consts.iter().map(|c| c.name.as_str())),
         }

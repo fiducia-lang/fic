@@ -75,6 +75,7 @@ pub(super) fn c_expr<'a>(
         tast::ExprKind::Vaddr(m) => names.c_mapping(&names.tenv.mappings[*m], "vaddr"),
         // Known only at load time: the patched `m_paddr`.
         tast::ExprKind::Paddr(m) => names.c_mapping(&names.tenv.mappings[*m], "paddr"),
+        tast::ExprKind::Ready(c) => ring::ready(names, *c),
         tast::ExprKind::Call(call) => c_call(names, body_vars, call),
         tast::ExprKind::Sizeof { ty, .. } => format!("sizeof({})", c_ty(names.view.tenv, ty)),
         tast::ExprKind::Cast { expr, ty } => {

@@ -41,6 +41,7 @@ pub(super) fn fold(e: &Expr, cx: &Scope<'_>) -> Result<ConstValue, String> {
             Err("a mapping's address is not a constant".to_owned())
         }
         ExprKind::Call(_) => Err("a call is not a constant".to_owned()),
+        ExprKind::Ready(_) => Err("a ring's state is not a constant".to_owned()),
         ExprKind::Field { .. } => Err("a field is not a constant".to_owned()),
         ExprKind::Sizeof { size, .. } => width(&e.ty, cx)?
             .unsigned(*size)

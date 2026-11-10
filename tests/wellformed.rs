@@ -367,6 +367,32 @@ fn only_a_buffered_receive_may_be_guarded_at_the_head() {
     assert!(found[0].0.contains("is not receive-headed"), "{found:?}");
 }
 
+/// Beside a `default`, a buffered receive fires on its ring holding a value,
+/// so the choice is decided; a signal receive there is a branch with no guard.
+#[test]
+fn a_buffered_receive_may_sit_beside_a_default() {
+    let pd = "struct V { n: uint32; }\nMemoryRegion r(0x1000);\n\
+        ProtectionDomain p(100);\nProtectionDomain q(101);\n\
+        Chan c = q --> p;\nChan d = q --> p via r<V>;";
+    let fi = |body: &str| {
+        format!(
+            "{INIT}@bind(microkit.notified) proc Notified() {{ c? -> T(); }}\n\
+             proc T() {{ {body} }}\n{DECLS}"
+        )
+    };
+    let found = graph_findings_in(pd, &fi("d?v -> Notified() default a -> Notified();"));
+    assert!(found.is_empty(), "{found:?}");
+    let found = graph_findings_in(pd, &fi("[g] d?v -> Notified() default a -> Notified();"));
+    assert!(found.is_empty(), "{found:?}");
+    let found = graph_findings_in(pd, &fi("c? -> Notified() default a -> Notified();"));
+    assert!(
+        found
+            .iter()
+            .any(|(m, _)| m.contains("a branch with no guard")),
+        "{found:?}"
+    );
+}
+
 #[test]
 fn the_head_receives_once_per_channel() {
     for (body, on) in [

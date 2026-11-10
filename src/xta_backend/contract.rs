@@ -206,6 +206,10 @@ impl Contracts<'_> {
                 cx,
             ),
             tast::ExprKind::Sizeof { .. } => Expr::Verbatim("/* sizeof */ 0".to_string()),
+            // Buffered channels are not modelled yet (#355).
+            tast::ExprKind::Ready(c) => {
+                Expr::Verbatim(format!("/* ready({}) */ true", names.tenv.chans[*c].name))
+            }
             // The model's integers are one unbounded int: a cast is its operand.
             tast::ExprKind::Cast { expr, .. } => sub(expr, Cx::Int),
             tast::ExprKind::Unary { op, operand } => match op {

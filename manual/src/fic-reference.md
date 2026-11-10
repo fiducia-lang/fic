@@ -1,60 +1,58 @@
 # The `fic` Compiler
 
-`fic` is the Fiducia compiler. `fire` drives it for the common
-build-and-run / verify workflows; invoke it directly to check a
-project, build an image with explicit flags, or inspect any
-intermediate representation.
+`fic` is the Fiducia compiler. `fire` drives it; run it directly to
+check a project, build an image with explicit flags, or inspect an
+intermediate form.
 
 ```bash
 fic <PROJECT_DIR> --board <BOARD> --build-profile <PROFILE> [-o <IMG>]   # image (default)
-fic <PROJECT_DIR> --check                                               # front-end only
-fic <PROJECT_DIR> --emit=<FORMAT> [-o <PATH>]                           # inspection emits
+fic <PROJECT_DIR> --check                                               # checks only
+fic <PROJECT_DIR> --emit=<FORMAT> [-o <PATH>]                           # an intermediate form
 ```
 
-`PROJECT_DIR` is a directory containing exactly one `.fis` file and
-one `.fi` file per protection domain (bound by filename: `eth_outer.fi`
-implements PD `eth_outer`).
+`PROJECT_DIR` is a [project directory](introduction.md#a-fiducia-project).
 
-By default — like `rustc`, whose default output is a binary — `fic`
-compiles the project to a bootable Microkit image: it runs the full
-front-end, lowers to SDF, cross-compiles each PD's C file, patches the
-setvars, and packs the loader, seL4 kernel, and PD ELFs into
-`<project>.img`. This requires `--board` / `--build-profile` and the
-`MICROKIT_SDK` / `GCC` / `LD` environment.
+By default `fic` compiles the project to a bootable Microkit image,
+`<project>.img` (default output paths are in the project directory and
+named after it): it runs the checks below, generates each PD's C,
+compiles and links it with the imported code, and packs the loader, the
+seL4 kernel and the PD ELFs into the image. This needs `--board`,
+`--build-profile` and the [toolchain](installation.md#environment-variables).
 
-With `--check`, `fic` stops after the front-end — parse, data-layer
-resolution, name resolution, vaddr materialization, information-flow
-typecheck, well-formedness (below) — and reports diagnostics without writing
-any output (the `cargo check` of Fiducia):
+With `--check`, `fic` runs the checks only and writes nothing but the
+data-layer headers (`include/gen/`):
 
 ```console
 $ fic demo/datadiode/ --check
-  ✓ Parsed 1 system + 3 program files
-  ✓ Resolved data layer (2 structs, 1 consts)
+  ✓ Wrote the data-layer headers to demo/datadiode/include/gen
+  ✓ Parsed 1 system + 3 program files + 4 foreign module(s)
   ✓ Resolved names
   ✓ Resolved mapping vaddrs
+  ✓ Built the resolved AST
+  ✓ Built the typed AST
+  ✓ Checked process bodies (tail references)
+  ✓ Bound the kernel entry points of every protection domain
+  ✓ Built the graphs and checked the notified ones (receive-headed, receives at the head only, guarded choices)
   ✓ Type-checked information flow
   ✓ Checked channel dependency acyclicity (WF2)
 ```
 
 ## `--emit` formats
 
-`--emit` replaces the default image output with an intermediate
-representation:
+`--emit` writes an intermediate form instead of the image:
 
-| Format | Output (default path) | Description |
-|--------|----------------------|-------------|
-| `rawast` | stdout / `-o` | Parsed AST as JSON, before validation. |
-| `ast` | stdout / `-o` | Validated AST as JSON (vaddrs allocated, names resolved). |
-| `c` | `<project>/build/gen/` | Generated per-PD C state machines plus `<pd>_types.h`; they include the data layer from `<project>/include/gen/types.h`, written on every run. No image is built. |
-| `sdf` | `<project>.system` | SDF IR as XML — debug bridge for Microkit developers. |
-| `dot` | `<project>.dot` | Graphviz topology graph. Render with `dot -Tpng <project>.dot -o topology.png`. |
-| `xta` | `<project>.xta` (`<project>.xml` with `--pretty`) | UPPAAL model: the text verifyta reads, or with `--pretty` the same model pretty-printed as XML for the UPPAAL GUI (verification uses the `.xta`). Queries are user-authored — see [`fire verify`](fire-verify.md#writing-queries). |
+| Format | Output (default) | Description |
+|--------|------------------|-------------|
+| `rawast` | stdout | The parsed syntax tree as JSON, before name resolution. |
+| `ast` | stdout | The syntax tree as JSON, after the front end's checks. |
+| `rast` | stdout | The resolved tree as JSON: every name an id, vaddrs allocated. |
+| `tast` | stdout | The typed tree as JSON: every declaration typed, constants folded. |
+| `ccfg` | stdout | The graphs as JSON: per program, one graph per entry point. |
+| `c` | `<project>/build/gen/` | The generated C, one file per PD; `-o` names the directory. |
+| `dot` | `<project>.dot` | The topology as a Graphviz graph: `dot -Tpng <project>.dot -o <project>.png`. |
+| `xta` | `<project>.xta` | The UPPAAL model, as the text `verifyta` reads. With `--pretty`, the same model as the XML the UPPAAL GUI opens, `<project>.xml`. Queries are yours to write: see [`fire verify`](fire-verify.md#writing-queries). |
 
-The inspection formats (`rawast`, `ast`, `c`, `dot`) skip the WF2 check —
-they have no deployment target. `xta` exists precisely to analyse
-cyclic systems, so it also skips WF2; image generation (the default)
-and `sdf` run it.
+Only `--check` and the image run WF2.
 
 ### Well-formedness
 
@@ -90,29 +88,30 @@ pair of branches is compared, and a branch need not start with an event:
 
 ### `--check`
 
-Run the front-end only; produce no artifact. Conflicts with `--emit`.
+Run the checks only. Conflicts with `--emit`.
 
 ### `-o, --output <PATH>`
 
-Override the default output path for the image or the chosen emit mode.
+The output path, instead of the default for the image or the emit format.
 
 ### `--board <BOARD>`, `--build-profile <PROFILE>`
 
-Required for image generation (the default mode): the Microkit board
-identifier (e.g. `qemu_virt_aarch64`, `kria_k26`) and build profile
-(`debug` / `release`). Must match a directory under
+Required for the image: the Microkit board (e.g. `qemu_virt_aarch64`)
+and build profile (`debug` or `release`), a directory under
 `$MICROKIT_SDK/board/`.
+
+### `--pretty`
+
+With `--emit=xta`: write the model as the UPPAAL GUI's XML.
 
 ### `--allow-wf2-cycles`
 
-Skip the WF2 acyclic-channel-dependency check.
-
-WF2 is a structural over-approximation: it rejects any cyclic channel
-dependency graph, including programs that are deadlock-free under a
-fair scheduler (e.g. the asymmetric dining philosophers, Hoare CSP
-§2.5.4). Use this flag when deadlock-freedom is established by an
-external authority — typically [`fire verify`](fire-verify.md) on the
-emitted UPPAAL model.
+Skip the WF2 check. WF2 rejects every cyclic channel dependency graph,
+including systems that are deadlock-free (e.g. the asymmetric dining
+philosophers, Hoare CSP §2.5.4, or `demo/pingpong`'s `ping <-> pong`).
+Without the flag, a cycle is a warning and the build goes on. Use it when
+deadlock freedom is established another way, typically by
+[`fire verify`](fire-verify.md) on the model.
 
 ## Language server
 
@@ -124,23 +123,16 @@ It ships in the release tarball beside `fic` and `fire` (see
 
 ## Environment variables
 
-| Variable | Needed by | Description |
-|----------|-----------|-------------|
-| `MICROKIT_SDK` | image generation | Path to the extracted Microkit SDK. |
-| `GCC` | image generation | AArch64 cross-compiler binary. |
-| `LD` | image generation | AArch64 cross-linker binary. |
-| `RUST_LOG` | debugging | Log verbosity (`debug`, `info`, `warn`). |
-| `RUST_BACKTRACE` | debugging | Show backtraces on panic (`1` or `full`). |
+See [Installation](installation.md#environment-variables).
 
 ## Diagnostics
 
-Errors are rendered as annotated source snippets with the offending
-span highlighted — parse errors, duplicate names, undeclared
-references, vaddr misalignment / overlaps, information-flow
-violations, and WF2 cycles all point back to the `.fis` / `.fi`
-source location.
+Errors and warnings are rendered as annotated source snippets, pointing
+at the `.fis` / `.fi` source: parse errors, duplicate names, undeclared
+references, vaddr misalignment and overlaps, information-flow violations,
+and the well-formedness findings.
 
 ## Exit status
 
-`fic` exits `0` on success and non-zero when any pipeline stage
-reports diagnostics, making it safe to use in scripts and CI.
+`fic` exits `0` on success, warnings included, and non-zero on any
+error, so it is safe to use in scripts and CI.

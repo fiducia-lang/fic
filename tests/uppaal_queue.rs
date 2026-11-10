@@ -115,9 +115,10 @@ fn the_queue_model_loads_in_verifyta() {
     assert!(accepted(&report), "{report}");
 }
 
-/// datadiode's NIC: `eth_poll`/`eth_pkt_kind`'s ranged ACSL contracts are
-/// chosen on the edge firing `poll`, and the opaque `eth_frame()` struct is
-/// left unchanged. Reading ACSL needs Frama-C.
+/// datadiode's NIC: its IRQ is raised by the Environment; `eth_poll`/
+/// `eth_pkt_kind`'s ranged ACSL contracts are chosen on the edge firing
+/// `poll`; the opaque `eth_frame()` struct is left unchanged. Reading ACSL
+/// needs Frama-C.
 #[test]
 fn a_ranged_contract_is_chosen_on_the_edge() {
     if std::env::var_os("FRAMAC").is_none() && which::which("frama-c").is_err() {
@@ -150,4 +151,14 @@ fn a_ranged_contract_is_chosen_on_the_edge() {
         text.contains("// frame = eth_frame(): opaque, left unchanged"),
         "{text}"
     );
+    // The NIC's IRQ, raised by the Environment whenever it is not, and taken
+    // by eth_outer.
+    for expected in [
+        "bool irq_79_pend;",
+        "guard !irq_79_pend; assign irq_79_pend = true;",
+        "guard irq_79_pend; assign irq_79_pend = false;",
+        "environment = Environment();",
+    ] {
+        assert!(text.contains(expected), "{expected} in {text}");
+    }
 }

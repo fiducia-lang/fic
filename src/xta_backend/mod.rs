@@ -16,6 +16,7 @@
 //! the GUI's XML.
 
 mod contract;
+mod irq;
 pub mod model;
 mod queue;
 pub mod xta;

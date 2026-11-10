@@ -1,44 +1,50 @@
-import "c/pd_client.h" as impl;
+// The echo client: answers ARP for its address, ICMP echo, and UDP on port 7
+// (echo), building each reply in a free tx buffer. sDDF's clients run lwIP;
+// this one is a few checks in c/echo.c.
+import "c/echo.h" as echo;
 
-notify_tx: bool;
+Mapping rx(client_rx, "r", false);
+Mapping tx(client_tx, "rw", false);
 
-Low Mapping q_cli0_cpy0_f(queue_client0_copy0_free, 0x2_000_000, "rw", false);
-Low Mapping q_cpy0_cli0_a(queue_copy0_client0_active, 0x2_100_000, "rw", false);
-Low Mapping q_cli0_tx_a(queue_client0_txvirt_active, 0x2_200_000, "rw", false);
-Low Mapping q_tx_cli0_f(queue_txvirt_client0_free, 0x2_300_000, "rw", false);
+i: int;
+next_buf: Buf;
+held: Buf;
+reply: Buf;
+answer: bool;
 
-
-evt setup: {
-    impl.init_client();
-    dbg("signal_request txvirt free and copy active queues");
-}
-evt cli_process_tx: {
-    dbg("woken up by tx_virt");
-    dbg("client_receive");
-    notify_tx = impl.client_receive();
-    dbg("tx_notified ", notify_tx);
-}
-evt cli_process_copy: {
-    dbg("woken up by copy");
-    dbg("client_receive");
-    notify_tx = impl.client_receive();
-    dbg("tx_notified ", notify_tx);
+evt next: {
+    next_buf = echo.nth_rx(i);
+    i = i + 1;
 }
 
+evt inspect.|b: Buf|: {
+    held = b;
+    answer = echo.wants_reply(rx.vaddr, b);
+}
+
+evt build.|t: Buf|: {
+    reply = echo.build_reply(tx.vaddr, t, rx.vaddr, held);
+    dbg("echo ", reply.len, " bytes");
+}
+
+
+// Every rx buffer starts with copy.
 @bind(microkit.init)
 proc Init() {
-    setup -> Skip;
+    Provide();
 }
 
-
-proc NotifyTxvirt() {
-    [notify_tx] client_txvirt_active!0 -> Skip
-    [] [!notify_tx] Skip;
+proc Provide() {
+        [i < NUM_BUFFERS] next -> cli_rx_free!next_buf -> Provide()
+     [] [i >= NUM_BUFFERS] Skip;
 }
-
 
 @bind(microkit.notified)
 proc Notified() {
-    txvirt_client_free?x -> cli_process_tx -> NotifyTxvirt()
-    [] copy_client_active?x -> cli_process_copy -> NotifyTxvirt();
+    cli_rx_active?b -> inspect.b -> Answer();
+}
+
+proc Answer() {
+        [answer] cli_tx_free?t -> build.t -> cli_tx_active!reply -> cli_rx_free!held -> Notified()
+     [] [!answer] cli_rx_free!held -> Notified();
 }

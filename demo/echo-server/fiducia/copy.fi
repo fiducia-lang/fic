@@ -1,45 +1,28 @@
-import "c/pd_copy.h" as impl;
+// sDDF's copier (network/components/copy.c): each frame from rx_dma is
+// copied into a free client buffer, and the rx buffer goes back. Where sDDF
+// drops the frame when the client has no free buffer, this waits for one.
+import "c/copier.h" as cp;
 
-notifications: int32;
-notify_cli: bool;
-notify_rx: bool;
+Mapping from(rx_dma, "r", false);
+Mapping to(client_rx, "rw", false);
 
-Low Mapping q_cli0_cpy0_f(queue_client0_copy0_free, 0x2_000_000, "rw", false);
-Low Mapping q_cpy0_cli0_a(queue_copy0_client0_active, 0x2_100_000, "rw", false);
-Low Mapping q_cpy0_rx_f(queue_copy0_rxvirt_free, 0x2_400_000, "rw", false);
-Low Mapping q_rx_cpy0_a(queue_rxvirt_copy0_active, 0x2_500_000, "rw", false);
+held: Buf;
+out: Buf;
 
-evt setup: {
-    impl.init_copy();
-    dbg("signal_request rxvirt active queue");
-}
-evt copy_process: {
-    dbg("woken up by rx_virt");
-    dbg("rx_return");
-    notifications = impl.copy_rx_return();
-    notify_cli = notifications % 10 != 0;
-    notify_rx = notifications / 10 != 0;
-    dbg("cli_notified ", notify_cli, ", rx_notified ", notify_rx);
-}
+evt keep.|b: Buf|: held = b;
+
+evt copy.|c: Buf|: out = cp.copy_frame(to.vaddr, c, from.vaddr, held);
 
 @bind(microkit.init)
 proc Init() {
-    setup -> Skip;
-}
-
-proc NotifyRx() {
-        [notify_rx] copy_rxvirt_free!0 -> Skip
-        [] [!notify_rx] Skip;
-}
-
-proc NotifyCli() {
-        [notify_cli] copy_client_active!0-> NotifyRx()
-        [] [!notify_cli] NotifyRx();
+    Skip;
 }
 
 @bind(microkit.notified)
 proc Notified() {
-    rxvirt_copy_active?x -> copy_process -> NotifyCli();
+    copy_rx_active?v -> keep.v -> Fill();
 }
 
-
+proc Fill() {
+    cli_rx_free?c -> copy.c -> cli_rx_active!out -> copy_rx_free!held -> Notified();
+}

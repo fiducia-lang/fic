@@ -218,17 +218,8 @@ in this directory exists to verify is deadlock-free.
 
 ## Fiducia encoding
 
-[`fiducia/`](fiducia/) is separate from everything above — not another
-model checker, a genuine `fic`-compilable implementation of this same
-signalling protocol: all 5 PDs (`client`, `virt_tx`, `eth_driver`,
-`virt_rx`, `copy`), each importing the real C shown in the table above
-via `fiducia/c/`. `fic --check --allow-wf2-cycles demo/echo-server/fiducia`
-passes clean. `--allow-wf2-cycles` is required because WF2 rejects every
-bidirectional channel by design (see the manual's
-[`--allow-wf2-cycles`](/manual/src/fic-reference.md#--allow-wf2-cycles)
-entry) — confirmed even on `demo/pingpong`, so this isn't specific to this
-system. Deadlock-freedom of this exact translation isn't independently
-re-verified the way the models above are (`--emit=xta`'s buffered-channel
-gap means it can't yet be round-tripped back through Uppaal); confidence
-instead comes from deliberately mirroring the already-verified Uppaal
-reference model's exact shapes, template for template, PD for PD.
+[`fiducia/`](fiducia/README.md) is not another model: it is the echo
+server's network subsystem as a fic system that runs. The driver, both
+virtualisers and the copier are fic programs, each sDDF queue is a fic
+channel, and the signalling protocol is fic's ring's. Its README says what
+comes from sDDF and how to run it.

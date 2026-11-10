@@ -4,8 +4,8 @@ proc Init() {
     c!1 -> c!2 -> c!3 -> c!4 -> c!5 -> Skip;
 }
 
-// tx has nothing to receive: its notified waits on a signal that never comes.
+// tx receives nothing, so its notified needs no receive.
 @bind(microkit.notified)
 proc Notified() {
-    ack? -> Notified();
+    Skip;
 }

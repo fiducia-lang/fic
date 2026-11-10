@@ -19,5 +19,3 @@ args = [
 [run.target]
 board   = "qemu_virt_aarch64"
 profile = "debug"
-# tx -> rx -> tx through `ack`, which is never sent.
-allow_wf2_cycles = true

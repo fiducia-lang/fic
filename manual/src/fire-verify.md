@@ -52,12 +52,13 @@ the UPPAAL GUI, to find them.
 A buffered channel `c` is a `queue q_c` holding its `length` (in place of
 the ring's two indices), `signalled` (as filib's signal word: `false` while
 the receiver asks to be notified) and `capacity`, plus `pend_c`, Microkit's
-pending notification. No values are kept. A PD that receives on one has a
-local `awake`:
+pending notification. Its values are `q_c_val`, oldest first. A PD that
+receives on one has a local `awake`:
 
-- a send that fits adds one and, if the receiver asked, sets `pend_c`; on
-  a full queue it is lost;
-- a receive needs `awake && q_c.length > 0`;
+- a send that fits stores its value at `q_c_val[q_c.length]`, adds one
+  and, if the receiver asked, sets `pend_c`; on a full queue it is lost;
+- a receive needs `awake && q_c.length > 0`, takes `q_c_val[0]` and shifts
+  the rest down;
 - at a resume point the PD parks (`awake = false`, asking on each buffered
   arm) when no arm is enabled, and wakes on a pending notification.
 
@@ -78,6 +79,17 @@ query above catches it. Each queue holds at most 3 in the model (its capacity if
 smaller). A result that holds there holds of the real capacity once the
 small-capacity argument is proved
 ([#601](https://github.com/fiducia-lang/fic/issues/601), obligation 6).
+
+A struct in the model keeps its fields but its arrays: a `.fi` program
+never indexes one, so no guard reads it. A call whose contract fixes a
+field of its result (`ensures \result.origin == origin`) sets that field
+and leaves the others as they were.
+
+That is enough for secrecy, a reachability query. `demo/datadiode`'s
+`Frame` carries `origin`, the network it came in on, which `eth_frame`'s
+contract fixes; `A[] not (... dd.f.origin == ORIGIN_INNER ...)` states that
+no frame from the inner network reaches a PD on the outer side, in any
+variable or queue slot.
 
 ## Worked example: ping-pong
 

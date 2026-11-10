@@ -8,7 +8,8 @@ SyncChannelDecl   ::= 'Sync' 'Chan' ident '=' ident '-->' ident ';'?
 AsyncChannelDecl  ::= 'Async'? 'Chan' ident '=' ident '-->' ident ViaClause? ';'?
                     | 'Async'? 'Chan' ident '=' ident '<->' ident ';'?
 
-ViaClause         ::= 'via' ident '<' Type '>'
+ViaClause         ::= 'via' ident '<' Type (',' Capacity)? '>'
+Capacity          ::= int | ident          -- a literal or a const
 ```
 
 A *channel declaration* introduces one named communication endpoint between
@@ -96,9 +97,10 @@ single-producer single-consumer queue, which needs no lock because each
 index has one writer (the sender moves the tail, the receiver the head).
 
 - **Layout.** A 16-byte header holding the two indices and a signal
-  word, then N = ⌊(size − 16) / sizeof(T)⌋ slots of `T`, packed. N is the channel's
-  capacity. A region too small for one slot after the header is an error
-  at the channel.
+  word, then N slots of `T`, packed. N is the channel's capacity:
+  `via r<T, N>` declares it (a literal or a const), and it must be at
+  least 1 and fit in the region after the header, else an error at the
+  channel; without it, N = ⌊(size − 16) / sizeof(T)⌋, as many as fit.
 - **Order.** Values are received in the order they were sent, each once.
 - **Send, `c!e`.** Copies the value of `e` into the next slot, and
   notifies the receiver if the receiver asked. A send to a full ring is

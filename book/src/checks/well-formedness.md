@@ -57,20 +57,20 @@ error: process `Notified` is referenced in non-tail position inside
 
 ## A `default` branch and receives
 
-The `default` arm of a choice runs when no branch's guard holds. A guard
-cannot see whether a channel's buffer is empty, so if any other branch
-begins with a receive, the default could fire while a message is waiting.
-No branch of a choice with a `default` may therefore begin with a receive
-(`c?x` or `irq?N`), through guards and nested choices.
+The `default` arm of a choice runs when no branch's guard holds. Beside a
+`default`, a branch that begins with a receive on a **buffered** channel
+fires when its ring holds a value, and the `default` only when the ring is
+empty: fic guards the receive with the ring's state. That is a receive
+that gives up, as sDDF's copier drops a frame when its client has no free
+buffer.
+
+A signal receive or an IRQ await has no such state, so beside a `default`
+it is a branch with no guard, and a warning.
 
 ```text
-proc Pick() { [ready] c? -> Skip default Skip; }      // rejected
-proc Pick() { [ready] bump -> Skip default Skip; }    // accepted: bump is an event
-```
-
-```text
-error: process `Pick`: a branch of a `default` choice may not begin with a
-receive (`c?…`) — the default's guard cannot see an empty buffer
+// d buffered, c a signal channel
+proc Copy() { d?v -> Use(v) default drop -> Skip; }     // the default on an empty ring
+proc Pick() { c? -> Skip default Skip; }                // warning: a branch with no guard
 ```
 
 ## The `notified` handler is receive-headed
@@ -82,6 +82,11 @@ the left of `;` and a helper process's body, and with no guard and no
 `default` at the top. Otherwise the handler could run without consuming the
 message that woke it and never return to the kernel. A `notified` that never
 receives (a PD that only sends) needs no head.
+
+A receive on a buffered channel may be guarded at the head: its ring is
+tested on every pass, guard first, so while the guard is false its values
+stay queued. A driver holds back this way while its device's queue is full:
+`[eth.rx_room()] free?b -> …`.
 
 ```text
 @bind(microkit.notified)

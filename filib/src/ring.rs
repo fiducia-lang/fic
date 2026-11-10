@@ -10,7 +10,7 @@
 //! comes out by copy, so a slot is free the moment it is received, and a
 //! payload needs no alignment. fic computes `N`, the ring's capacity, from
 //! the region and `T`, and rejects a channel whose region holds no slot
-//! (`tast`'s channel typing), so a ring always has one.
+//! (`ccfg::ring`, in fic's middle end), so a ring always has one.
 //!
 //! The indices run over `0..2N` and a slot is an index mod `N`, Lamport's
 //! "integers modulo 2m" (p. 205): `tail − head` (mod `2N`) is the number of
@@ -80,7 +80,7 @@ pub struct Ring {
 impl Ring {
     /// The ring of `capacity` slots of `slot` bytes in the region at
     /// `base_address`. fic computes both from the region and the payload
-    /// type (`tast::ring`); neither is the user's to set.
+    /// type (`ccfg::ring`); neither is the user's to set.
     ///
     /// # Safety
     /// `base_address` is valid for reads and writes of

@@ -38,11 +38,10 @@ require the unidirectional `-->` form.
   calls run low to high); a `Sync` channel takes no `via` clause.
 - **Buffer** (optional, after `via`) — the `MemoryRegion` that backs the
   channel's payload buffer and its slot type, which every buffer names:
-  `via packet_buffer_outer<int32>` or a declared
+  `via packet_buffer_outer<int>` or a declared
   [data-layer struct](data-layer.md) (`via eth_outer_output<Slot>`); a
   raw byte buffer is `via ring<byte>`. The slot type is a struct or a
-  sized scalar (`int32`, not `int`), never an array, and has at least one
-  byte; it is the value the
+  scalar, never an array, and has at least one byte; it is the value the
   channel carries, `Σ(c)`. Without `via`, the channel is a Microkit
   notification: a pure synchronisation point that carries no value. A
   buffered channel is one-way and async: `via` requires `Chan … -->`; `<->`
@@ -79,7 +78,7 @@ Chan d2i = dd <-> eth_inner;
 Async Chan s2o = simulate <-> eth_outer;
 
 // Buffer-backed channel, typed slot.
-Chan packet = eth_outer --> eth_inner via packet_buffer_outer<int32>;
+Chan packet = eth_outer --> eth_inner via packet_buffer_outer<int>;
 
 // Buffer-backed, raw bytes.
 Chan ring = eth_outer --> eth_inner via ring_buffer_outer<byte>;

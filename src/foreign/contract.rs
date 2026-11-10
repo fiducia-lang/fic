@@ -246,6 +246,102 @@ impl FnContract {
     }
 }
 
+impl FnContract {
+    /// The interval the `ensures` bound the return value to, when they say
+    /// only that: no `retval == E`, and every clause that mentions the
+    /// return value compares it with constants under `&&` and `||`. `None`
+    /// when unbounded, or when a clause says anything else.
+    #[must_use]
+    pub fn result_range(&self) -> Option<(i128, i128)> {
+        if self.retval.is_some() {
+            return None;
+        }
+        let mut range = (None, None);
+        let mut bounded = false;
+        for clause in self.ensures.iter().filter(|c| c.mentions_retval()) {
+            range = meet(range, interval(clause)?);
+            bounded = true;
+        }
+        match range {
+            (Some(lo), Some(hi)) if bounded && lo <= hi => Some((lo, hi)),
+            _ => None,
+        }
+    }
+}
+
+/// An interval's bounds, `None` unbounded.
+type Interval = (Option<i128>, Option<i128>);
+
+fn meet(a: Interval, b: Interval) -> Interval {
+    let lo = match (a.0, b.0) {
+        (Some(x), Some(y)) => Some(x.max(y)),
+        (x, y) => x.or(y),
+    };
+    let hi = match (a.1, b.1) {
+        (Some(x), Some(y)) => Some(x.min(y)),
+        (x, y) => x.or(y),
+    };
+    (lo, hi)
+}
+
+/// The smallest interval holding both.
+fn hull(a: Interval, b: Interval) -> Interval {
+    let lo = a.0.zip(b.0).map(|(x, y)| x.min(y));
+    let hi = a.1.zip(b.1).map(|(x, y)| x.max(y));
+    (lo, hi)
+}
+
+/// The values of the return value `clause` allows, if it constrains only
+/// the return value, against constants.
+fn interval(clause: &Term) -> Option<Interval> {
+    let Term::Binary { op, lhs, rhs } = clause else {
+        return None;
+    };
+    match op {
+        BinOp::And => Some(meet(interval(lhs)?, interval(rhs)?)),
+        BinOp::Or => Some(hull(interval(lhs)?, interval(rhs)?)),
+        BinOp::Eq | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
+            // `retval op c`, or `c op retval` read the other way round.
+            let (op, c) = match (lhs.as_ref(), rhs.as_ref()) {
+                (Term::RetVal, c) => (*op, constant(c)?),
+                (c, Term::RetVal) => (flipped(*op), constant(c)?),
+                _ => return None,
+            };
+            Some(match op {
+                BinOp::Eq => (Some(c), Some(c)),
+                BinOp::Lt => (None, Some(c - 1)),
+                BinOp::Le => (None, Some(c)),
+                BinOp::Gt => (Some(c + 1), None),
+                _ => (Some(c), None),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// `c op x` as `x op' c`.
+fn flipped(op: BinOp) -> BinOp {
+    match op {
+        BinOp::Lt => BinOp::Gt,
+        BinOp::Le => BinOp::Ge,
+        BinOp::Gt => BinOp::Lt,
+        BinOp::Ge => BinOp::Le,
+        op => op,
+    }
+}
+
+/// An integer literal, negated or not.
+fn constant(t: &Term) -> Option<i128> {
+    match t {
+        Term::Int(n) => Some(*n),
+        Term::Unary {
+            op: UnaryOp::Neg,
+            operand,
+        } => constant(operand).map(|n| -n),
+        _ => None,
+    }
+}
+
 /// `retval == E` or `E == retval` with `E` free of `retval` → `E`.
 fn deterministic_rhs(clause: &Term) -> Option<&Term> {
     let Term::Binary {
@@ -345,6 +441,60 @@ mod tests {
         )
         .expect("contract builds");
         assert!(c.retval.is_none());
+    }
+
+    fn ranged(ensures: Vec<Term>) -> Option<(i128, i128)> {
+        FnContract::from_clauses(
+            ForeignLang::C,
+            "f".into(),
+            Vec::new(),
+            Vec::new(),
+            ensures,
+            None,
+        )
+        .expect("contract builds")
+        .result_range()
+    }
+
+    #[test]
+    fn a_bounded_return_has_its_interval() {
+        let r = || Term::RetVal;
+        let either = Term::binary(
+            "||",
+            Term::binary("==", r(), Term::Int(0)),
+            Term::binary("==", r(), Term::Int(1)),
+        );
+        assert_eq!(ranged(vec![either]), Some((0, 1)));
+        // `0 <= \result <= 3`, the constant on either side.
+        let within = Term::binary(
+            "&&",
+            Term::binary("<=", Term::Int(0), r()),
+            Term::binary("<=", r(), Term::Int(3)),
+        );
+        assert_eq!(ranged(vec![within]), Some((0, 3)));
+        // Clauses meet; a strict bound is one in.
+        let two = vec![
+            Term::binary(">", r(), Term::Int(-1)),
+            Term::binary("<", r(), Term::Int(4)),
+        ];
+        assert_eq!(ranged(two), Some((0, 3)));
+    }
+
+    #[test]
+    fn an_unbounded_or_dependent_return_has_none() {
+        assert_eq!(
+            ranged(vec![Term::binary("<", Term::RetVal, Term::Int(8))]),
+            None
+        );
+        let on_param = Term::binary("==", Term::RetVal, Term::Param("x".into()));
+        assert_eq!(
+            ranged(vec![
+                Term::binary("<=", Term::Int(0), Term::RetVal),
+                on_param
+            ]),
+            None
+        );
+        assert_eq!(ranged(vec![retval_eq(Term::Int(2))]), None, "deterministic");
     }
 
     #[test]

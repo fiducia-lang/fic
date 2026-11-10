@@ -2,6 +2,7 @@
 //! functions it calls, as XTA. The one place a foreign call becomes XTA.
 
 use std::cell::RefCell;
+use std::iter::once;
 
 use crate::ast::{BinaryOp, Lit, UnaryOp};
 use crate::base::{BodyVarId, EventId, FfnId, IdVec, ProcId};
@@ -69,6 +70,10 @@ fn term_with(t: &Term, result: &str) -> Expr {
         Term::Bool(b) => Expr::Bool(*b),
         Term::Param(name) => Expr::ident(name),
         Term::RetVal => Expr::ident(result),
+        Term::Field { base, name } => Expr::Field {
+            base: Box::new(sub(base)),
+            name: name.clone(),
+        },
         Term::Old(inner) => sub(inner),
         Term::Unary { op, operand } => Expr::unary((*op).into(), sub(operand)),
         Term::Binary { op, lhs, rhs } => Expr::binary((*op).into(), sub(lhs), sub(rhs)),
@@ -77,6 +82,26 @@ fn term_with(t: &Term, result: &str) -> Expr {
             then: Box::new(sub(then)),
             els: Box::new(sub(els)),
         },
+    }
+}
+
+/// `t` at a call: each parameter its argument.
+fn term_args(t: &Term, args: &[(&str, Expr)]) -> Expr {
+    let sub = |t| term_args(t, args);
+    match t {
+        Term::Param(name) => args
+            .iter()
+            .find(|(p, _)| p == name)
+            .map_or_else(|| Expr::ident(name), |(_, a)| a.clone()),
+        Term::Old(inner) => sub(inner),
+        Term::Unary { op, operand } => Expr::unary((*op).into(), sub(operand)),
+        Term::Binary { op, lhs, rhs } => Expr::binary((*op).into(), sub(lhs), sub(rhs)),
+        Term::Ternary { cond, then, els } => Expr::Ternary {
+            cond: Box::new(sub(cond)),
+            then: Box::new(sub(then)),
+            els: Box::new(sub(els)),
+        },
+        t => term(t),
     }
 }
 
@@ -222,16 +247,48 @@ impl<'a> Contracts<'a> {
                 )))
             }
             // An opaque struct or array has no value to give: the target is
-            // left as it was.
+            // left as it was, but for the fields its contract fixes.
             tast::Stmt::Assign { target, rhs, .. } if self.opaque_aggregate(rhs) => {
                 let tast::ExprKind::Call(call) = &rhs.kind else {
                     unreachable!("opaque_aggregate holds of a call")
                 };
-                Stmt::Comment(format!(
-                    "{} = {}(): opaque, left unchanged",
-                    names.var_in(body_vars, *target),
+                let target = names.var_in(body_vars, *target);
+                let note = Stmt::Comment(format!(
+                    "{target} = {}(): opaque, left unchanged but for its contract's fields",
                     names.tenv.ffis[call.callee].name
-                ))
+                ));
+                let Some(contract) = self.contracts.contract(call.callee) else {
+                    return Some(note);
+                };
+                if contract.fields.is_empty() {
+                    return Some(note);
+                }
+                let args: Vec<(&str, Expr)> = contract
+                    .params
+                    .iter()
+                    .map(String::as_str)
+                    .zip(
+                        call.args
+                            .iter()
+                            .map(|a| self.expr(names, body_vars, a, Cx::Int)),
+                    )
+                    .collect();
+                let body = once(note)
+                    .chain(contract.fields.iter().map(|(field, value)| {
+                        Stmt::Expr(Expr::assign(
+                            Expr::Field {
+                                base: Box::new(Expr::ident(target)),
+                                name: field.clone(),
+                            },
+                            AssignOp::Assign,
+                            term_args(value, &args),
+                        ))
+                    }))
+                    .collect();
+                Stmt::Block {
+                    decls: Vec::new(),
+                    body,
+                }
             }
             tast::Stmt::Assign { target, rhs, .. } => Stmt::Expr(Expr::assign(
                 Expr::ident(names.var_in(body_vars, *target)),
@@ -266,6 +323,12 @@ impl<'a> Contracts<'a> {
             .contract(call.callee)
             .is_some_and(|c| c.retval.is_some());
         !known && matches!(e.ty, Ty::Struct(_) | Ty::Array { .. })
+    }
+
+    /// A value written in `process`, as label text.
+    pub(super) fn value(&self, names: ProgramView<'_>, process: ProcId, e: &tast::Expr) -> String {
+        let body_vars = &names.body().processes[process].body_vars;
+        self.expr(names, body_vars, e, Cx::Int).to_string()
     }
 
     /// A guard written in `process`, as label text.

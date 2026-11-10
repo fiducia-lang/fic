@@ -43,12 +43,13 @@ use std::collections::{BTreeSet, HashSet};
 use anyhow::{bail, Result};
 
 use crate::ast::{ChannelKind, IrqKind, PrimitiveType, ProtectionDomainDecl};
-use crate::base::{BodyVarKind, ChanId, PdId, StructId};
+use crate::base::{BodyVarKind, ChanId, IdVec, PdId, StructId};
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
 use crate::ccfg::system::{Orchestration, System};
+use crate::ccfg::Ring;
 use crate::foreign::calls::call_sites;
 use crate::foreign::contract::ContractTable;
-use crate::tast::{Channel, Comm, Event, ProgramView, Tast, Ty, TyEnv};
+use crate::tast::{Channel, Comm, Event, Field as StructField, ProgramView, Tast, Ty, TyEnv};
 use crate::ty::value::ConstValue;
 
 use super::contract::{pancake_function, Contracts};
@@ -114,7 +115,7 @@ pub fn transpile(tast: &Tast, ccfg: &System, contracts: &ContractTable) -> Nta {
     // Pass 2: PDs → templates.
     for (id, pd) in tenv.pds.iter_enumerated() {
         let names = ProgramView::new(tast, id);
-        let template = transpile_pd(pd, names, &ccfg.programs[id], contracts);
+        let template = transpile_pd(pd, names, &ccfg.programs[id], contracts, &ccfg.rings);
         // Sanitize: avoid UPPAAL 5 reserved words as instance names.
         let instance = uppaal_safe_name(&pd.name);
         nta.instances.push(Instantiation {
@@ -244,6 +245,7 @@ fn transpile_pd(
     names: ProgramView<'_>,
     orchestration: &Orchestration,
     contracts: &ContractTable,
+    rings: &IdVec<ChanId, Option<Ring>>,
 ) -> Template {
     let name = template_name(names.tenv, &pd.name);
     let mut declarations = Vec::new();
@@ -256,7 +258,12 @@ fn transpile_pd(
     let hoisted = body.processes.iter().flat_map(|p| {
         p.body_vars
             .iter()
-            .filter(|v| v.kind == BodyVarKind::Decl)
+            .filter(|v| {
+                matches!(
+                    v.kind,
+                    BodyVarKind::Decl | BodyVarKind::Binder { .. } | BodyVarKind::Param
+                )
+            })
             .map(|v| (&v.name, &v.ty))
     });
     let locals = names.locals().iter().map(|v| (&v.name, &v.ty));
@@ -289,11 +296,12 @@ fn transpile_pd(
         declarations.push(ProcLocalDecl::Fn(render.event_function(names, id)));
     }
 
-    let received = queue::received(names, [&orchestration.init, &orchestration.notified]);
-    if !received.is_empty() {
+    let buffered =
+        queue::Buffered::of(names, [&orchestration.init, &orchestration.notified], rings);
+    if !buffered.received.is_empty() {
         declarations.push(queue::awake_decl());
     }
-    let automaton = handler(&pd.name, orchestration, names, &render, &received);
+    let automaton = handler(&pd.name, orchestration, names, &render, &buffered);
 
     Template {
         name,
@@ -365,7 +373,7 @@ fn handler(
     orchestration: &Orchestration,
     names: ProgramView<'_>,
     contracts: &Contracts<'_>,
-    received: &BTreeSet<ChanId>,
+    buffered: &queue::Buffered,
 ) -> Automaton {
     let mut seen = HashSet::new();
     let mut automaton = Automaton {
@@ -379,7 +387,7 @@ fn handler(
         pd,
         Graph::Init,
         &orchestration.init,
-        (names, contracts, received),
+        (names, contracts, buffered),
         &mut seen,
         &mut automaton,
     );
@@ -394,7 +402,7 @@ fn handler(
         pd,
         Graph::Notified,
         &orchestration.notified,
-        (names, contracts, received),
+        (names, contracts, buffered),
         &mut seen,
         &mut automaton,
     );
@@ -414,7 +422,7 @@ fn transpile_graph(
     pd: &str,
     graph: Graph,
     ccfg: &Ccfg,
-    (names, contracts, received): (ProgramView<'_>, &Contracts<'_>, &BTreeSet<ChanId>),
+    (names, contracts, buffered): (ProgramView<'_>, &Contracts<'_>, &queue::Buffered),
     seen: &mut HashSet<String>,
     out: &mut Automaton,
 ) {
@@ -443,8 +451,9 @@ fn transpile_graph(
     }
     for e in &ccfg.edges {
         out.transitions
-            .extend(transpile_edge(pd, graph, e, (names, contracts, received)));
+            .extend(transpile_edge(pd, graph, e, (names, contracts, buffered)));
     }
+    let received = &buffered.received;
     if graph == Graph::Notified && !received.is_empty() {
         for &l in &ids {
             let arms = queue::buffered_arms(names, ccfg, l);
@@ -494,7 +503,7 @@ fn transpile_edge(
     pd: &str,
     graph: Graph,
     edge: &Edge,
-    (names, contracts, received): (ProgramView<'_>, &Contracts<'_>, &BTreeSet<ChanId>),
+    (names, contracts, buffered): (ProgramView<'_>, &Contracts<'_>, &queue::Buffered),
 ) -> Vec<Transition> {
     let guard = edge
         .guard
@@ -513,12 +522,23 @@ fn transpile_edge(
         let ch = names.chan(*chan);
         if ch.buffer.is_some() {
             return match comm {
-                Comm::Send { .. } => queue::send(&ch.name, guard)
-                    .into_iter()
-                    .map(|(g, u)| at(Some(g), None, u))
-                    .collect(),
-                Comm::Recv { .. } => {
-                    let (g, u) = queue::recv(&ch.name, guard);
+                Comm::Send { expr, .. } => queue::send(
+                    &ch.name,
+                    guard,
+                    expr.as_ref()
+                        .map(|e| contracts.value(names, edge.process, e)),
+                )
+                .into_iter()
+                .map(|(g, u)| at(Some(g), None, u))
+                .collect(),
+                Comm::Recv { binder, .. } => {
+                    let binder = binder.map(|b| {
+                        names.body().processes[edge.process].body_vars[b]
+                            .name
+                            .as_str()
+                    });
+                    let n = buffered.capacity.get(chan).copied().unwrap_or(0);
+                    let (g, u) = queue::recv(&ch.name, guard, binder, n);
                     vec![at(Some(g), None, Some(u))]
                 }
             };
@@ -571,7 +591,7 @@ fn transpile_edge(
             (guard, sync, update)
         }
     };
-    if edge.blocks() && !received.is_empty() {
+    if edge.blocks() && !buffered.received.is_empty() {
         let wake = format!("{} = true", queue::AWAKE);
         update = Some(update.map_or(wake.clone(), |u| format!("{u}, {wake}")));
     }
@@ -648,7 +668,7 @@ pub(super) fn var_decl(names: ProgramView<'_>, ty: &Ty, name: &str, initialised:
 /// The UPPAAL scalar type of a Fiducia type: `bool`, a struct's typedef,
 /// else `int` — UPPAAL has no widths. An array's dimension belongs to the
 /// declarator (`array_dims`), so its element type is the scalar here.
-fn uppaal_type(tenv: &TyEnv, t: &Ty) -> Type {
+pub(super) fn uppaal_type(tenv: &TyEnv, t: &Ty) -> Type {
     match t {
         Ty::Prim(PrimitiveType::Bool) => Type::Bool,
         Ty::Prim(_) | Ty::Addr(_) => Type::Int,
@@ -669,10 +689,18 @@ fn typedef_name(tenv: &TyEnv, id: StructId) -> String {
 }
 
 /// `typedef struct { … } Name;` for one Fiducia struct, a field per field.
-fn struct_typedef(tenv: &TyEnv, id: StructId) -> GlobalDecl {
-    let fields = tenv.structs[id]
+/// The fields of struct `id` the model keeps: not an array, whose contents a
+/// program cannot index, so they never reach a guard; a frame's bytes stay
+/// in the C.
+fn modelled_fields(tenv: &TyEnv, id: StructId) -> impl Iterator<Item = &StructField> {
+    tenv.structs[id]
         .fields
         .iter()
+        .filter(|f| !matches!(f.ty, Ty::Array { .. }))
+}
+
+fn struct_typedef(tenv: &TyEnv, id: StructId) -> GlobalDecl {
+    let fields = modelled_fields(tenv, id)
         .map(|f| Field {
             ty: TypeExpr::plain(uppaal_type(tenv, &f.ty)),
             ids: vec![Declarator {
@@ -748,9 +776,7 @@ fn uppaal_default(tenv: &TyEnv, t: &Ty) -> Initializer {
         Ty::Prim(PrimitiveType::Bool) => Initializer::Expr(Expr::Bool(false)),
         Ty::Prim(_) | Ty::Addr(_) => Initializer::Expr(Expr::Int(0)),
         Ty::Struct(id) => list(
-            tenv.structs[*id]
-                .fields
-                .iter()
+            modelled_fields(tenv, *id)
                 .map(|f| uppaal_default(tenv, &f.ty))
                 .collect(),
         ),
@@ -813,9 +839,9 @@ fn upper_camel(snake: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeSet, HashSet};
+    use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-    use super::{handler, upper_camel, Automaton, Contracts};
+    use super::{handler, queue, upper_camel, Automaton, Contracts};
 
     use crate::base::{EventId, Idx, PdId};
     use crate::ccfg::build as build_ccfg;
@@ -840,7 +866,11 @@ mod tests {
         let orchestration = &ccfg.programs[PdId::new(0)];
         let no_contracts = ContractTable::default();
         let contracts = Contracts::new(&no_contracts);
-        handler("pd", orchestration, names, &contracts, &BTreeSet::new())
+        let none = queue::Buffered {
+            received: BTreeSet::new(),
+            capacity: BTreeMap::new(),
+        };
+        handler("pd", orchestration, names, &contracts, &none)
     }
 
     fn is_silent(t: &Transition) -> bool {

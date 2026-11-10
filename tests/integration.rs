@@ -322,11 +322,34 @@ fn test_emit_img_pingpong() {
 }
 
 /// The buffered-channel demo: the units call filib's channel calls
-/// (`fi_send`, `fi_recv`, `fi_is_empty` on static rings) and the image links
-/// it.
+/// (`fi_send`, `fi_recv` by channel id) and the image links it.
 #[test]
 fn test_emit_img_ring() {
     build_image("demo/ring", &[]);
+}
+
+/// The echo server: its C compiles sDDF's sources, found through `-I`.
+/// Needs `SDDF` (the dev shell sets it) besides the cross toolchain.
+#[test]
+fn test_emit_img_echo_server() {
+    let Ok(sddf) = std::env::var("SDDF") else {
+        eprintln!("test_emit_img (echo server): SKIPPED — SDDF not set");
+        return;
+    };
+    let include = format!("{sddf}/include");
+    let microkit = format!("{sddf}/include/microkit");
+    build_image(
+        "demo/echo-server/fiducia",
+        &[
+            "--allow-wf2-cycles",
+            "-I",
+            &include,
+            "-I",
+            &microkit,
+            "-I",
+            &sddf,
+        ],
+    );
 }
 
 /// The Pancake demo: each PD links a CakeML-compiled object beside its

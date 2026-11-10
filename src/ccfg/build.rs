@@ -29,6 +29,9 @@ pub fn build(tast: &Tast) -> Result<System> {
             })
         })
         .collect::<Result<_>>()?;
-    let rings = rings(tenv)?;
+    let (rings, warnings) = rings(tenv)?;
+    if !warnings.is_empty() {
+        eprintln!("{warnings}");
+    }
     Ok(System { programs, rings })
 }

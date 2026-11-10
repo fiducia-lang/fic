@@ -28,14 +28,17 @@ pub struct Ring {
     pub slot_size: u64,
 }
 
-/// Every channel's ring; `None` if unbuffered.
+/// Every channel's ring, `None` if unbuffered, and a warning for each ring
+/// that leaves part of its region unused because what fits is more than
+/// [`MAX_CAPACITY`].
 ///
 /// # Errors
 ///
-/// A payload with no bytes, or a region with no slot or more than
-/// [`MAX_CAPACITY`], each at its channel.
-pub fn rings(tenv: &TyEnv) -> Result<IdVec<ChanId, Option<Ring>>, Diagnostics> {
+/// A payload with no bytes, a region with no slot, or a declared capacity
+/// of 0 or more than fits, each at its channel.
+pub fn rings(tenv: &TyEnv) -> Result<(IdVec<ChanId, Option<Ring>>, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
+    let mut warnings = Vec::new();
     let rings = tenv
         .chans
         .iter()
@@ -43,25 +46,38 @@ pub fn rings(tenv: &TyEnv) -> Result<IdVec<ChanId, Option<Ring>>, Diagnostics> {
             let (Some(buffer), Some(payload)) = (&ch.buffer, &ch.payload) else {
                 return None;
             };
-            ring(tenv, buffer.region, payload, ch.capacity)
-                .map_err(|m| {
-                    errors.push(Diagnostic::at(
-                        format!("channel '{}': {m}", ch.name),
-                        ch.span.clone(),
-                        tenv.file.clone(),
-                    ));
-                })
-                .ok()
+            let at = |m: String| (format!("channel '{}': {m}", ch.name), ch.span.clone());
+            match ring(tenv, buffer.region, payload, ch.capacity) {
+                Ok((ring, unused)) => {
+                    if let Some(m) = unused {
+                        let (m, span) = at(m);
+                        warnings.push(Diagnostic::warn_at(m, span, tenv.file.clone()));
+                    }
+                    Some(ring)
+                }
+                Err(m) => {
+                    let (m, span) = at(m);
+                    errors.push(Diagnostic::at(m, span, tenv.file.clone()));
+                    None
+                }
+            }
         })
         .collect();
     if errors.is_empty() {
-        Ok(rings)
+        Ok((rings, Diagnostics(warnings)))
     } else {
         Err(Diagnostics(errors))
     }
 }
 
-fn ring(tenv: &TyEnv, region: MrId, payload: &Ty, declared: Option<u64>) -> Result<Ring, String> {
+/// The ring, and a warning if it takes [`MAX_CAPACITY`] slots of a region
+/// that fits more.
+fn ring(
+    tenv: &TyEnv,
+    region: MrId,
+    payload: &Ty,
+    declared: Option<u64>,
+) -> Result<(Ring, Option<String>), String> {
     let name = named(tenv, payload);
     let slot_size = bytes(tenv, payload);
     if slot_size == 0 {
@@ -71,8 +87,10 @@ fn ring(tenv: &TyEnv, region: MrId, payload: &Ty, declared: Option<u64>) -> Resu
     }
     let region = &tenv.mrs[region];
     let size = region.size.value();
-    // What fits, capped by the index width: the one limit a capacity meets.
-    let fit = (size.saturating_sub(HEADER) / slot_size).min(MAX_CAPACITY);
+    // What fits or MAX_CAPACITY, whichever is smaller: the one limit a
+    // capacity meets.
+    let fits = size.saturating_sub(HEADER) / slot_size;
+    let fit = fits.min(MAX_CAPACITY);
     let capacity = declared.unwrap_or(fit);
     if capacity == 0 || capacity > fit {
         let r = &region.name;
@@ -83,10 +101,20 @@ fn ring(tenv: &TyEnv, region: MrId, payload: &Ty, declared: Option<u64>) -> Resu
             format!("capacity {capacity}: region '{r}' ({size:#x} bytes) holds 1 to {fit} slots of '{name}' ({slot_size} bytes) {header}")
         });
     }
-    Ok(Ring {
-        capacity,
-        slot_size,
-    })
+    let unused = (declared.is_none() && fits > MAX_CAPACITY).then(|| {
+        format!(
+            "region '{}' fits {fits} slots of '{name}', but a ring's u32 indices reach {MAX_CAPACITY}: it takes {MAX_CAPACITY}, and {:#x} bytes of the region are unused",
+            region.name,
+            size - HEADER - MAX_CAPACITY * slot_size
+        )
+    });
+    Ok((
+        Ring {
+            capacity,
+            slot_size,
+        },
+        unused,
+    ))
 }
 
 fn named(tenv: &TyEnv, ty: &Ty) -> String {
@@ -116,7 +144,7 @@ mod tests {
 
     fn ring_of(fis: &str) -> Ring {
         let tenv = built(fis, &[]).expect("builds").0.tenv;
-        rings(&tenv).expect("sized")[ChanId::new(0)].expect("buffered")
+        rings(&tenv).expect("sized").0[ChanId::new(0)].expect("buffered")
     }
 
     fn rejected(fis: &str) -> String {
@@ -230,6 +258,18 @@ mod tests {
     fn a_ring_holds_at_most_the_cap_whatever_fits() {
         let huge = "0x100000000, 0x200000";
         assert_eq!(ring_of(&system(huge, "byte")).capacity, MAX_CAPACITY);
+        let tenv = built(&system(huge, "byte"), &[]).expect("builds").0.tenv;
+        let warned = rings(&tenv).expect("sized").1.to_string();
+        assert!(
+            warned.contains("region 'ring' fits 4294967280 slots of 'uint8', but a ring's u32 indices reach 2147483647: it takes 2147483647, and 0x7ffffff1 bytes of the region are unused"),
+            "{warned}"
+        );
+        // A declared capacity is the developer's choice: no warning.
+        let declared = built(&system(huge, "byte, 100"), &[])
+            .expect("builds")
+            .0
+            .tenv;
+        assert!(rings(&declared).expect("sized").1.is_empty());
         let e = rejected(&system(huge, &format!("byte, {}", MAX_CAPACITY + 1)));
         assert!(e.contains("holds 1 to 2147483647 slots of 'uint8'"), "{e}");
     }

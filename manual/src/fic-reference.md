@@ -19,13 +19,12 @@ compiles and links it with the imported code, and packs the loader, the
 seL4 kernel and the PD ELFs into the image. This needs `--board`,
 `--build-profile` and the [toolchain](installation.md#environment-variables).
 
-With `--check`, `fic` runs the checks only and writes nothing but the
-data-layer headers (`include/gen/`):
+With `--check`, `fic` runs the checks only. It writes nothing but the
+data-layer headers (`include/gen/`) that a project's imported code reads:
 
 ```console
-$ fic demo/datadiode/ --check
-  ✓ Wrote the data-layer headers to demo/datadiode/include/gen
-  ✓ Parsed 1 system + 3 program files + 4 foreign module(s)
+$ fic demo/ring/ --check
+  ✓ Parsed 1 system + 2 program files + 0 foreign module(s)
   ✓ Resolved names
   ✓ Resolved mapping vaddrs
   ✓ Built the resolved AST

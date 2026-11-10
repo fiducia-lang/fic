@@ -35,8 +35,9 @@ A project is a directory holding:
 - **`spec/*.q`**, the queries [`fire verify`](fire-verify.md) checks;
 - **`fire.toml`**, the [manifest](fire-toml.md).
 
-`demo/pingpong/` in the repository is a small complete project, and
-`demo/datadiode/` a larger one.
+`demo/ring/` in the repository is the smallest complete project (one
+buffered channel), `demo/pingpong/` adds C contracts and verification,
+and `demo/datadiode/` is a larger one.
 
 ## Where to go next
 

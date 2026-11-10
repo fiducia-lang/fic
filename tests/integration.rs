@@ -330,8 +330,9 @@ fn test_emit_img_pingpong() {
     build_image("demo/pingpong", &["--allow-wf2-cycles"]);
 }
 
-/// The buffered-channel demo: the units call filib's ring (`fi_enq`,
-/// `fi_deq`, `fi_is_empty` on static rings) and the image links it.
+/// The buffered-channel demo: the units call filib's channel calls
+/// (`fi_send`, `fi_recv`, `fi_is_empty` on static rings) and the image links
+/// it.
 #[test]
 fn test_emit_img_ring() {
     build_image("demo/ring", &["--allow-wf2-cycles"]);

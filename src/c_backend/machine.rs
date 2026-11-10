@@ -339,11 +339,8 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
                             }
                             _ => "0".to_string(),
                         };
-                        let bind = format!(
-                            "{}fic_trace(FIC_EV_RECV, {channel}, {seen});\n",
-                            ring::recv(names, *chan, name.as_deref())
-                        );
-                        (ring::ready(names, *chan), bind)
+                        let bind = format!("fic_trace(FIC_EV_RECV, {channel}, {seen});\n");
+                        (ring::recv(names, *chan, name.as_deref()), bind)
                     } else {
                         let trace = format!("fic_trace(FIC_EV_RECV, {channel}, 0);\n");
                         // An unbuffered channel carries no value.
@@ -356,8 +353,9 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
                 ),
                 _ => unreachable!("blocks() selected a receive or an await"),
             };
+            // The guard first: a buffered receive's test takes the value.
             let test = match &edge.guard {
-                Some(g) => format!("{test} && ({})", edge_expr(names, edge.process, g)),
+                Some(g) => format!("({}) && {test}", edge_expr(names, edge.process, g)),
                 None => test,
             };
             let _ = writeln!(sw, "    if ({test}) {{");

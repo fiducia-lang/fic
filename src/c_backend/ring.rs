@@ -1,25 +1,9 @@
-//! A buffered channel in the unit: filib's ring (`filib/src/ring.rs`), called
-//! where the machine sends and receives. A channel is buffered when it has a
-//! region (`via r<T>`); an unbuffered one stays a bare Microkit signal.
-//!
-//! - **Ring.** Each buffered end is a static `const struct fi_ring`, complete
-//!   before the PD runs: its mapping's vaddr, and the ring's slot count and
-//!   size as the middle end computed them ([`Ring`]), the same
-//!   numbers at both ends. Nothing binds it at run time, and the ring calls
-//!   take it by pointer, so a call names a ring the unit defines or does
-//!   not compile. The ring calls are fic's alone: declared after the
-//!   unit's imports, and hidden from the drivers' objects at link time.
-//! - **Send** `c!e`: `e` is copied into the ring, and the receiver notified
-//!   only if it was enqueued. A lost send (the ring full) notifies no one:
-//!   the receiver was already notified for the values that fill it. The
-//!   sender goes on either way, as `CoreFi`'s Loss does.
-//! - **Receive** `c?x`: enabled while the ring is not empty, whatever
-//!   notification woke the PD, and `x` is the head copied out, the slot free.
-//!   This is state, not event: a notification is one pending bit, so one
-//!   wake-up can cover several values, and a value can wait in the ring until
-//!   the PD parks at a receive of it. `machine.rs` loops, so the PD drains
-//!   the ring before it returns, and a notification for a ring the PD is not
-//!   yet receiving from is not a dropped event.
+//! A buffered channel in the unit, on filib's ring. Each buffered end is a
+//! static `const struct fi_ring` with the middle end's [`Ring`]; the calls
+//! take it by pointer and are declared after the unit's imports.
+//! - `c!e` copies `e` in and notifies only if it was enqueued (else Loss).
+//! - `c?x` is enabled while the ring is non-empty, whatever notification
+//!   woke the PD; `machine.rs` loops, so the PD drains the ring.
 
 use std::fmt::Write as _;
 
@@ -30,13 +14,10 @@ use crate::tast::Ty;
 
 use super::names::CView;
 
-/// filib's ring calls, which only a unit may call: the image build hides
-/// them from foreign code (`microkit/runtime.rs`).
+/// filib's ring calls; the image build hides them from foreign code.
 pub(crate) const RING_CALLS: [&str; 4] = ["fi_enq", "fi_deq", "fi_is_full", "fi_is_empty"];
 
-/// filib's ring and the calls a unit makes: `struct fi_ring` is filib's
-/// `Ring`, laid out as its `#[repr(C)]` says. Emitted after the unit's
-/// imports, so an inlined `.c` import cannot name them.
+/// filib's `Ring` (`#[repr(C)]`) and its calls.
 const DECLS: &str = "\
 /* A buffered channel's ring (filib): a value in and out by copy. */
 struct fi_ring { void *base_address; uint32_t capacity; size_t slot; };

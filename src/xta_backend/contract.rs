@@ -6,7 +6,7 @@ use crate::base::{BodyVarId, EventId, FfnId, IdVec, ProcId};
 use crate::foreign::contract::{
     BinOp as TermBinOp, ContractTable, FnContract, Term, UnaryOp as TermUnOp,
 };
-use crate::tast::{self, BodyVar, EventBody, ProgramView};
+use crate::tast::{self, BodyVar, EventBody, ProgramView, Ty};
 
 use super::model::var_decl;
 use super::queue;
@@ -149,6 +149,18 @@ impl Contracts<'_> {
                     false,
                 )))
             }
+            // An opaque struct or array has no value to give: the target is
+            // left as it was.
+            tast::Stmt::Assign { target, rhs, .. } if self.opaque_aggregate(rhs) => {
+                let tast::ExprKind::Call(call) = &rhs.kind else {
+                    unreachable!("opaque_aggregate holds of a call")
+                };
+                Stmt::Comment(format!(
+                    "{} = {}(): opaque, left unchanged",
+                    names.var_in(body_vars, *target),
+                    names.tenv.ffis[call.callee].name
+                ))
+            }
             tast::Stmt::Assign { target, rhs, .. } => Stmt::Expr(Expr::assign(
                 Expr::ident(names.var_in(body_vars, *target)),
                 AssignOp::Assign,
@@ -170,6 +182,18 @@ impl Contracts<'_> {
             }
             tast::Stmt::Dbg { .. } => return None,
         })
+    }
+
+    /// `e` is a call the model does not know, of a struct or array type.
+    fn opaque_aggregate(&self, e: &tast::Expr) -> bool {
+        let tast::ExprKind::Call(call) = &e.kind else {
+            return false;
+        };
+        let known = self
+            .contracts
+            .contract(call.callee)
+            .is_some_and(|c| c.retval.is_some());
+        !known && matches!(e.ty, Ty::Struct(_) | Ty::Array { .. })
     }
 
     /// A guard written in `process`, as label text.

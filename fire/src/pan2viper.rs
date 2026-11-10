@@ -317,7 +317,7 @@ mod tests {
             std::fs::copy(demo.join(f), dir.join(f)).expect("demo source");
         }
         let include = dir.join("include");
-        crate::fic::invoke_fic_xta(&fic, &dir, &dir.join("build/m.xta"), false)
+        crate::fic::invoke_fic_xta(&fic, &dir, &[], &dir.join("build/m.xta"), false)
             .expect("fic writes the model and the Pancake header");
 
         let sources = Sources::discover(&dir).unwrap();

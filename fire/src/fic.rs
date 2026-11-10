@@ -22,8 +22,22 @@ pub fn find_fic() -> PathBuf {
     PathBuf::from("fic")
 }
 
-pub fn invoke_fic(fic: &Path, src: &Path, out_img: &Path, target: &TargetSection) -> Result<()> {
+/// `-I DIR` for each of `include`.
+fn includes(cmd: &mut Command, include: &[PathBuf]) {
+    for dir in include {
+        cmd.arg("-I").arg(dir);
+    }
+}
+
+pub fn invoke_fic(
+    fic: &Path,
+    src: &Path,
+    include: &[PathBuf],
+    out_img: &Path,
+    target: &TargetSection,
+) -> Result<()> {
     let mut cmd = Command::new(fic);
+    includes(&mut cmd, include);
     cmd.args([
         src.to_str().context("src path is not valid UTF-8")?,
         &format!("--board={}", target.board),
@@ -60,8 +74,15 @@ pub fn invoke_fic(fic: &Path, src: &Path, out_img: &Path, target: &TargetSection
 
 /// `fic <src> --emit=xta [--pretty] -o <out>`: the model as text, or laid
 /// out as the GUI's XML.
-pub fn invoke_fic_xta(fic: &Path, src: &Path, out: &Path, pretty: bool) -> Result<()> {
+pub fn invoke_fic_xta(
+    fic: &Path,
+    src: &Path,
+    include: &[PathBuf],
+    out: &Path,
+    pretty: bool,
+) -> Result<()> {
     let mut cmd = Command::new(fic);
+    includes(&mut cmd, include);
     cmd.arg(src.to_str().context("src path is not valid UTF-8")?)
         .arg("--emit=xta");
     if pretty {

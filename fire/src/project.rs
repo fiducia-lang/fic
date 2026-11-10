@@ -63,7 +63,12 @@ impl Project {
 
         let build_dir = src.join("build");
 
-        let sources = Sources::discover(&src)?;
+        let mut sources = Sources::discover(&src)?;
+        for dir in &config.project.include {
+            let expanded = expand(dir)
+                .with_context(|| format!("project.include {dir:?} in {}", toml_path.display()))?;
+            sources.include.push(project_dir.join(expanded));
+        }
         let fis = sources
             .fis
             .clone()
@@ -155,6 +160,8 @@ pub struct Sources {
     pub fi_files: Vec<PathBuf>,
     pub foreign: HashMap<String, Vec<PathBuf>>,
     pub all_files: Vec<PathBuf>,
+    /// `project.include`, resolved: passed to fic as `-I`.
+    pub include: Vec<PathBuf>,
 }
 
 impl Sources {
@@ -165,6 +172,7 @@ impl Sources {
             fi_files: Vec::new(),
             foreign: HashMap::new(),
             all_files: Vec::new(),
+            include: Vec::new(),
         };
 
         let generated = src.join(GENERATED);
@@ -218,6 +226,36 @@ impl Sources {
             .max()
             .unwrap_or(SystemTime::UNIX_EPOCH)
     }
+}
+
+/// `text` with each `$NAME` and `${NAME}` replaced by that environment
+/// variable.
+fn expand(text: &str) -> Result<String> {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find('$') {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
+        let (name, next) = if let Some(braced) = after.strip_prefix('{') {
+            let end = braced
+                .find('}')
+                .with_context(|| format!("unclosed ${{ in {text:?}"))?;
+            (&braced[..end], &braced[end + 1..])
+        } else {
+            let end = after
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(after.len());
+            (&after[..end], &after[end..])
+        };
+        if name.is_empty() {
+            bail!("a `$` names no variable in {text:?}");
+        }
+        let value = std::env::var(name).with_context(|| format!("${name} is not set"))?;
+        out.push_str(&value);
+        rest = next;
+    }
+    out.push_str(rest);
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -283,5 +321,23 @@ mod tests {
         assert!(Sources::discover(&dir).is_err());
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn include_reads_the_environment() {
+        // `HOME` is set wherever the tests run.
+        let home = std::env::var("HOME").unwrap();
+        assert_eq!(
+            super::expand("$HOME/include").unwrap(),
+            format!("{home}/include")
+        );
+        assert_eq!(super::expand("${HOME}x").unwrap(), format!("{home}x"));
+        assert_eq!(super::expand("plain/dir").unwrap(), "plain/dir");
+        let unset = super::expand("$FIRE_TEST_SURELY_UNSET/x").unwrap_err();
+        assert!(unset
+            .to_string()
+            .contains("$FIRE_TEST_SURELY_UNSET is not set"));
+        assert!(super::expand("${HOME").is_err());
+        assert!(super::expand("a/$/b").is_err());
     }
 }

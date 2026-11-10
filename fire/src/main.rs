@@ -160,7 +160,13 @@ fn build_image(project: &Project, output: Option<PathBuf>) -> Result<PathBuf> {
         config.project.name, config.run.target.board, config.run.target.profile
     );
     let fic_bin = fic::find_fic();
-    fic::invoke_fic(&fic_bin, &project.sources.src, &img, &config.run.target)?;
+    fic::invoke_fic(
+        &fic_bin,
+        &project.sources.src,
+        &project.sources.include,
+        &img,
+        &config.run.target,
+    )?;
     eprintln!("  \u{2713} image: {}", img.display());
     Ok(img)
 }

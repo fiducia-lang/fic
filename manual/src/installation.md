@@ -1,8 +1,9 @@
 # Installation
 
-Fiducia ships two binaries: `fic` (the compiler) and `fire` (the
-project runner). They are not yet published to crates.io — install
-the pre-built binaries from the website.
+Fiducia ships three binaries: `fic` (the compiler), `fire` (the
+project runner) and `fic-lsp` (the language server), and a VS Code
+extension. They are not yet published to crates.io — install the
+pre-built binaries from the website.
 
 ## Pre-built binaries (recommended)
 
@@ -16,10 +17,10 @@ curl -fsSL -o fic.tar.gz \
   https://fiducia-lang.github.io/releases/v<version>/fic-<platform>-<version>.tar.gz
 tar -xzf fic.tar.gz
 
-# Move to a directory in your PATH (the tarball contains both binaries)
-sudo mv fic fire /usr/local/bin/
+# Move to a directory in your PATH (the tarball contains all three binaries)
+sudo mv fic fire fic-lsp /usr/local/bin/
 # Or for user-local installation
-mv fic fire ~/.local/bin/
+mv fic fire fic-lsp ~/.local/bin/
 
 # Verify installation — fic and fire share one toolchain version
 fic --version
@@ -33,6 +34,28 @@ published at [fiducia-lang.github.io/docs/manual](https://fiducia-lang.github.io
 > ℹ️ `cargo install fic fire` will become available once the project
 > is published to crates.io after the language design stabilises.
 
+## Editor support
+
+The VS Code extension (also for Cursor) highlights `.fis` and `.fi`
+files, marks syntax errors and shows hover information. It runs
+`fic-lsp`, from the tarball above, as its language server.
+
+```bash
+curl -fsSL -o fiducia.vsix \
+  https://fiducia-lang.github.io/releases/v<version>/fiducia-<version>.vsix
+code --install-extension fiducia.vsix
+```
+
+If `fic-lsp` is not on your `PATH`, set its location in the editor's
+settings:
+
+```json
+{ "fiducia.serverPath": "/path/to/fic-lsp" }
+```
+
+Resolution and type errors are not shown in the editor yet; `fic --check`
+and `fire build` report them.
+
 ## Building from source
 
 > ℹ️ The source repository is private while the language is under
@@ -44,6 +67,7 @@ git clone https://github.com/fiducia-lang/fic
 cd fic
 cargo install --path .       # fic
 cargo install --path fire    # fire
+cargo install --path fic-lsp # fic-lsp
 ```
 
 The repository also provides a Nix flake (`nix develop`) that supplies

@@ -11,10 +11,10 @@ curl -fsSL -o fic.tar.gz \
   https://fiducia-lang.github.io/releases/v<version>/fic-<platform>-<version>.tar.gz
 tar -xzf fic.tar.gz
 
-# Move to a directory in your PATH (the tarball contains both binaries)
-sudo mv fic fire /usr/local/bin/
+# Move to a directory in your PATH (the tarball contains all three binaries)
+sudo mv fic fire fic-lsp /usr/local/bin/
 # Or for user-local installation
-mv fic fire ~/.local/bin/
+mv fic fire fic-lsp ~/.local/bin/
 
 # Verify installation — fic and fire share one toolchain version
 fic --version
@@ -410,9 +410,10 @@ cargo clean && cargo build
 # Binary not found? Check PATH
 echo $PATH | grep cargo
 
-# Old version? Force reinstall (both binaries)
+# Old version? Force reinstall (all three binaries)
 cargo install --path . --force
 cargo install --path fire --force
+cargo install --path fic-lsp --force
 
 # Weird errors? Update Rust
 rustup update

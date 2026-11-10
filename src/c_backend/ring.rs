@@ -4,7 +4,7 @@
 //!
 //! - **Ring.** Each buffered end is a static `const struct fi_ring`, complete
 //!   before the PD runs: its mapping's vaddr, and the ring's slot count and
-//!   size as `tast` computed them ([`Ring`](crate::tast::Ring)), the same
+//!   size as the middle end computed them ([`Ring`]), the same
 //!   numbers at both ends. Nothing binds it at run time, and the ring calls
 //!   take it by pointer, so a call names a ring the unit defines or does
 //!   not compile. The ring calls are fic's alone: declared after the
@@ -23,7 +23,8 @@
 
 use std::fmt::Write as _;
 
-use crate::base::{ChanId, Endpoint};
+use crate::base::{ChanId, Endpoint, IdVec};
+use crate::ccfg::Ring;
 use crate::foreign::c::header::c_decl;
 use crate::tast::Ty;
 
@@ -65,11 +66,10 @@ pub(super) fn receives(names: CView<'_>) -> Vec<String> {
 
 /// The ring calls' prototypes and this program's rings, one per buffered
 /// end, if it has one.
-pub(super) fn decls(names: CView<'_>) -> String {
-    let mut rings = String::new();
+pub(super) fn decls(names: CView<'_>, rings: &IdVec<ChanId, Option<Ring>>) -> String {
+    let mut out = String::new();
     for (chan, end, _) in names.ends() {
-        let channel = names.view.chan(chan);
-        let (Some(buffer), Some(ring)) = (&channel.buffer, &channel.ring) else {
+        let (Some(buffer), Some(ring)) = (&names.view.chan(chan).buffer, &rings[chan]) else {
             continue;
         };
         let m = match end {
@@ -78,7 +78,7 @@ pub(super) fn decls(names: CView<'_>) -> String {
         };
         let m = &names.view.tenv.mappings[m];
         let _ = writeln!(
-            rings,
+            out,
             "static const struct fi_ring {} = {{ (void *){:#x}, {}u, {}u }}; /* in `{}` */",
             ring_of(names, chan),
             m.vaddr,
@@ -87,10 +87,10 @@ pub(super) fn decls(names: CView<'_>) -> String {
             m.name
         );
     }
-    if rings.is_empty() {
+    if out.is_empty() {
         String::new()
     } else {
-        format!("{DECLS}{rings}\n")
+        format!("{DECLS}{out}\n")
     }
 }
 

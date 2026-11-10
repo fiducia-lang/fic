@@ -57,7 +57,7 @@ pub(super) fn core(unit: &Path, filib: &Path, ld: &Path) -> Result<PathBuf> {
 }
 
 /// `aarch64-none-elf-<name>` beside `$LD`.
-fn sibling(ld: &Path, name: &str) -> Result<PathBuf> {
+pub(super) fn sibling(ld: &Path, name: &str) -> Result<PathBuf> {
     let prefix = ld
         .file_name()
         .and_then(|f| f.to_str())

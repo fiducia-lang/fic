@@ -46,6 +46,7 @@ args = ["-wp-rte", "-wp-prover", "qed"]
 |-------|----------|-------------|
 | `name` | yes | The output filename stem: `build/<name>.img` and `build/<name>.xta`. |
 | `src` | yes | The directory holding the `.fis` / `.fi` files, relative to `fire.toml`. Generated files go to `<src>/build/` and `<src>/include/gen/`; queries live in `<src>/spec/`. |
+| `include` | no | Directories searched for the headers the imported C includes, after the project's own; each is passed to `fic` as [`-I`](fic-reference.md#-i---include-dir). `$NAME` and `${NAME}` read the environment (an unset one is an error); a relative path is relative to `fire.toml`. E.g. `["$SDDF/include", "$SDDF/include/microkit"]`. |
 
 ## `[run]` — how to launch
 

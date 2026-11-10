@@ -150,6 +150,10 @@ fic path/to/project/ --board=qemu_virt_aarch64 --build-profile=debug -o output.i
 # Front-end check only — no artifact (the `cargo check` of Fiducia)
 fic path/to/project/ --check
 
+# Search another directory for the headers imported C includes (repeatable;
+# fire.toml's project.include does this for fire)
+fic path/to/project/ --check -I "$SDDF/include"
+
 # Help
 fic --help
 ```

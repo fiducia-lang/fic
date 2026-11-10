@@ -10,6 +10,8 @@
 
 bool eth_setup(uintptr_t regs, uintptr_t hw_vaddr, uintptr_t hw_paddr);
 void eth_ack_isr(void);
+bool eth_rx_room(void);
+bool eth_tx_room(void);
 void eth_rx_put(struct Buf b);
 void eth_tx_put(struct Buf b);
 bool eth_rx_done(void);

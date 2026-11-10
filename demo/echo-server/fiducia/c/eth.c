@@ -149,10 +149,20 @@ void eth_ack_isr(void)
     }
 }
 
+/* sDDF's !virtio_avail_full_rx: a buffer takes two descriptors. */
+bool eth_rx_room(void)
+{
+    return rx_last_desc_idx + 2 <= (int)rx_virtq.num;
+}
+
+bool eth_tx_room(void)
+{
+    return tx_last_desc_idx + 2 <= (int)tx_virtq.num;
+}
+
 void eth_rx_put(struct Buf b)
 {
-    /* NUM_BUFFERS (64) < RX_COUNT / 2: the avail ring never fills. */
-    assert(rx_last_desc_idx < (int)rx_virtq.num);
+    assert(eth_rx_room());
     uint32_t hdr_desc_idx = -1;
     int err = ialloc_alloc(&rx_ialloc_desc, &hdr_desc_idx);
     assert(!err && hdr_desc_idx != -1);
@@ -176,7 +186,7 @@ void eth_rx_put(struct Buf b)
 
 void eth_tx_put(struct Buf b)
 {
-    assert(tx_last_desc_idx < (int)tx_virtq.num);
+    assert(eth_tx_room());
     uint32_t hdr_desc_idx = -1;
     int err = ialloc_alloc(&tx_ialloc_desc, &hdr_desc_idx);
     assert(!err && hdr_desc_idx != -1);

@@ -39,13 +39,24 @@ Each of these channels has a free queue back the other way
   `copy1.fi`, and `client0.fi` and `client1.fi`, differ only in the
   client's number.
 
+## Faithful to sDDF
+
+- **The numbers are sDDF's.** 512 buffers per pool. Each queue declares
+  sDDF's capacity, `via q<Buf, NUM_BUFFERS>` (1024 for the driver's tx
+  queues, which carry both clients' pools), in regions of sDDF's sizes:
+  0x3000, and 0x5000 for the driver's tx queues.
+- **A full virtq leaves buffers queued.** The driver's receives are
+  guarded, `[eth.eth_rx_room()] drv_rx_free?d -> …`. While a virtq is full
+  the descriptors stay in their queue, as sDDF's `rx_provide` and
+  `tx_provide` leave them.
+- **A client with no free buffer loses its own frames.** `copyN` receives
+  a free client buffer or, if there is none, drops the frame and returns
+  the rx buffer at once (`cliN_rx_free?c -> … default drop -> …`), as
+  sDDF's copier does. A stalled client cannot hold the shared rx pool.
+
 ## Differences from sDDF
 
-- Two clients, and no serial, timer or benchmark PDs.
-- 64 buffers per pool (sDDF has 512), so a virtq, two descriptors per
-  buffer, never fills.
-- Where sDDF's copier drops a frame when its client has no free buffer,
-  `copyN` waits for one.
+- Two clients that echo in C, not lwIP; no serial, timer or benchmark PDs.
 - The data regions are mapped uncached, so no cache maintenance is needed.
 
 ## Running it
@@ -62,10 +73,13 @@ python3 demo/echo-server/fiducia/inject.py
 `inject.py` drives frames into the NIC over the QEMU dgram netdev in
 `fire.toml`. It checks, for each client, that ARP, ping and UDP echo are
 answered exactly and only by that client. A frame for another MAC or IP
-gets nothing. Two floods must all come back: a burst of 300 datagrams split
-across the clients, several times each pool, and 100 broadcast ARPs, more
-than the driver's rx buffers, which return only once both copiers free
-them:
+gets nothing. A burst of 300 datagrams split across the clients must all
+come back, and so must 100 broadcast ARPs, whose buffers return to the
+driver only once both copiers free them. Last, isolation: a `STALL`
+datagram makes client 0 spin for about 6.5 s, and a flood of 1500 frames
+for it follows, more than its pool and the shared rx pool. Its copier
+copies 511 into client 0's free buffers and drops the rest; client 1 must
+answer pings throughout, and client 0 echoes its 511 once it resumes:
 
 ```
 client 0 arp: 3 replies
@@ -79,6 +93,7 @@ other IP: no reply, as expected
 client 0's MAC, client 1's IP: no reply, as expected
 burst: 300 of 300 echoed
 broadcast: 100 of 100 ARPs answered by their owner
+stall: client 1 answered 3 of 3 pings while client 0 stalled; client 0 echoed 511 of 1500 afterwards, its copier dropped the rest
 RESULT: PASS
 ```
 

@@ -14,11 +14,14 @@ int64_t eth_setup(int nth, uintptr_t dma_paddr);
 /* Read-and-acknowledge the device interrupt (once per notification). */
 void eth_clear_irq(void);
 
-/* Read and classify the next received frame; 0 if none. */
+/* Read and classify the next received frame; 0 if none. The model reads
+ * the contract as a choice: a frame may or may not have arrived. */
+/*@ ensures \result == 0 || \result == 1; */
 int64_t eth_poll(void);
 
 /* Class of the current frame: 0 none, 1 forward across the diode,
  * 2 ARP request for us, 3 ICMP echo request for us. */
+/*@ ensures 0 <= \result <= 3; */
 int64_t eth_pkt_kind(void);
 
 /* The current frame, to send on o2d. */

@@ -38,3 +38,10 @@ profile  = "debug"
 mode = "verifyta"
 # path = "/path/to/verifyta"      # optional — falls back to $VERIFYTA / PATH
 # args = []                       # optional extra flags
+
+# eth.h's contracts (eth_poll, eth_pkt_kind), which the model reads as the
+# NIC's choices, proved on src/eth.c. qed: WP's own simplifier, no external
+# prover; no -wp-rte, the driver's bodies are not RTE-checked here.
+[[verify.code_verifier]]
+language = "c"
+args = ["-wp-prover", "qed"]

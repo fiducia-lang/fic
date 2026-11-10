@@ -1,6 +1,10 @@
 //! Each typed `Sync` channel's message ([`messages`]): its value, by copy, in
 //! the message registers of the protected procedure call. A lowering, like
 //! the rings, so it is sized here; a value that does not fit is an error.
+//!
+//! The limit is seL4's: `microkit_mr_set` is `seL4_SetMR`, which writes the
+//! IPC buffer, and the kernel copies up to `seL4_MsgMaxLength` words, the
+//! first `seL4_FastMessageRegisters` (4 on `AArch64`) in registers.
 
 use serde::Serialize;
 
@@ -11,9 +15,8 @@ use crate::tast::TyEnv;
 
 use super::ring::{bytes, named};
 
-/// The message registers seL4 passes in hardware registers on `AArch64`
-/// (`seL4_FastMessageRegisters`): a value fits in these or is rejected.
-pub const MAX_WORDS: u64 = 4;
+/// seL4's `seL4_MsgMaxLength`: the words one message carries.
+pub const MAX_WORDS: u64 = 120;
 
 /// A message register's bytes.
 const WORD_BYTES: u64 = 8;
@@ -53,7 +56,7 @@ pub fn messages(tenv: &TyEnv) -> Result<IdVec<ChanId, Option<Message>>, Diagnost
             } else if words > MAX_WORDS {
                 Some(format!(
                     "'{name}' is {size} bytes, {words} message registers: a `Sync` channel's value \
-                     fits in {MAX_WORDS} ({} bytes)",
+                     fits in seL4's {MAX_WORDS} ({} bytes)",
                     MAX_WORDS * WORD_BYTES
                 ))
             } else {
@@ -92,38 +95,30 @@ mod tests {
 
     #[test]
     fn a_value_takes_its_words() {
-        assert_eq!(
-            messages_of("", "uint8"),
-            Ok(Some(Message { bytes: 1, words: 1 }))
-        );
-        assert_eq!(
-            messages_of("", "int64"),
-            Ok(Some(Message { bytes: 8, words: 1 }))
-        );
-        let pair = "struct Req { a: int32; b: int64; }";
-        assert_eq!(
-            messages_of(pair, "Req"),
-            Ok(Some(Message {
-                bytes: 16,
-                words: 2
-            }))
-        );
-        let four = "struct Four { w: int64[4]; }";
-        assert_eq!(
-            messages_of(four, "Four"),
-            Ok(Some(Message {
-                bytes: 32,
-                words: 4
-            }))
-        );
+        let ok = |decls: &str, ty: &str, bytes: u64, words: u64| {
+            assert_eq!(
+                messages_of(decls, ty),
+                Ok(Some(Message { bytes, words })),
+                "{ty}"
+            );
+        };
+        ok("", "uint8", 1, 1);
+        ok("", "int64", 8, 1);
+        ok("struct Req { a: int32; b: int64; }", "Req", 16, 2);
+        // Past the 4 words seL4 passes in registers, the IPC buffer takes the rest.
+        ok("struct Five { w: int64[4]; x: uint8; }", "Five", 40, 5);
+        ok("struct Most { w: int64[120]; }", "Most", 960, 120);
     }
 
     #[test]
-    fn a_value_past_four_words_is_rejected() {
-        let five = "struct Five { w: int64[4]; x: uint8; }";
-        let err = messages_of(five, "Five").unwrap_err();
+    fn a_value_past_sel4s_message_is_rejected() {
+        let over = "struct Over { w: int64[120]; x: uint8; }";
+        let err = messages_of(over, "Over").unwrap_err();
         assert!(
-            err.contains("channel 'c': 'Five' is 40 bytes, 5 message registers"),
+            err.contains(
+                "channel 'c': 'Over' is 968 bytes, 121 message registers: a `Sync` channel's \
+                 value fits in seL4's 120 (960 bytes)"
+            ),
             "{err}"
         );
     }

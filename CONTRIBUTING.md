@@ -143,7 +143,7 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    fire build demo/pingpong/ --target=xta && fire verify demo/pingpong/ -o report.txt; grep '^verify' report.txt
    ```
 
-6. **Update documentation** — update any affected docs: `README.md` and `CHEATSHEET.md` for CLI changes, `CLAUDE.md`'s architecture table for structural changes, `editors/vscode/README.md` for editor-related changes, and the Fiducia Language Reference under `book/` for any `.fis` / `.fi` syntax or semantics changes (build locally with `mdbook build book/` — see [CHEATSHEET.md → Language Reference](CHEATSHEET.md#language-reference)).
+6. **Update documentation** — update any affected docs: `README.md` and `CHEATSHEET.md` for CLI changes, `CLAUDE.md`'s architecture table for structural changes, `editors/vscode/README.md` for editor-related changes, and the Fiducia Language Reference under `book/` for any `.fis` / `.fi` syntax or semantics changes (the reference is the one place for syntax: an `ast/` node's doc names its construct in a line and links the book's page) (build locally with `mdbook build book/` — see [CHEATSHEET.md → Language Reference](CHEATSHEET.md#language-reference)).
 
 7. **Submit for review** — run the full check locally, then mark the PR ready, confirm all CI checks pass, and request reviewers.
 

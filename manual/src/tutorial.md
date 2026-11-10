@@ -83,6 +83,8 @@ Each region carries a security label, `Low` or `High`. `fic` checks one
 rule over labels: a mapping of a region is labelled at least as high as the
 region, so `High` memory is never mapped into a `Low` context. See
 [Information Flow](https://fiducia-lang.github.io/docs/lang-spec/checks/information-flow.html).
+This check, like the [well-formedness](https://fiducia-lang.github.io/docs/lang-spec/checks/well-formedness.html)
+checks, is a placeholder: both are still under research.
 
 ### Protection domains
 

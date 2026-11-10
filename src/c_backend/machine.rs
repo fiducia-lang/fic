@@ -10,7 +10,7 @@
 //! | an edge `(ℓ, g, e, ℓ')`, `e` non-blocking | `if (g) { action; at = ℓ'; continue; }` |
 //! | a blocking edge (`c?x` or `c?`, `irq?N`) | ℓ is a *resume point*: `fic_run` parks (`fic_loc = ℓ; return;`), `notified(ch)` dispatches on `ch` and resumes at ℓ' |
 //! | an exit | `at = head; continue;` — MK-Restart, a fresh invocation of `notified` |
-//! | `c!e` or `c!` | `microkit_notify(c)` inline (an async send never blocks) |
+//! | `c!e` or `c!` | `fic_notify(c)` unbuffered, `fi_send(c, …)` buffered (an async send never blocks) |
 //! | `irq!N` | `microkit_irq_ack(irq)` inline |
 //! | `evt` | call to the generated `evt_<name>()` |
 //! | `hang` (`Div`) | `fic_hang()` — diagnostic print, then spin (Ω) |
@@ -263,7 +263,7 @@ fn action(names: CView<'_>, process: ProcId, event: &Event) -> String {
             };
             format!(
                 "fic_trace(FIC_EV_SEND, {channel}, {val});\n\
-                 microkit_notify((microkit_channel){channel});\n"
+                 fic_notify({channel});\n"
             )
         }
         Event::Irq {

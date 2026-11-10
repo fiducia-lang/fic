@@ -729,11 +729,11 @@ mod tests {
         assert!(run_case_of(c, "FIC_LOC_0").contains("fic_loc = FIC_LOC_0; return;"));
         let dispatch = notified_of(c);
         // A buffered receive tests the ring, not the notification.
-        assert!(dispatch.contains("if (fi_recv(&fic_ring_o2d, &pkt, sizeof pkt)) {"));
+        assert!(dispatch.contains("if (fi_recv(o2d, &pkt, sizeof pkt)) {"));
         assert!(dispatch.contains("fic_run(FIC_LOC_2);"));
         // The send runs inline, then the exit.
         let l2 = run_case_of(c, "FIC_LOC_2");
-        assert!(l2.contains("(void)fi_send(&fic_ring_d2i, d2i, &fic_v, sizeof fic_v);"));
+        assert!(l2.contains("(void)fi_send(d2i, &fic_v, sizeof fic_v);"));
         assert!(l2.contains("at = FIC_LOC_1; continue;"));
         // Σ(o2d) is its buffer's type.
         assert!(c.contains("static uint8_t pkt; /* receive binder on o2d */"));
@@ -795,12 +795,13 @@ mod tests {
         assert!(c.contains("static struct Slot pkt; /* receive binder on o2d */"));
         assert!(!c.contains("static uint8_t pkt"));
         assert!(!c.contains("pkt = 0;"));
-        assert!(c.contains("if (fi_recv(&fic_ring_o2d, &pkt, sizeof pkt)) {"));
+        assert!(c.contains("if (fi_recv(o2d, &pkt, sizeof pkt)) {"));
         assert!(c.contains("struct Slot fic_v = pkt;"));
-        assert!(c.contains("(void)fi_send(&fic_ring_d2i, d2i, &fic_v, sizeof fic_v);"));
-        // 0x1000 bytes: the 8-byte header, then 511 slots of the 8-byte Slot.
-        assert!(c.contains("static const struct fi_ring fic_ring_o2d = { (void *)0x"));
-        assert!(c.contains(", 511u, 8u }; /* in `ring_a` */"));
+        assert!(c.contains("(void)fi_send(d2i, &fic_v, sizeof fic_v);"));
+        // 0x1000 bytes: the 8-byte header, then 511 slots of the 8-byte Slot,
+        // in the rings table at o2d's id (0).
+        assert!(c.contains("const struct fi_ring fic_rings[64] = {\n    [0] = { (void *)0x"));
+        assert!(c.contains(", 511u, 8u }, /* o2d in `ring_a` */"));
         assert!(c.contains("fic_trace(FIC_EV_SEND, d2i, 0);"));
         assert!(!c.contains("(uint64_t)(pkt)"));
     }
@@ -972,7 +973,7 @@ mod tests {
         // The choice is a guard chain with Lean's default guard, then hang.
         let choice = run_case_of(c, "FIC_LOC_3");
         assert!(choice.contains("if (rx) {"), "{choice}");
-        assert!(choice.contains("microkit_notify((microkit_channel)d2i);"));
+        assert!(choice.contains("fic_notify(d2i);"));
         assert!(choice.contains("if (!(rx)) {"));
         assert!(choice.contains("if (!(((rx) && (true)) || (((!(rx)) && (true)) || (false)))) {"));
         assert!(choice.contains("at = FIC_LOC_1; continue;"));
@@ -1127,13 +1128,13 @@ mod tests {
         .unwrap();
         let c = unit(&files, "dd.c");
 
-        // Each end is a static ring over its own mapping, nothing bound in
-        // init().
-        assert!(c.contains("static const struct fi_ring fic_ring_o2d = { (void *)0x"));
-        assert!(c.contains(", 4088u, 1u }; /* in `ring_b` */"));
+        // Each end is in the rings table, over its own mapping; nothing is
+        // bound in init().
+        assert!(c.contains("    [0] = { (void *)0x"));
+        assert!(c.contains(", 4088u, 1u }, /* d2i in `ring_b` */"));
         let init = c.split("void init(void) {").nth(1).expect("init");
         assert!(
-            !c.contains("fi_bind") && !init.split("fic_run(").next().unwrap().contains("fic_ring")
+            !c.contains("fi_bind") && !init.split("fic_run(").next().unwrap().contains("fic_rings")
         );
         // The dispatch repeats until nothing fires; only pass one sees `ch`.
         let notified = notified_of(c);
@@ -1146,7 +1147,7 @@ mod tests {
         let l2 = run_case_of(c, "FIC_LOC_2");
         assert!(l2.contains("uint8_t fic_v = pkt;"));
         assert!(l2.contains("fic_trace(FIC_EV_SEND, d2i, (uint64_t)fic_v);"));
-        assert!(l2.contains("(void)fi_send(&fic_ring_d2i, d2i, &fic_v, sizeof fic_v);"));
+        assert!(l2.contains("(void)fi_send(d2i, &fic_v, sizeof fic_v);"));
     }
 
     #[test]
@@ -1163,7 +1164,11 @@ mod tests {
         ))
         .unwrap();
         let c = unit(&files, "dd.c");
-        assert!(!c.contains("fi_ring") && !c.contains("fi_send") && c.contains("void fic_notify("));
+        assert!(
+            !c.contains("fi_send")
+                && c.contains("void fic_notify(")
+                && c.contains("fic_rings[64] = {{0}};")
+        );
         assert!(!c.contains("fic_ev") && !c.contains("fic_more"));
         assert!(notified_of(c).contains("if (ch == (microkit_channel)o2d)"));
         assert!(notified_of(c).contains("fic_run(FIC_LOC_2); return;"));
@@ -1188,8 +1193,8 @@ mod tests {
         .unwrap();
         let c = unit(&files, "dd.c");
         let dispatch = notified_of(c);
-        assert!(dispatch.contains("if (fi_recv(&fic_ring_left, "));
-        assert!(dispatch.contains("if (fi_recv(&fic_ring_right, "));
+        assert!(dispatch.contains("if (fi_recv(left, "));
+        assert!(dispatch.contains("if (fi_recv(right, "));
         // Both arms live under the one resume point.
         assert_eq!(dispatch.matches("case FIC_LOC_").count(), 1);
         assert!(c.contains("static uint8_t x; /* receive binder on left */"));
@@ -1215,7 +1220,7 @@ mod tests {
         let c = unit(&files, "dd.c");
         assert!(notified_of(c).contains("fic_run(FIC_LOC_2); return;"));
         let after = run_case_of(c, "FIC_LOC_2");
-        assert!(after.contains("microkit_notify((microkit_channel)d2i);"));
+        assert!(after.contains("fic_notify(d2i);"));
         assert!(after.contains("at = FIC_LOC_1; continue;"));
     }
 
@@ -1324,8 +1329,8 @@ mod tests {
         let c = unit(&files, "dd.c");
         assert!(c.contains("FIC_LOC_0, /* Handler */"));
         let dispatch = notified_of(c);
-        assert!(dispatch.contains("if (fi_recv(&fic_ring_right, "));
-        assert!(!dispatch.contains("fi_recv(&fic_ring_left, "));
+        assert!(dispatch.contains("if (fi_recv(right, "));
+        assert!(!dispatch.contains("fi_recv(left, "));
         assert!(c.contains("static uint8_t y; /* receive binder on right */"));
         assert!(!c.contains("static uint8_t x;"));
     }
@@ -1370,7 +1375,7 @@ mod tests {
         .unwrap();
         let c = unit(&files, "dd.c");
         let boot = run_case_of(c, "FIC_LOC_INIT_0");
-        assert!(boot.contains("microkit_notify((microkit_channel)d2i);"));
+        assert!(boot.contains("fic_notify(d2i);"));
         assert!(boot.contains("at = FIC_LOC_INIT_1; continue;"));
     }
 

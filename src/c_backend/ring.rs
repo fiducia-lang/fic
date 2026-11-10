@@ -1,6 +1,6 @@
-//! A buffered channel in the unit, on filib's ring. Each buffered end is a
-//! static `const struct fi_ring` with the middle end's [`Ring`]; the calls
-//! take it by pointer and are declared after the unit's imports.
+//! A buffered channel in the unit: filib's calls by channel id, declared
+//! after the unit's imports; the unit only supplies filib's hooks, among
+//! them its rings by channel id, from the middle end's [`Ring`]s.
 //! - `c!e` goes through `fi_send`, which notifies only if it was enqueued.
 //! - `c?x` is enabled when `fi_recv` takes a value, whatever notification
 //!   woke the PD; `machine.rs` loops, so the PD drains the ring.
@@ -14,25 +14,24 @@ use crate::tast::Ty;
 
 use super::names::CView;
 
-/// filib's ring calls; the image build hides them from foreign code.
-pub(crate) const RING_CALLS: [&str; 3] = ["fi_send", "fi_recv", "fic_notify"];
+/// What filib needs from a unit and the calls it makes: the image build
+/// hides them from foreign code.
+pub(crate) const HIDDEN: [&str; 4] = ["fi_send", "fi_recv", "fic_notify", "fic_rings"];
 
-/// filib's `Ring` (`#[repr(C)]`) and its channel calls.
-const DECLS: &str = "\
-/* A buffered channel (filib): a value in and out by copy. */
-struct fi_ring { void *base_address; uint32_t capacity; size_t slot_size; };
-bool fi_send(const struct fi_ring *r, uint64_t ch, const void *src, size_t len);
-bool fi_recv(const struct fi_ring *r, void *dst, size_t len);
+/// The channel calls, by Microkit channel id.
+const CALLS: &str = "\
+bool fi_send(uint64_t ch, const void *src, size_t len);
+bool fi_recv(uint64_t ch, void *dst, size_t len);
 ";
 
-/// Microkit's notify hook for filib (`microkit_notify` is inline), in every
-/// unit: filib is linked whole into every PD.
-const HOOK: &str = "void fic_notify(uint64_t ch) { microkit_notify((microkit_channel)ch); }\n";
-
-/// The C name of `chan`'s ring at this program's end.
-fn ring_of(names: CView<'_>, chan: ChanId) -> String {
-    format!("fic_ring_{}", names.c_chan(chan))
-}
+/// Microkit's hooks for filib, in every unit (filib is linked whole): the
+/// notify (`microkit_notify` is inline), and `fic_rings`, the rings by
+/// channel id, laid out as filib's `Ring` (`#[repr(C)]`).
+const HOOKS: &str = "\
+/* filib's hooks: the notify, and each channel's ring (zero if none). */
+struct fi_ring { void *base_address; uint32_t capacity; size_t slot_size; };
+void fic_notify(uint64_t ch) { microkit_notify((microkit_channel)ch); }
+";
 
 /// Whether `chan` is buffered.
 pub(super) fn buffered(names: CView<'_>, chan: ChanId) -> bool {
@@ -48,34 +47,33 @@ pub(super) fn receives(names: CView<'_>) -> Vec<String> {
         .collect()
 }
 
-/// The ring calls' prototypes and this program's rings, one per buffered
-/// end, if it has one.
+/// The channel calls if the program has a buffered end, and filib's hooks:
+/// its rings by channel id.
 pub(super) fn decls(names: CView<'_>, rings: &IdVec<ChanId, Option<Ring>>) -> String {
-    let mut out = String::new();
-    for (chan, end, _) in names.ends() {
+    let mut table = String::new();
+    for (chan, end, at) in names.ends() {
         let (Some(buffer), Some(ring)) = (&names.view.chan(chan).buffer, &rings[chan]) else {
             continue;
         };
-        let m = match end {
-            Endpoint::Sender => buffer.sender,
-            Endpoint::Receiver => buffer.receiver,
-        };
-        let m = &names.view.tenv.mappings[m];
+        let m = &names.view.tenv.mappings[buffer.mapping(end)];
         let _ = writeln!(
-            out,
-            "static const struct fi_ring {} = {{ (void *){:#x}, {}u, {}u }}; /* in `{}` */",
-            ring_of(names, chan),
+            table,
+            "    [{}] = {{ (void *){:#x}, {}u, {}u }}, /* {} in `{}` */",
+            at.id,
             m.vaddr,
             ring.capacity,
             ring.slot_size,
+            names.c_chan(chan),
             m.name
         );
     }
-    if out.is_empty() {
-        format!("{HOOK}\n")
+    let calls = if table.is_empty() { "" } else { CALLS };
+    let table = if table.is_empty() {
+        "{{0}}".to_owned()
     } else {
-        format!("{DECLS}{HOOK}{out}\n")
-    }
+        format!("{{\n{table}}}")
+    };
+    format!("{calls}{HOOKS}const struct fi_ring fic_rings[64] = {table};\n\n")
 }
 
 /// `c!e`: `val`, evaluated once, sent by filib (which notifies if it went
@@ -88,18 +86,17 @@ pub(super) fn send(
     scalar: bool,
 ) -> String {
     let channel = names.c_chan(chan);
-    let ring = ring_of(names, chan);
     // An array is its own address, and has no value to hold.
     if matches!(payload, Ty::Array { .. }) {
         return format!(
             "fic_trace(FIC_EV_SEND, {channel}, 0);\n\
-             (void)fi_send(&{ring}, {channel}, &({val}), sizeof({val}));\n"
+             (void)fi_send({channel}, &({val}), sizeof({val}));\n"
         );
     }
     let seen = if scalar { "(uint64_t)fic_v" } else { "0" };
     format!(
         "{{\n    {} = {val};\n    fic_trace(FIC_EV_SEND, {channel}, {seen});\n    \
-         (void)fi_send(&{ring}, {channel}, &fic_v, sizeof fic_v);\n}}\n",
+         (void)fi_send({channel}, &fic_v, sizeof fic_v);\n}}\n",
         c_decl(names.view.tenv, payload, "fic_v")
     )
 }
@@ -107,27 +104,27 @@ pub(super) fn send(
 /// `c?x`'s test: take the head into `binder` (or drop it if `c?` binds
 /// none); true if there was one.
 pub(super) fn recv(names: CView<'_>, chan: ChanId, binder: Option<&str>) -> String {
-    let ring = ring_of(names, chan);
+    let channel = names.c_chan(chan);
     match binder {
-        Some(var) => format!("fi_recv(&{ring}, &{var}, sizeof {var})"),
-        None => format!("fi_recv(&{ring}, NULL, 0)"),
+        Some(var) => format!("fi_recv({channel}, &{var}, sizeof {var})"),
+        None => format!("fi_recv({channel}, NULL, 0)"),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{DECLS, HOOK, RING_CALLS};
+    use super::{CALLS, HIDDEN, HOOKS};
 
-    /// Every call a unit declares is one the image build hides.
+    /// Every call and hook a unit declares is one the image build hides.
     #[test]
     fn every_declared_call_is_hidden() {
-        for line in DECLS
+        for line in CALLS
             .lines()
-            .chain(HOOK.lines())
+            .chain(HOOKS.lines())
             .filter(|l| l.starts_with("bool ") || l.starts_with("void "))
         {
             let call = line.split('(').next().unwrap().rsplit(' ').next().unwrap();
-            assert!(RING_CALLS.contains(&call), "{call}");
+            assert!(HIDDEN.contains(&call), "{call}");
         }
     }
 }

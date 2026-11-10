@@ -37,13 +37,15 @@ A project is a directory holding:
 
 `demo/ring/` in the repository is the smallest complete project (one
 buffered channel), `demo/pingpong/` adds C contracts and verification,
-and `demo/datadiode/` is a larger one.
+and `demo/datadiode/` is a larger one, the subject of the
+[tutorial](tutorial.md).
 
 ## Where to go next
 
 1. [Install the tools](installation.md).
-2. [Write a `fire.toml`](fire-toml.md).
-3. [Build and run on QEMU](fire-run.md).
-4. [Verify the model](fire-verify.md).
-5. Consult the [`fic` reference](fic-reference.md) for the compiler's
+2. [Follow the tutorial](tutorial.md), a walk through the data diode.
+3. [Write a `fire.toml`](fire-toml.md).
+4. [Build and run on QEMU](fire-run.md).
+5. [Verify the model](fire-verify.md).
+6. Consult the [`fic` reference](fic-reference.md) for the compiler's
    checks and emit formats.

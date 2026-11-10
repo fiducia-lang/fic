@@ -4,7 +4,12 @@
 //! `#include`d into the generated unit (single translation unit); a `.h`
 //! import is the separate-driver form: the unit includes the header and the
 //! paired sibling `.c` (`paired_driver_sources`) is compiled and linked
-//! alongside. Pancake sources become one object per distinct import set,
+//! alongside. Every other `.c` in the project goes into one archive,
+//! `build/libproject.a` (`project_sources`), linked after the PD's objects:
+//! ld takes only the members that define a symbol still missing, so a driver
+//! reaches the C it calls without the `.fi` importing it. Two archived files
+//! defining one symbol are no error: ld takes the first member it needs.
+//! Pancake sources become one object per distinct import set,
 //! linked into every PD that imports it (`compile_pancake`). `filib`, fic's
 //! PD runtime, is linked into every PD with the unit first, its ring calls
 //! hidden from the drivers and the Pancake (`runtime.rs`).
@@ -111,6 +116,13 @@ impl Image {
         let mut unit_names = HashSet::new();
         // Every PD prints through it.
         let filib = runtime::write_filib(&build)?;
+        let tools = Toolchain::from_env(&self.board, &self.profile)?;
+        let links = tenv
+            .pds
+            .iter_enumerated()
+            .flat_map(|(id, _)| foreign.linked(id));
+        let sources = project_sources(project, links)?;
+        let archive = tools.archive(&sources, project, &include_dirs, &build, &mut compiled)?;
         for (id, pd) in tenv.pds.iter_enumerated() {
             let files = foreign.linked(id);
             let driver_sources = paired_driver_sources(files, project);
@@ -138,13 +150,13 @@ impl Image {
             };
             compile_c_file(
                 project,
+                &tools,
                 &gen_dir.join(format!("{}.c", pd.name)),
-                &self.board,
-                &self.profile,
                 &include_dirs,
                 &build,
                 &driver_sources,
                 &objects,
+                archive.as_deref(),
                 &filib,
                 &mut compiled,
             )?;
@@ -250,6 +262,48 @@ fn pancake_sources(files: &[Link], input: &Path) -> Vec<PathBuf> {
         }
     }
     sources
+}
+
+/// The project's own C for the archive: every `.c` under `project` but
+/// `build/` and dot-directories, less what a PD's unit or link takes
+/// already (a `.c` import, inlined; a `.pnk` import's shims). Sorted, so the
+/// archive is the same on every build.
+fn project_sources<'a>(
+    project: &Path,
+    links: impl Iterator<Item = &'a Link>,
+) -> Result<Vec<PathBuf>> {
+    let canonical = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let taken: HashSet<PathBuf> = links
+        .filter_map(|link| match link.kind {
+            ForeignKind::CSource => Some(project.join(&link.path)),
+            ForeignKind::Pancake => Some(project.join(link.path.with_extension("c"))),
+            ForeignKind::CHeader => None,
+        })
+        .map(|p| canonical(&p))
+        .collect();
+    let mut sources = Vec::new();
+    c_files(project, &project.join("build"), &mut sources)?;
+    sources.retain(|s| !taken.contains(&canonical(s)));
+    sources.sort();
+    Ok(sources)
+}
+
+/// Every `.c` under `dir`, into `out`, but under `skip` and dot-directories.
+fn c_files(dir: &Path, skip: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+    let entries = fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()))?;
+    for entry in entries {
+        let entry = entry?;
+        let path = entry.path();
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            if path != skip && !entry.file_name().to_string_lossy().starts_with('.') {
+                c_files(&path, skip, out)?;
+            }
+        } else if kind.is_file() && path.extension().is_some_and(|e| e == "c") {
+            out.push(path);
+        }
+    }
+    Ok(())
 }
 
 /// The `-mcpu` a board's cores take (empty: the compiler's default).
@@ -360,6 +414,136 @@ fn compile_pancake(
     Ok(object)
 }
 
+/// The cross compiler and linker (`$GCC`, `$LD`) and the board's directory
+/// in the SDK (`$MICROKIT_SDK`) every PD's C is built against.
+struct Toolchain {
+    cc: PathBuf,
+    ld: PathBuf,
+    board: String,
+    board_path: PathBuf,
+}
+
+impl Toolchain {
+    fn from_env(board: &str, profile: &str) -> Result<Self> {
+        let cc = match std::env::var("GCC") {
+            Ok(value) => PathBuf::from(value),
+            Err(err) => bail!("Could not read GCC environment variable: {err}"),
+        };
+        let ld = match std::env::var("LD") {
+            Ok(value) => PathBuf::from(value),
+            Err(err) => bail!("Could not read LD environment variable: {err}"),
+        };
+        let sdk_dir = match std::env::var("MICROKIT_SDK") {
+            Ok(value) => PathBuf::from(value),
+            Err(err) => bail!("Could not read MICROKIT_SDK environment variable: {err}"),
+        };
+        let boards_path = sdk_dir.join("board");
+        if !boards_path.is_dir() {
+            bail!(
+                "SDK directory '{}' does not have a 'board' sub-directory.",
+                sdk_dir.display()
+            );
+        }
+        let board_path = boards_path.join(board).join(profile);
+        if !board_path.exists() {
+            bail!("board path '{}' does not exist.", board_path.display());
+        }
+        Ok(Toolchain {
+            cc,
+            ld,
+            board: board.to_string(),
+            board_path,
+        })
+    }
+
+    /// Compile `source` to `object`, unless `compiled` has it already —
+    /// driver TUs are commonly linked by several PDs. That holds only while
+    /// per-PD compilation stays uniform (same flags, no per-PD defines).
+    fn compile(
+        &self,
+        source: &Path,
+        object: &Path,
+        include_dirs: &[&Path],
+        compiled: &mut HashSet<PathBuf>,
+    ) -> Result<()> {
+        if !compiled.insert(source.to_path_buf()) {
+            return Ok(());
+        }
+        if let Some(dir) = object.parent() {
+            fs::create_dir_all(dir)
+                .with_context(|| format!("failed to create {}", dir.display()))?;
+        }
+        let mut cc = Command::new(&self.cc);
+        cc.arg(format!("-mcpu={}", cpu_for(&self.board)))
+            .arg("-mstrict-align")
+            .arg("-nostdlib")
+            .arg("-ffreestanding")
+            .arg("-g")
+            .arg("-Wall")
+            .arg("-Wno-array-bounds")
+            .arg("-Wno-unused-variable")
+            .arg("-Wno-unused-function")
+            .arg("-Werror")
+            .arg(format!("-I{}/include", self.board_path.display()));
+        for dir in include_dirs {
+            cc.arg(format!("-I{}", dir.display()));
+        }
+        let status = cc
+            .arg(format!("-DBOARD_{}", self.board))
+            .arg(source)
+            .arg("-c")
+            .arg("-o")
+            .arg(object)
+            .status()
+            .with_context(|| format!("failed to run {}", self.cc.display()))?;
+        if !status.success() {
+            bail!("failed to compile {}", source.display());
+        }
+        Ok(())
+    }
+
+    /// `<out_dir>/libproject.a` of `sources`, each its [`object_for`];
+    /// `None` when there are none. Rewritten whole, so a deleted source
+    /// leaves no member behind.
+    fn archive(
+        &self,
+        sources: &[PathBuf],
+        project: &Path,
+        include_dirs: &[&Path],
+        out_dir: &Path,
+        compiled: &mut HashSet<PathBuf>,
+    ) -> Result<Option<PathBuf>> {
+        if sources.is_empty() {
+            return Ok(None);
+        }
+        let archive = out_dir.join("libproject.a");
+        match fs::remove_file(&archive) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(e).with_context(|| format!("failed to remove {}", archive.display()));
+            }
+            _ => {}
+        }
+        let ar = runtime::sibling(&self.ld, "ar")?;
+        let mut command = Command::new(&ar);
+        command.arg("rcs").arg(&archive);
+        for source in sources {
+            let object = object_for(source, project, out_dir);
+            self.compile(source, &object, include_dirs, compiled)?;
+            command.arg(object);
+        }
+        let status = command
+            .status()
+            .with_context(|| format!("failed to run {}", ar.display()))?;
+        if !status.success() {
+            bail!(
+                "failed to archive the project's C into {}",
+                archive.display()
+            );
+        }
+        Ok(Some(archive))
+    }
+}
+
 /// A driver source's object: `<out_dir>/obj/` then its path in `project`
 /// (or its absolute path, outside it), so no two sources share one, nor
 /// one a PD's unit.
@@ -372,137 +556,58 @@ fn object_for(source: &Path, project: &Path, out_dir: &Path) -> PathBuf {
     out_dir.join("obj").join(rel).with_extension("o")
 }
 
-/// Compile a C source file and link it into a bare-metal ELF for the given
-/// Microkit board, with `$GCC` and `$LD` against the SDK's headers and linker
-/// script (`$MICROKIT_SDK`).
+/// Compile a PD's unit `file` and link it into a bare-metal ELF for the
+/// board, against the SDK's linker script.
 ///
 /// `extra_sources` are the separate-driver `.c` files paired with a PD's `.h`
 /// imports (`eth.c` with `eth.h`), each compiled to its own [`object_for`]
-/// and linked beside `file`'s object, `<out_dir>/<stem>.o`.
-///
-/// A source already in `compiled` is skipped and its earlier object reused —
-/// driver TUs are commonly imported by several PDs. That holds only while
-/// per-PD compilation stays uniform (same flags, no per-PD defines).
-#[allow(clippy::too_many_lines, clippy::implicit_hasher)]
-#[allow(clippy::too_many_arguments)]
+/// and linked beside `file`'s object, `<out_dir>/<stem>.o`; `extra_objects`
+/// are built elsewhere (the PD's Pancake); `archive` is the project's other C.
+#[allow(clippy::implicit_hasher, clippy::too_many_arguments)]
 fn compile_c_file(
     project: &Path,
+    tools: &Toolchain,
     file: &Path,
-    board: &String,
-    config: &String,
     include_dirs: &[&Path],
     out_dir: &Path,
     extra_sources: &[PathBuf],
     extra_objects: &[PathBuf],
+    archive: Option<&Path>,
     filib: &Path,
     compiled: &mut HashSet<PathBuf>,
 ) -> Result<()> {
-    let cc_env = std::env::var("GCC");
-    let ld_env = std::env::var("LD");
-
-    let cc_dir = match cc_env {
-        Ok(ref value) => Path::new(value),
-        Err(err) => bail!("Could not read GCC environment variable: {err}"),
-    };
-
-    let ld_dir = match ld_env {
-        Ok(ref value) => Path::new(value),
-        Err(err) => bail!("Could not read LD environment variable: {err}"),
-    };
-
-    let cpu = cpu_for(board);
-
-    let sdk_env = std::env::var("MICROKIT_SDK");
-    let sdk_dir = match sdk_env {
-        Ok(ref value) => Path::new(value),
-        Err(err) => bail!("Could not read MICROKIT_SDK environment variable: {err}"),
-    };
-
-    let boards_path = sdk_dir.join("board");
-    if !boards_path.exists() || !boards_path.is_dir() {
-        bail!(
-            "SDK directory '{}' does not have a 'board' sub-directory.",
-            sdk_dir.display()
-        );
-    }
-
-    let board_path = boards_path.join(board).join(config);
-    if !board_path.exists() {
-        bail!("board path '{}' does not exist.", board_path.display());
-    }
-
     let stem = file.file_stem().unwrap().display().to_string();
-    let elf = format!("{}/{stem}.elf", out_dir.display());
+    let elf = out_dir.join(format!("{stem}.elf"));
 
     // The generated unit to `<out_dir>/<pd>.o`, every paired driver source
     // to its own path under `obj/`, all linked into the one ELF.
-    let mut objects: Vec<String> = Vec::new();
     let unit = out_dir.join(format!("{stem}.o"));
-    let sources = std::iter::once((file, unit)).chain(
-        extra_sources
-            .iter()
-            .map(|s| (s.as_path(), object_for(s, project, out_dir))),
-    );
-    for (source, object) in sources {
-        if let Some(dir) = object.parent() {
-            fs::create_dir_all(dir)
-                .with_context(|| format!("failed to create {}", dir.display()))?;
-        }
-        let object = object.display().to_string();
-
-        if compiled.insert(source.to_path_buf()) {
-            let mut cc = std::process::Command::new(cc_dir);
-            cc.arg(format!("-mcpu={cpu}"))
-                .arg("-mstrict-align")
-                .arg("-nostdlib")
-                .arg("-ffreestanding")
-                .arg("-g")
-                .arg("-Wall")
-                .arg("-Wno-array-bounds")
-                .arg("-Wno-unused-variable")
-                .arg("-Wno-unused-function")
-                .arg("-Werror")
-                .arg(format!("-I{}/include", board_path.display()));
-            for dir in include_dirs {
-                cc.arg(format!("-I{}", dir.display()));
-            }
-            let status = cc
-                .arg(format!("-DBOARD_{board}"))
-                .arg(format!("{}", source.display()))
-                .arg("-c")
-                .args(["-o", object.as_str()])
-                .spawn()
-                .map_err(anyhow::Error::new)?
-                .wait()
-                .map_err(anyhow::Error::new)?;
-
-            if !status.success() {
-                bail!("failed to compile {}", source.display());
-            }
-        }
-        objects.push(object);
+    tools.compile(file, &unit, include_dirs, compiled)?;
+    let mut drivers = Vec::new();
+    for source in extra_sources {
+        let object = object_for(source, project, out_dir);
+        tools.compile(source, &object, include_dirs, compiled)?;
+        drivers.push(object);
     }
 
     // The unit with filib first, its ring calls hidden from the rest.
-    let core = runtime::core(Path::new(&objects[0]), filib, ld_dir)?;
-    let mut ld = std::process::Command::new(ld_dir);
-    ld.arg(format!("-L{}/lib", board_path.display()));
-    ld.arg(&core);
-    for object in &objects[1..] {
-        ld.arg(object.as_str());
-    }
-    // Objects built elsewhere, e.g. the PD's CakeML-compiled Pancake.
-    for object in extra_objects {
-        ld.arg(object);
+    let core = runtime::core(&unit, filib, &tools.ld)?;
+    let mut ld = Command::new(&tools.ld);
+    ld.arg(format!("-L{}/lib", tools.board_path.display()))
+        .arg(&core)
+        .args(&drivers)
+        .args(extra_objects);
+    // After every object, so ld knows what is still missing.
+    if let Some(archive) = archive {
+        ld.arg(archive);
     }
     let linked = ld
         .arg("-lmicrokit")
         .arg("-Tmicrokit.ld")
-        .args(["-o", elf.as_str()])
-        .spawn()
-        .map_err(anyhow::Error::new)?
-        .wait()
-        .map_err(anyhow::Error::new)?;
+        .arg("-o")
+        .arg(&elf)
+        .status()
+        .with_context(|| format!("failed to run {}", tools.ld.display()))?;
 
     if !linked.success() {
         bail!("failed to link {}", file.display());

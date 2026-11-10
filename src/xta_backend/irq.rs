@@ -1,13 +1,13 @@
-//! An awaited IRQ in the model. The device behind it is the `Environment`
-//! template, which raises it whenever it is not already raised, for ever, as
-//! a harness keeps feeding a NIC; a raise while one is pending coalesces, as
-//! a notification does. The PD's `irq?N` takes the pending raise. So the
-//! device always has a move unless a raise waits that no PD takes: a
-//! deadlock is a stuck system, never one at rest.
+//! An IRQ in the model, as seL4 handles one. The device behind it is the
+//! `Environment` template, which raises it for ever, as a harness keeps
+//! feeding a NIC. A raise masks the IRQ until the driver acks it (`irq!N`),
+//! as the kernel does, so the device raises again only after the ack; the
+//! PD's `irq?N` takes the raise. So the device always has a move unless a
+//! driver never takes or never acks its IRQ: a deadlock is a stuck driver,
+//! never a system at rest.
 
 use std::collections::BTreeSet;
 
-use crate::ast::IrqKind;
 use crate::ccfg::graph::Label;
 use crate::ccfg::system::System;
 use crate::tast::Event;
@@ -21,31 +21,34 @@ fn pend(n: u32) -> String {
     format!("irq_{n}_pend")
 }
 
-/// The IRQs any program awaits.
+/// IRQ `n` is raised and not yet acked: the kernel masks it.
+fn masked(n: u32) -> String {
+    format!("irq_{n}_masked")
+}
+
+/// The IRQs any program awaits or acks.
 pub(super) fn awaited(system: &System) -> BTreeSet<u32> {
     system
         .programs
         .iter()
         .flat_map(|o| o.init.edges.iter().chain(&o.notified.edges))
         .filter_map(|e| match &e.label {
-            Some(Label::Event(Event::Irq {
-                irq,
-                kind: IrqKind::Await,
-            })) => Some(*irq),
+            Some(Label::Event(Event::Irq { irq, .. })) => Some(*irq),
             _ => None,
         })
         .collect()
 }
 
-/// Each awaited IRQ's pending flag.
+/// Each IRQ's pending and masked flags.
 pub(super) fn decls(irqs: &BTreeSet<u32>) -> Vec<GlobalDecl> {
     irqs.iter()
-        .map(|n| GlobalDecl::Var(VarDecl::single(TypeExpr::plain(Type::Bool), pend(*n), None)))
+        .flat_map(|n| [pend(*n), masked(*n)])
+        .map(|flag| GlobalDecl::Var(VarDecl::single(TypeExpr::plain(Type::Bool), flag, None)))
         .collect()
 }
 
 /// The `Environment` template, one location raising each IRQ in `irqs`
-/// whenever it is not raised; `None` without an awaited IRQ.
+/// whenever it is not masked, which masks it; `None` without an IRQ.
 pub(super) fn environment(irqs: &BTreeSet<u32>) -> Option<Template> {
     if irqs.is_empty() {
         return None;
@@ -57,9 +60,9 @@ pub(super) fn environment(irqs: &BTreeSet<u32>) -> Option<Template> {
             source: id.clone(),
             target: id.clone(),
             select: None,
-            guard: Some(format!("!{}", pend(*n))),
+            guard: Some(format!("!{}", masked(*n))),
             sync: None,
-            update: Some(format!("{} = true", pend(*n))),
+            update: Some(format!("{} = true, {} = true", pend(*n), masked(*n))),
         })
         .collect();
     Some(Template {
@@ -84,4 +87,9 @@ pub(super) fn take(n: u32, guard: Option<String>) -> (String, String) {
         None => pend(n),
     };
     (g, format!("{} = false", pend(n)))
+}
+
+/// `irq!n`: the driver acks it, and the kernel unmasks it.
+pub(super) fn ack(n: u32) -> String {
+    format!("{} = false", masked(n))
 }

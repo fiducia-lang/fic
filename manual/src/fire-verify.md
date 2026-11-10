@@ -64,13 +64,15 @@ local `awake`:
 So `A[] not (!rx.awake && q_c.length > 0 && !pend_c)` states that no
 wake-up is lost.
 
-An IRQ a PD awaits is raised by the `Environment` template whenever it is
-not already raised, for ever, as a test harness keeps feeding a device.
-`irq_N_pend` holds a raise until the PD's `irq?N` takes it, and raises
-coalesce. What the device then delivers comes from the driver's contracts
-(see [Contracts](https://fiducia-lang.github.io/docs/book/ffi/contracts.html)).
-The device always has a move unless a raise waits that no PD takes, so
-`A[] not deadlock` states that no PD is stuck on its IRQ. A receiver stuck
+An IRQ is raised by the `Environment` template for ever, as a test harness
+keeps feeding a device, and handled as seL4 handles it: a raise sets
+`irq_N_pend`, which the PD's `irq?N` takes, and masks the IRQ
+(`irq_N_masked`) until the driver acks it with `irq!N`, so the device
+raises again only after the ack. What the device delivers comes from the
+driver's contracts (see
+[Contracts](https://fiducia-lang.github.io/docs/book/ffi/contracts.html)).
+The device always has a move unless a driver never takes or never acks its
+IRQ, so `A[] not deadlock` states that no driver is stuck on its IRQ. A receiver stuck
 on a buffered channel while others run is not a deadlock: the lost-wake-up
 query above catches it. Each queue holds at most 3 in the model (its capacity if
 smaller). A result that holds there holds of the real capacity once the

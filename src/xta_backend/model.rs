@@ -561,6 +561,10 @@ fn transpile_edge(
             let (g, u) = irq::take(*irq, guard);
             (Some(g), None, Some(u))
         }
+        Some(Label::Event(Event::Irq {
+            irq,
+            kind: IrqKind::Ack,
+        })) => (guard, None, Some(irq::ack(*irq))),
         None | Some(Label::Hang) => (guard, None, None),
         Some(Label::Event(event)) => {
             let (sync, update) = transpile_event(names, event);

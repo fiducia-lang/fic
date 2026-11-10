@@ -33,9 +33,10 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 
-use crate::base::{BodyVarKind, DbgArg, EventId};
+use crate::base::{BodyVarKind, ChanId, DbgArg, EventId, IdVec};
 use crate::ccfg::graph::Edge;
 use crate::ccfg::system::{Orchestration, System};
+use crate::ccfg::Ring;
 use crate::foreign::c::header::{c_decl, c_ty};
 use crate::foreign::calls::call_sites;
 use crate::foreign::{ForeignKind, ForeignLang, ForeignModules};
@@ -91,7 +92,13 @@ pub fn generate(tast: &Tast, ccfg: &System, foreign: &ForeignModules) -> Result<
 
     for (id, pd) in tenv.pds.iter_enumerated() {
         let names = ProgramView::new(tast, id);
-        let content = pd_unit(names, foreign, &ccfg.programs[id], data_header.as_deref())?;
+        let content = pd_unit(
+            names,
+            foreign,
+            &ccfg.programs[id],
+            &ccfg.rings,
+            data_header.as_deref(),
+        )?;
         files.push(CFile {
             name: format!("{}.c", pd.name),
             content,
@@ -109,6 +116,7 @@ fn pd_unit(
     view: ProgramView<'_>,
     foreign: &ForeignModules,
     orchestration: &Orchestration,
+    rings: &IdVec<ChanId, Option<Ring>>,
     data_header: Option<&str>,
 ) -> Result<String> {
     let spelling = Spelling::new(view, foreign);
@@ -165,7 +173,7 @@ fn pd_unit(
         let _ = write!(out, "/* ── Imported driver ── */\n{includes}\n");
     }
     // After the imports: a driver reaches a channel only through `!`/`?`.
-    out.push_str(&ring::decls(names));
+    out.push_str(&ring::decls(names, rings));
 
     let pancake = files.iter().any(|f| f.kind == ForeignKind::Pancake);
     if pancake {

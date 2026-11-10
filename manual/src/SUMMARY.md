@@ -7,6 +7,7 @@
 # Getting Started
 
 - [Installation](installation.md)
+- [Tutorial: a Data Diode](tutorial.md)
 - [The Project Manifest (`fire.toml`)](fire-toml.md)
 
 ---

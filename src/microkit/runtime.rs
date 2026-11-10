@@ -1,15 +1,6 @@
-//! filib, fic's PD runtime, in a PD's link. `build.rs` builds it with fic
-//! for `aarch64-unknown-none` and fic embeds it ([`FILIB`]), so an installed
-//! `fic` needs no Rust compiler.
-//!
-//! Foreign code reaches a channel only through `!` and `?`, never through
-//! filib's ring calls. So a PD's generated unit is linked with filib first,
-//! on its own, and the ring calls are made local to that object ([`core`]);
-//! only then are the drivers and the Pancake linked in, where a ring call is
-//! an undefined reference. `fi_dbg_*` stays global, for foreign code to
-//! print through. A `.c` import shares the unit's translation unit, so there
-//! the unit declares the ring calls only after its imports
-//! (`c_backend/ring.rs`).
+//! filib in a PD's link, embedded in fic ([`FILIB`]). The unit is linked
+//! with filib first and the ring calls made local ([`core`]), so a driver or
+//! Pancake object that calls one fails to link; `fi_dbg_*` stays global.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -29,9 +20,8 @@ pub(super) fn write_filib(out_dir: &Path) -> Result<PathBuf> {
     Ok(lib)
 }
 
-/// The unit's object linked with `filib` into one object beside it, the
-/// ring calls local to it: `ld -r`, pulling filib's calls in whether or not
-/// the unit calls them, then `objcopy --localize-symbol`.
+/// `ld -r` of the unit and filib, then `objcopy --localize-symbol` on the
+/// ring calls.
 pub(super) fn core(unit: &Path, filib: &Path, ld: &Path) -> Result<PathBuf> {
     let core = unit.with_extension("core.o");
     let linked = Command::new(ld)
@@ -61,8 +51,7 @@ pub(super) fn core(unit: &Path, filib: &Path, ld: &Path) -> Result<PathBuf> {
     Ok(core)
 }
 
-/// The tool `name` of the toolchain `$LD` is from: `aarch64-none-elf-ld`
-/// gives `aarch64-none-elf-<name>` beside it.
+/// `aarch64-none-elf-<name>` beside `$LD`.
 fn sibling(ld: &Path, name: &str) -> Result<PathBuf> {
     let prefix = ld
         .file_name()

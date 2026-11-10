@@ -7,7 +7,7 @@
 
 use std::fmt::Write as _;
 
-use crate::base::{ChanId, Endpoint, IdVec};
+use crate::base::{ChanId, Endpoint};
 use crate::ccfg::Ring;
 use crate::foreign::c::header::c_decl;
 use crate::tast::Ty;
@@ -33,26 +33,27 @@ struct fi_ring { void *base_address; uint32_t capacity; size_t slot_size; };
 void fic_notify(microkit_channel ch) { microkit_notify(ch); }
 ";
 
-/// Whether `chan` is buffered.
-pub(super) fn buffered(names: CView<'_>, chan: ChanId) -> bool {
-    names.view.chan(chan).buffer.is_some()
+/// `chan`'s ring, if it is buffered: the one test for whether a channel's
+/// events go through filib, so a call always has its `fic_rings` entry.
+pub(super) fn of(names: CView<'_>, chan: ChanId) -> Option<&Ring> {
+    names.rings[chan].as_ref()
 }
 
 /// The buffered channels this program receives on, as C ids.
 pub(super) fn receives(names: CView<'_>) -> Vec<String> {
     names
         .ends()
-        .filter(|(chan, end, _)| *end == Endpoint::Receiver && buffered(names, *chan))
+        .filter(|(chan, end, _)| *end == Endpoint::Receiver && of(names, *chan).is_some())
         .map(|(chan, _, _)| names.c_chan(chan).into_owned())
         .collect()
 }
 
 /// The channel calls if the program has a buffered end, and filib's hooks:
 /// its rings by channel id.
-pub(super) fn decls(names: CView<'_>, rings: &IdVec<ChanId, Option<Ring>>) -> String {
+pub(super) fn decls(names: CView<'_>) -> String {
     let mut table = String::new();
     for (chan, end, at) in names.ends() {
-        let (Some(buffer), Some(ring)) = (&names.view.chan(chan).buffer, &rings[chan]) else {
+        let (Some(buffer), Some(ring)) = (&names.view.chan(chan).buffer, of(names, chan)) else {
             continue;
         };
         let m = &names.view.tenv.mappings[buffer.mapping(end)];
@@ -81,6 +82,7 @@ pub(super) fn decls(names: CView<'_>, rings: &IdVec<ChanId, Option<Ring>>) -> St
 pub(super) fn send(
     names: CView<'_>,
     chan: ChanId,
+    _ring: &Ring,
     payload: &Ty,
     val: &str,
     scalar: bool,
@@ -103,7 +105,7 @@ pub(super) fn send(
 
 /// `c?x`'s test: take the head into `binder` (or drop it if `c?` binds
 /// none); true if there was one.
-pub(super) fn recv(names: CView<'_>, chan: ChanId, binder: Option<&str>) -> String {
+pub(super) fn recv(names: CView<'_>, chan: ChanId, _ring: &Ring, binder: Option<&str>) -> String {
     let channel = names.c_chan(chan);
     match binder {
         Some(var) => format!("fi_recv({channel}, &{var}, sizeof {var})"),

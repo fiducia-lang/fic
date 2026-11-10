@@ -25,20 +25,24 @@ use project::Project;
 Subcommands:
   build   Build a Microkit image and its UPPAAL model
   run     Build a Microkit image and launch it on QEMU or hardware
-  verify  Emit a UPPAAL model and run verifyta on it
+  verify  Prove the imported code's contracts, then run verifyta on the
+          model `fire build` wrote
   clean   Remove a project's generated files
 
 Environment variables (build, run):
-  FIRE_FIC        Override the path to the `fic` binary
+  FIRE_FIC        The `fic` binary (falls back to fic beside fire, then PATH)
   MICROKIT_SDK    Path to the Microkit SDK (required by fic)
   GCC             AArch64 cross-compiler binary (required by fic)
   LD              AArch64 cross-linker binary (required by fic)
+  CAKE_ML         The CakeML compiler (required for .pnk imports)
+  FRAMAC          The frama-c binary (falls back to PATH; reads ACSL contracts)
 
 Environment variables (verify):
-  FIRE_FIC        Override the path to the `fic` binary
   VERIFYTA        Path to the verifyta binary (falls back to PATH)
+  FRAMAC          Path to the frama-c binary (falls back to PATH;
+                  required for C imports with ACSL contracts)
   PANCAKE2VIPER   Path to the pancake2viper binary (falls back to PATH;
-                  required for projects with .pnk imports)")]
+                  required for .pnk imports with contracts)")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -97,10 +101,9 @@ enum Command {
     /// reads the model `fire build` wrote, `build/<name>.xta` (it neither emits nor
     /// rewrites it: run `fire build` first), then runs
     /// verifyta on every query file in `<src>/spec/` (or the one passed with
-    /// `-q`) and pretty-prints per-query PASS/FAIL results. When the project
-    /// has any Pancake (`.pnk`) files, the project's combined Pancake
-    /// program is first verified against its contracts with pancake2viper —
-    /// the model assumes those contracts, so both halves must pass. Pass
+    /// `-q`) and pretty-prints per-query PASS/FAIL results. The model assumes
+    /// the imported code's contracts, so they are proved first: ACSL in C
+    /// with Frama-C, Pancake's with pancake2viper. Both halves must pass. Pass
     /// `-o` to also save the report as plain text.
     Verify {
         /// Directory containing `fire.toml` (defaults to current directory)

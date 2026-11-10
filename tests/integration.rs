@@ -434,6 +434,34 @@ fn test_emit_img_c_link() {
     );
 }
 
+/// `client` calls `server` on a `Sync` channel: the send is a
+/// protected-procedure call, which `server`'s `protected` process answers.
+#[test]
+fn test_emit_img_sync_call() {
+    build_image("tests/sync_call", &[]);
+}
+
+/// The UPPAAL model does not cover a `protected` process yet, so
+/// `--emit=xta` refuses it rather than leave it out.
+#[test]
+fn test_emit_xta_refuses_protected() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sync_call");
+    let out = std::env::temp_dir().join("fic_test_sync_call.xta");
+    let output = Command::new(env!("CARGO_BIN_EXE_fic"))
+        .args([dir.to_str().unwrap(), "--emit", "xta", "--output"])
+        .arg(&out)
+        .output()
+        .expect("Failed to run fic");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(
+        stderr.contains(
+            "`server` binds `microkit.protected`, which the UPPAAL model does not cover yet (#355)"
+        ),
+        "{stderr}"
+    );
+}
+
 /// Build the project at `project` (relative to the crate) into an image with
 /// the cross toolchain, or skip loudly when `GCC`/`LD` are unset.
 fn build_image(project: &str, extra_args: &[&str]) {

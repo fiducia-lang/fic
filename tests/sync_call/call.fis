@@ -1,0 +1,8 @@
+// A protected-procedure call: `client` calls `server` on the `Sync` channel
+// `req` and waits, so `server: served 1` prints before `client: back 1`.
+ProtectionDomain client(100);
+ProtectionDomain server(200);
+
+Sync Chan req = client --> server;
+
+System = client ||| server;

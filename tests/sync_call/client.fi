@@ -1,0 +1,13 @@
+calls: int;
+
+// After the call returns: the server has run.
+evt back: {
+    calls = calls + 1;
+    dbg("back ", calls);
+}
+
+@bind(microkit.init)
+proc Init() { req! -> back -> Skip; }
+
+@bind(microkit.notified)
+proc Notified() { Skip; }

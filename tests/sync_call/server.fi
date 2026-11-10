@@ -1,0 +1,15 @@
+served: int;
+
+evt serve: {
+    served = served + 1;
+    dbg("served ", served);
+}
+
+@bind(microkit.init)
+proc Init() { Skip; }
+
+@bind(microkit.notified)
+proc Notified() { Skip; }
+
+@bind(microkit.protected)
+proc Serve() { req? -> serve -> Serve(); }

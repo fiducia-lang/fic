@@ -117,7 +117,8 @@ fn ring(
     ))
 }
 
-fn named(tenv: &TyEnv, ty: &Ty) -> String {
+/// A type as the source writes it.
+pub(super) fn named(tenv: &TyEnv, ty: &Ty) -> String {
     match ty {
         Ty::Prim(p) => p.to_string(),
         Ty::Addr(_) => "Address".to_owned(),
@@ -127,7 +128,7 @@ fn named(tenv: &TyEnv, ty: &Ty) -> String {
 }
 
 /// A value's bytes, as the C backend lays it out.
-fn bytes(tenv: &TyEnv, ty: &Ty) -> u64 {
+pub(super) fn bytes(tenv: &TyEnv, ty: &Ty) -> u64 {
     match ty {
         Ty::Prim(p) => p.size_bytes().map_or(0, |n| n as u64),
         Ty::Addr(_) => ADDRESS_BYTES,

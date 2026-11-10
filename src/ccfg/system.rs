@@ -7,6 +7,7 @@ use serde::Serialize;
 use crate::base::{ChanId, IdVec, PdId};
 
 use super::graph::Ccfg;
+use super::message::Message;
 use super::ring::Ring;
 
 /// Every program's graphs.
@@ -18,6 +19,9 @@ pub struct System {
     /// Each channel's ring, by the channel's id; `None` for an unbuffered
     /// channel.
     pub rings: IdVec<ChanId, Option<Ring>>,
+    /// Each channel's message, by the channel's id; `None` unless it is a
+    /// `Sync Chan<T>`.
+    pub messages: IdVec<ChanId, Option<Message>>,
 }
 
 /// One protection domain's behaviour: one graph per bound Microkit entry

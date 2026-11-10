@@ -44,7 +44,8 @@ use crate::tast::{ProgramView, Stmt, Tast, Ty};
 
 use super::dbg::{line, message, Print, DECLS};
 use super::machine::{
-    binders, c_call, c_expr, graphs, indent, init_entry, member, notified_entry, run_fn,
+    binders, c_call, c_expr, graphs, indent, init_entry, member, notified_entry, protected_entry,
+    run_fn,
 };
 use super::names::{CView, Spelling};
 use super::ring;
@@ -195,6 +196,10 @@ fn pd_unit(
     out.push_str(&init_entry(orchestration, pancake));
     out.push('\n');
     out.push_str(&notified_entry(names, &orchestration.notified));
+    if let Some(protected) = &orchestration.protected {
+        out.push('\n');
+        out.push_str(&protected_entry(names, protected));
+    }
 
     Ok(out)
 }
@@ -752,6 +757,57 @@ mod tests {
         // Channel ids are globals defined with this PD's ids.
         assert!(c.contains("uint64_t o2d = 0; /* channel id */"));
         assert!(c.contains("uint64_t d2i = 1; /* channel id */"));
+    }
+
+    /// `client` calls `server` on the `Sync` channel `req`.
+    #[test]
+    fn a_sync_send_is_a_ppcall_and_protected_answers_it() {
+        let files = emit(&project(
+            "ProtectionDomain client(10);\n\
+             ProtectionDomain server(20);\n\
+             Sync Chan req = client --> server;",
+            &[
+                (
+                    "client",
+                    "@bind(microkit.init) proc Init() { req! -> Skip; }\n\
+                     @bind(microkit.notified) proc Notified() { Skip; }",
+                ),
+                (
+                    "server",
+                    "evt served: dbg(\"served\");\n\
+                     @bind(microkit.init) proc Init() { Skip; }\n\
+                     @bind(microkit.notified) proc Notified() { Skip; }\n\
+                     @bind(microkit.protected) proc Serve() { req? -> served -> Serve(); }",
+                ),
+            ],
+        ))
+        .unwrap();
+        let client = unit(&files, "client.c");
+        assert!(
+            client.contains("microkit_ppcall((microkit_channel)req, microkit_msginfo_new(0, 0));"),
+            "{client}"
+        );
+        assert!(!client.contains("fic_notify(req)"), "{client}");
+        assert!(!client.contains("protected("), "{client}");
+
+        let server = unit(&files, "server.c");
+        let entry = server
+            .split("microkit_msginfo protected(microkit_channel ch, microkit_msginfo msginfo) {")
+            .nth(1)
+            .unwrap_or_else(|| panic!("no protected entry:\n{server}"));
+        assert!(
+            entry.contains("if (ch == (microkit_channel)req) {"),
+            "{entry}"
+        );
+        assert!(entry.contains("fic_run(FIC_LOC_PROT_2);"), "{entry}");
+        assert!(
+            entry.contains("return microkit_msginfo_new(0, 0);"),
+            "{entry}"
+        );
+        // The exit returns: notified's resume point stays where it was.
+        let exit = run_case_of(server, "FIC_LOC_PROT_1");
+        assert!(exit.contains("return;"), "{exit}");
+        assert!(!exit.contains("at = "), "{exit}");
     }
 
     #[test]

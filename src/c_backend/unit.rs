@@ -33,6 +33,7 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 
+use crate::ast::ChannelKind;
 use crate::base::{BodyVarKind, ChanId, DbgArg, EventId, IdVec, MappingId};
 use crate::ccfg::graph::Edge;
 use crate::ccfg::system::{Orchestration, System};
@@ -129,6 +130,18 @@ fn pd_unit(
     let body = view.body();
     let pd = &view.tenv.pds[view.pd];
     let files = foreign.linked(view.pd);
+    // A `Sync Chan<T>`'s value in the message registers is not lowered yet.
+    if let Some(ch) = view.tenv.chans.iter().find(|c| {
+        c.kind == ChannelKind::SyncUni
+            && c.payload.is_some()
+            && (c.sender.pd == view.pd || c.receiver.pd == view.pd)
+    }) {
+        bail!(
+            "{}: the C backend does not carry the value of `Sync Chan<T>` `{}` yet (#602)",
+            pd.name,
+            ch.name
+        );
+    }
     if orchestration.init.edges.iter().any(Edge::blocks) {
         bail!(
             "{}: the `microkit.init` process must not contain channel receives \

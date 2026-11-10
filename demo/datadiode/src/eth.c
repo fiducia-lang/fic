@@ -92,6 +92,10 @@ int64_t eth_poll(void)
 
 int64_t eth_pkt_kind(void)
 {
+    /* cur_kind is one of 0..3; the test lets WP see it. */
+    if (cur_kind < 0 || cur_kind > 3) {
+        return 0;
+    }
     return cur_kind;
 }
 

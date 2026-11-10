@@ -1,6 +1,13 @@
-/* Queries for `fire verify demo/datadiode/`. Not yet verified: the model does
-   not translate the buffered channels or the C guards. */
+/* Queries for `fire verify demo/datadiode/`. Each buffered channel is a
+   queue of its length, the signal word and Microkit's pending bit, at most
+   3 long in the model (#355, #601). */
+
 A[] not deadlock
 
-/* The diode starts a forward: dd reaches L2, after receiving on o2d. */
+/* A frame crosses each hop: dd takes one from o2d, eth_inner one from d2i. */
 E<> dd.L2
+E<> eth_inner.Deliver
+
+/* No lost wake-up: a parked receiver with a value waiting is always notified. */
+A[] not (!dd.awake && q_o2d.length > 0 && !pend_o2d)
+A[] not (!eth_inner.awake && q_d2i.length > 0 && !pend_d2i)

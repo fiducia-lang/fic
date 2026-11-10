@@ -47,6 +47,16 @@ pub unsafe extern "C" fn recv(ch: u32, dst: *mut u8, len: usize) -> bool {
     ring.deq(dst) || (!ring.request_signal() && ring.deq(dst))
 }
 
+/// Whether `ch`'s ring holds a value, for a receive beside a `default`: the
+/// receiver alone takes values, so one seen stays until it receives it.
+///
+/// # Safety
+/// `ch` has a ring.
+#[export_name = "fi_ready"]
+pub unsafe extern "C" fn ready(ch: u32) -> bool {
+    !platform::ring(ch).is_empty()
+}
+
 /// Microkit: every unit defines `fic_rings`, its rings by channel id (zero
 /// where a channel has none), and `fic_notify` around the inline
 /// `microkit_notify`.
@@ -110,7 +120,7 @@ mod tests {
 
     use super::platform::ring;
     use super::platform::{NOTIFIED, RINGS};
-    use super::{recv, send};
+    use super::{ready, recv, send};
     use crate::ring::{Ring, HEADER};
 
     /// One test, so nothing else notifies meanwhile.
@@ -147,6 +157,27 @@ mod tests {
             );
             assert!(send(3, v.as_ptr(), 8));
             assert_eq!(count(), before + 2, "asked: notified");
+        }
+    }
+
+    /// `ready` sees a value without taking it.
+    #[test]
+    fn ready_sees_a_value_without_taking_it() {
+        let mem = Box::leak(vec![0u32; (HEADER + 8) / 4].into_boxed_slice());
+        // SAFETY: as in the test above.
+        let ring = Box::leak(Box::new(unsafe {
+            Ring::new(mem.as_mut_ptr().cast(), 1, 8)
+        }));
+        RINGS[4].store(ring, Ordering::Relaxed);
+        let v = 7u64.to_le_bytes();
+        let mut out = [0u8; 8];
+        // SAFETY: `v` and `out` are 8 bytes.
+        unsafe {
+            assert!(!ready(4));
+            assert!(ring.enq(&v));
+            assert!(ready(4) && ready(4), "still there");
+            assert!(recv(4, out.as_mut_ptr(), 8));
+            assert!(!ready(4));
         }
     }
 

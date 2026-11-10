@@ -9,12 +9,50 @@
 //! The negation is built as the Ccfg's lowering built it (`defaultGuard`:
 //! `Not(foldr Or ⊥)` over `gᵢ ∧ ⊤`), so the lowered graph does not change.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 use crate::ast::{BinaryOp, Lit, UnaryOp};
+use crate::base::ChanId;
 
-use super::body::Proc;
+use super::body::{Comm, Event, Proc};
 use super::expr::{Expr, ExprKind};
+
+/// Beside a `default`, a branch that begins with a receive on a `buffered`
+/// channel fires on `ready(c)`, so the `default`, `¬ready(c) ∧ …`, runs only
+/// when the ring is empty.
+pub(super) fn ready_guarded(term: Proc, buffered: &HashSet<ChanId>) -> Proc {
+    match term {
+        Proc::Choice(branches) => Proc::Choice(
+            branches
+                .into_iter()
+                .map(|b| ready_guarded(b, buffered))
+                .collect(),
+        ),
+        Proc::Guard(g, inner) => Proc::Guard(g, Box::new(ready_guarded(*inner, buffered))),
+        term => match buffered_receive(&term, buffered) {
+            Some((chan, span)) => Proc::Guard(
+                Expr {
+                    kind: ExprKind::Ready(chan),
+                    span,
+                },
+                Box::new(term),
+            ),
+            None => term,
+        },
+    }
+}
+
+/// The buffered channel `term` first receives on, and where.
+fn buffered_receive(term: &Proc, buffered: &HashSet<ChanId>) -> Option<(ChanId, Range<usize>)> {
+    match term {
+        Proc::Prefix(Event::Comm(Comm::Recv { chan, span, .. }), _) if buffered.contains(chan) => {
+            Some((*chan, span.clone()))
+        }
+        Proc::Seq(items) => items.first().and_then(|p| buffered_receive(p, buffered)),
+        _ => None,
+    }
+}
 
 /// The guard of a `default` arm beside `branches`: `¬(b₁ ∨ … ∨ bₙ)`.
 pub(super) fn otherwise(branches: &[Proc]) -> Expr {

@@ -1158,6 +1158,38 @@ mod tests {
         assert_eq!(calls, 2, "{c}");
     }
 
+    /// Beside a `default`, a buffered receive is guarded by `fi_ready` and the
+    /// `default` by its negation: the default runs only on an empty ring, and
+    /// a ready one parks for the dispatch to take at once.
+    #[test]
+    fn a_buffered_receive_beside_a_default_tests_its_ring() {
+        let files = emit(&project(
+            BUFFERED_JOIN_FIS,
+            &[(
+                "dd",
+                "evt drop: {}\n\
+                 @bind(microkit.init)\n\
+                 proc Init() { Skip; }\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() { left?x -> Pair(); }\n\
+                 proc Pair() { right?y -> Notified() default drop -> Notified(); }",
+            )],
+        ))
+        .unwrap();
+        let c = unit(&files, "dd.c");
+        assert!(c.contains("bool fi_ready(microkit_channel ch);"));
+        let pair = run_case_of(c, "FIC_LOC_2");
+        assert!(
+            pair.contains("if (!(((fi_ready(right)) && (true)) || (false))) {"),
+            "{pair}"
+        );
+        assert!(pair.contains("fic_loc = FIC_LOC_2; return;"), "{pair}");
+        assert!(
+            notified_of(c).contains("if ((fi_ready(right)) && fi_recv(right, &y, sizeof y)) {"),
+            "{c}"
+        );
+    }
+
     #[test]
     fn a_buffered_receiver_drains_its_ring_and_keeps_waiting_values() {
         let files = emit(&project(

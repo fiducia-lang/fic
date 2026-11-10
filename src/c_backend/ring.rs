@@ -4,6 +4,8 @@
 //! - `c!e` goes through `fi_send`, which notifies only if it was enqueued.
 //! - `c?x` is enabled when `fi_recv` takes a value, whatever notification
 //!   woke the PD; `machine.rs` loops, so the PD drains the ring.
+//! - Beside a `default`, `c?x` is guarded by `fi_ready`, and the `default`
+//!   by its negation, so the `default` runs only on an empty ring.
 
 use std::fmt::Write as _;
 
@@ -16,12 +18,13 @@ use super::names::CView;
 
 /// What filib needs from a unit and the calls it makes: the image build
 /// hides them from foreign code.
-pub(crate) const HIDDEN: [&str; 4] = ["fi_send", "fi_recv", "fic_notify", "fic_rings"];
+pub(crate) const HIDDEN: [&str; 5] = ["fi_send", "fi_recv", "fi_ready", "fic_notify", "fic_rings"];
 
 /// The channel calls, by Microkit channel id.
 const CALLS: &str = "\
 bool fi_send(microkit_channel ch, const void *src, size_t len);
 bool fi_recv(microkit_channel ch, void *dst, size_t len);
+bool fi_ready(microkit_channel ch);
 ";
 
 /// Microkit's hooks for filib, in every unit (filib is linked whole): the
@@ -101,6 +104,11 @@ pub(super) fn send(
          (void)fi_send({channel}, &fic_v, sizeof fic_v);\n}}\n",
         c_decl(names.view.tenv, payload, "fic_v")
     )
+}
+
+/// `ready(c)`: `c`'s ring holds a value.
+pub(super) fn ready(names: CView<'_>, chan: ChanId) -> String {
+    format!("fi_ready({})", names.c_chan(chan))
 }
 
 /// `c?x`'s test: take the head into `binder` (or drop it if `c?` binds

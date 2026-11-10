@@ -91,8 +91,8 @@ proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }
   reports a PD that lacks one whatever the output (`--check`, `--emit=xta`,
   `--emit=c`, an image). See [Boot Initialisation](init-process.md) and
   [Entry Points](../semantics/entry-points.md). `microkit.protected` is
-  bound exactly when a `Sync` channel ends at the PD, and its process is
-  receive-headed on those channels and runs to completion (see
+  optional, and bound only where a `Sync` channel ends at the PD; its
+  process is receive-headed on those channels and runs to completion (see
   [Well-Formedness](../checks/well-formedness.md#a-sync-channel-is-received-in-protected)).
   Other platform entry points are optional.
 - **Each entry point binds at most one process.** Two processes both

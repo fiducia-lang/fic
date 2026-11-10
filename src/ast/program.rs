@@ -83,6 +83,9 @@ pub struct EntryBinding {
 /// The alias is the name a program uses at call sites (`eth.send(..)`):
 /// it names the file only while the program's calls are resolved.
 ///
+/// Language reference: [Imports](https://fiducia-lang.github.io/docs/lang-spec/items/imports-and-mappings.html#imports),
+/// [Foreign Functions](https://fiducia-lang.github.io/docs/lang-spec/ffi/foreign-functions.html).
+///
 /// The parser records the path as written and decides nothing about the
 /// file: what it is follows from its extension
 /// ([`ForeignKind::of`](crate::foreign::ForeignKind::of)), which the front
@@ -124,6 +127,8 @@ pub struct Import {
 /// High Mapping secret(high_region, "r");                          // High mapping
 /// Low  Mapping io(mmio_region, 0x2_000_000, "rw", false);        // uncached MMIO
 /// ```
+///
+/// Language reference: [Mappings](https://fiducia-lang.github.io/docs/lang-spec/items/imports-and-mappings.html#mappings).
 #[derive(Debug, Clone, Serialize)]
 pub struct MappingDecl {
     /// Information flow security label (defaults to `Low`).

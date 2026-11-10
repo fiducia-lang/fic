@@ -40,6 +40,8 @@
 //! | 10    | `*`, `/`, `%`          |
 //! | 11    | unary `-`, `!`, `~`    |
 //! | 12    | primary atoms          |
+//!
+//! Language reference: [Expressions](https://fiducia-lang.github.io/docs/lang-spec/expressions.html).
 
 use std::ops::Range;
 

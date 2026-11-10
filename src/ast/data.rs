@@ -20,6 +20,8 @@
 //! (`tast/fold.rs`) and admits only the constant subset:
 //! literals, references to other consts, `sizeof(T)`, and unary/binary
 //! arithmetic — calls and runtime variables are rejected in const position.
+//!
+//! Language reference: [Data Layer: Structs and Constants](https://fiducia-lang.github.io/docs/lang-spec/system/data-layer.html).
 
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;

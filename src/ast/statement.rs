@@ -12,12 +12,11 @@ use super::types::Type;
 /// A statement in the Fiducia language.
 #[derive(Debug, Clone, Serialize)]
 pub enum Statement {
-    /// A variable declaration.
-    /// Syntax: `varname: Type (= expr);`
+    /// A variable declaration: `varname: Type;`.
     Decl(VarDecl),
-    /// Assignment to an existing variable. Parser TBD.
+    /// Assignment to an existing variable: `x = e;`.
     Assign(Assign),
-    /// Function call as a statement. Parser TBD.
+    /// Function call as a statement: `alias.f(..);`.
     Call(CExpr),
     /// Debug output: `dbg(arg, ...);`.
     Dbg(Dbg),
@@ -33,6 +32,8 @@ pub enum Statement {
 ///
 /// Erased wherever output has no meaning (the model), so an argument
 /// never calls a function.
+///
+/// Language reference: [Debug Output](https://fiducia-lang.github.io/docs/lang-spec/items/debug-output.html).
 #[derive(Debug, Clone, Serialize)]
 pub struct Dbg {
     /// The arguments, printed in order.
@@ -59,15 +60,15 @@ pub enum DbgArg {
 /// ```
 ///
 /// When declared at the top level of a `.fi` file, the variable is a
-/// *global* — its scope is the entire file. The optional initialiser is
-/// reserved syntax; parsing of `= expr` is deferred until the expression
-/// grammar lands.
+/// *global* — its scope is the entire file. There is no initialiser
+/// yet: `= expr` does not parse.
 ///
 /// ```text
-/// counter: int;              // global declaration without initialiser
+/// counter: int;              // global
 /// ready: bool;               // boolean global
-/// frame_size: uint32 = 64;   // (initialiser TBD)
 /// ```
+///
+/// Language reference: [Variable Declarations](https://fiducia-lang.github.io/docs/lang-spec/items/variable-declarations.html).
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct VarDecl {
     /// The variable's type.

@@ -12,7 +12,8 @@ only one of them is fic's.
   under `&&` and `||` (`\result == 0 || \result == 1`, `0 <= \result <=
   3`), makes the value a choice: in an event, the edge that fires it selects
   any value the clause allows. That is how a driver's input enters the
-  model.
+  model. A call returning a struct takes the fields its `ensures` fix
+  (`\result.origin == origin`), and keeps the rest.
 - A **verifier** proves it against the code: Frama-C with `-wp` for C,
   `pancake2viper` for Pancake. `fire verify` runs them; see the
   [`fire verify` chapter of the manual](https://fiducia-lang.github.io/docs/manual/fire-verify.html)
@@ -25,7 +26,8 @@ clause itself: it translates what the annotation states.
 
 Both notations are lifted to one neutral form, so one subset applies:
 integer and boolean literals, parameters, `.fis` constants, the return
-value, the parameter's value on entry, `+ - * / %`, the comparisons,
+value and a field of it (`\result.f`), the parameter's value on entry,
+`+ - * / %`, the comparisons,
 `==` and `!=`, `! && ||`, and `c ? a : b`.
 
 | | C (ACSL) | Pancake |

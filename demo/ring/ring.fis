@@ -10,8 +10,4 @@ ProtectionDomain rx(101);
 // One-way, so buffered; a value goes in and out by copy.
 Chan c = tx --> rx via ring<uint64>;
 
-// Microkit requires every PD's notified to start with a receive; tx's is this
-// signal. rx has nothing to say back, so it never comes.
-Chan ack = rx --> tx;
-
 System = tx ||| rx;

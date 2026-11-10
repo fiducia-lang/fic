@@ -35,6 +35,4 @@ rule says; a receive on an empty ring waits. This ring holds 511 values (a
 4 KiB page: the 8-byte header, then 8-byte slots), so the demo does not reach
 Loss; the ring's own unit tests do.
 
-`ack` is a signal `rx` never sends. Microkit requires every PD's `notified` to
-start with a receive, and `tx` has no other channel to receive on; the two
-channels are a cycle, so `fire.toml` sets `allow_wf2_cycles`.
+`tx` receives nothing, so its `notified` is just `Skip`.

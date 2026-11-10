@@ -7,7 +7,12 @@ only one of them is fic's.
 - The **model** assumes it. `--emit=xta` turns a contracted function that a
   protection domain calls into a UPPAAL function `ffi_<name>`: each
   `requires` is an `assert` at every call (never a guard), and the
-  deterministic `ensures` is the value the call returns.
+  deterministic `ensures` is the value the call returns. An `ensures` that
+  only bounds the return value to an interval, comparing it with constants
+  under `&&` and `||` (`\result == 0 || \result == 1`, `0 <= \result <=
+  3`), makes the value a choice: in an event, the edge that fires it selects
+  any value the clause allows. That is how a driver's input enters the
+  model.
 - A **verifier** proves it against the code: Frama-C with `-wp` for C,
   `pancake2viper` for Pancake. `fire verify` runs them; see the
   [`fire verify` chapter of the manual](https://fiducia-lang.github.io/docs/manual/fire-verify.html)

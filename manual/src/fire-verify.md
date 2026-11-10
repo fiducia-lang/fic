@@ -24,7 +24,10 @@ fire verify [PROJECT_DIR] [-q <QUERY_FILE>] [-o <OUTPUT_FILE>]
 2. Proves the imported code's contracts with the
    [code verifier](fire-toml.md#verifycode_verifier--code-verifiers)
    for each language that has any: Frama-C for annotated C, `pancake2viper`
-   for Pancake. Files without contracts have nothing to prove.
+   for Pancake. Files without contracts have nothing to prove. A header's
+   contracts are proved on the project's `.c` file of the same name, which
+   includes it (`include/eth.h` on `src/eth.c`); an annotated header with no
+   such source is an error.
 3. Reads `build/<name>.xta`. The `--pretty` XML is for the GUI only.
 4. Runs `verifyta` (`[verify.model_checker] path`, then `$VERIFYTA`, then
    `PATH`) on the model and each query file, asking for a trace.
@@ -43,6 +46,26 @@ Queries name the process *instances* of the model (the PD names) and
 their locations; a PD's variables keep their names, and a struct's field
 is `pd.var.field`. Read `build/<name>.xta`, or open the `--pretty` XML in
 the UPPAAL GUI, to find them.
+
+### Buffered channels in the model
+
+A buffered channel `c` is a `queue q_c` holding its `length` (in place of
+the ring's two indices), `signalled` (as filib's signal word: `false` while
+the receiver asks to be notified) and `capacity`, plus `pend_c`, Microkit's
+pending notification. No values are kept. A PD that receives on one has a
+local `awake`:
+
+- a send that fits adds one and, if the receiver asked, sets `pend_c`; on
+  a full queue it is lost;
+- a receive needs `awake && q_c.length > 0`;
+- at a resume point the PD parks (`awake = false`, asking on each buffered
+  arm) when no arm is enabled, and wakes on a pending notification.
+
+So `A[] not (!rx.awake && q_c.length > 0 && !pend_c)` states that no
+wake-up is lost. Each queue holds at most 3 in the model (its capacity if
+smaller). A result that holds there holds of the real capacity once the
+small-capacity argument is proved
+([#601](https://github.com/fiducia-lang/fic/issues/601), obligation 6).
 
 ## Worked example: ping-pong
 

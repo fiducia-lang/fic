@@ -20,8 +20,8 @@ pub(crate) const HIDDEN: [&str; 4] = ["fi_send", "fi_recv", "fic_notify", "fic_r
 
 /// The channel calls, by Microkit channel id.
 const CALLS: &str = "\
-bool fi_send(uint64_t ch, const void *src, size_t len);
-bool fi_recv(uint64_t ch, void *dst, size_t len);
+bool fi_send(microkit_channel ch, const void *src, size_t len);
+bool fi_recv(microkit_channel ch, void *dst, size_t len);
 ";
 
 /// Microkit's hooks for filib, in every unit (filib is linked whole): the
@@ -30,7 +30,7 @@ bool fi_recv(uint64_t ch, void *dst, size_t len);
 const HOOKS: &str = "\
 /* filib's hooks: the notify, and each channel's ring (zero if none). */
 struct fi_ring { void *base_address; uint32_t capacity; size_t slot_size; };
-void fic_notify(uint64_t ch) { microkit_notify((microkit_channel)ch); }
+void fic_notify(microkit_channel ch) { microkit_notify(ch); }
 ";
 
 /// Whether `chan` is buffered.

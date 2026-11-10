@@ -103,11 +103,6 @@ index has one writer (the sender moves the tail, the receiver the head).
 - **By copy.** Values cross by copy, in both directions; neither PD holds a
   reference into the region.
 
-A buffered channel carries data one way, but the indices carry
-back-pressure the other: the sender reads the receiver's head to find a
-free slot. The [Information Flow](../checks/information-flow.md) check
-does not model this today.
-
 ## Channel events in process bodies
 
 Inside a process, channel events are written `chan_name '?' ident` (receive)

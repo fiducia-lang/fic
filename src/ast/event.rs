@@ -82,36 +82,11 @@ pub enum IrqKind {
     Ack,
 }
 
-/// A computation-event declaration.
+/// A computation event, `evt name.|carriers|: body`: statements over the
+/// PD's state, run when a process performs it.
 ///
-/// Syntax:
-///
-/// ```text
-/// evt ident carriers? ':' stmt*
-/// carriers ::= ('.' '|' param (',' param)* '|')+
-/// param    ::= ident ':' type
-/// ```
-///
-/// Carriers are read-only inputs supplied by the invoking process.
-/// Multiple carriers may be grouped (`.|x: int, y: int|`) or chained
-/// (`.|x: int|.|y: int|`); both forms are equivalent. Names follow
-/// `snake_case` convention (lowercase first letter), distinguishing
-/// events visually from sub-processes.
-///
-/// The body ends implicitly at the next top-level keyword (`evt`,
-/// `proc`, `import`, `Mapping`, etc.) — no `end` terminator.
-/// Single-statement bodies use the `: stmt;` form; multi-statement
-/// bodies simply list statements after `:`, one per line.
-///
-/// ## Example
-///
-/// ```text
-/// evt handle_irq: eth.handle_irq();
-///
-/// evt handle_packet.|size: int|:
-///     local_buf = eth.alloc(size);
-///     counter = counter + 1;
-/// ```
+/// The language reference has its syntax and rules:
+/// [Event Declarations](https://fiducia-lang.github.io/docs/lang-spec/items/event-blocks.html).
 #[derive(Debug, Clone, Serialize)]
 pub struct EvtDecl {
     /// Event name (`snake_case`, lowercase by convention).
@@ -119,8 +94,7 @@ pub struct EvtDecl {
     /// Carriers in declaration order. Empty for events with no
     /// `.|...|` clause. Each entry is `(type, name)`.
     pub carriers: Vec<(Type, String)>,
-    /// Event body — the sequence of assignments and call statements
-    /// between `:` and `end`.
+    /// Event body: the assignments and call statements after the `:`.
     pub body: Vec<Statement>,
     /// Byte span of the declaration in the source.
     pub span: Range<usize>,

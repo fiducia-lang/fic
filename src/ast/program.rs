@@ -51,37 +51,12 @@ pub struct EntryBinding {
     pub process: usize,
 }
 
-/// An import declaration referencing an external implementation file.
+/// An import, `import "path" as alias;`: a C (`.c`, `.h`) or Pancake
+/// (`.pnk`) file whose functions the program calls as `alias.f(..)`.
 ///
-/// ## `import` Declaration (`.fi`)
-///
-/// Imports an external C or Pancake source file and binds it to a local
-/// alias.
-///
-/// ```text
-/// import "path/to/file.c"   as alias;
-/// import "path/to/file.h"   as alias;
-/// import "path/to/file.pnk" as alias;
-/// ```
-///
-/// Only `.c`, `.h`, and `.pnk` extensions are accepted: the languages fic
-/// has a reader for, so every call resolves to a function it has read.
-/// The alias is used to call functions from the imported file at runtime.
-///
-/// A `.h` import is the *separate-driver* form: the generated translation
-/// unit `#include`s the header (declarations only) and the paired sibling
-/// `.c` (e.g. `eth.h` → `eth.c`) is compiled and linked alongside it. A
-/// `.c` import is the legacy *inlined* form: the driver source is textually
-/// `#include`d into the generated unit (single translation unit).
-///
-/// ```text
-/// import "eth.h"     as eth;   // separate driver: include eth.h, link eth.c
-/// import "eth.c"     as eth;   // inlined driver: #include <eth.c>
-/// import "uart.pnk"  as uart;  // Pancake translation unit
-/// ```
-///
-/// The alias is the name a program uses at call sites (`eth.send(..)`):
-/// it names the file only while the program's calls are resolved.
+/// The language reference has the forms and rules:
+/// [Imports](https://fiducia-lang.github.io/docs/lang-spec/items/imports-and-mappings.html#imports) and
+/// [Foreign Functions](https://fiducia-lang.github.io/docs/lang-spec/ffi/foreign-functions.html).
 ///
 /// The parser records the path as written and decides nothing about the
 /// file: what it is follows from its extension
@@ -99,31 +74,11 @@ pub struct Import {
     pub span: Range<usize>,
 }
 
-/// Memory mapping declaration.
+/// A mapping of a memory region into this PD,
+/// `[High|Low] Mapping name(region [, vaddr], "perms" [, cached]);`.
 ///
-/// ## `Mapping` Declaration (`.fi`)
-///
-/// Maps a declared memory region into this protection domain's virtual address space.
-///
-/// ```text
-/// [High|Low] Mapping name(memRegion [, vaddr], "perms" [, cached]);
-/// ```
-///
-/// | Parameter   | Type    | Required | Default | Description |
-/// |-------------|---------|----------|---------|-------------|
-/// | `memRegion` | ident   | yes      | —       | Name of a `MemoryRegion` declared in the `.fis` file |
-/// | `vaddr`     | hex     | no       | auto    | Virtual address; auto-allocated if omitted |
-/// | `"perms"`   | string  | yes      | —       | Permission string: `"r"`, `"rw"`, `"rx"`, `"rwx"`, `"x"`, `"wx"` |
-/// | `cached`    | bool    | no       | true    | Whether the mapping uses the CPU cache |
-///
-/// The security label must be ≥ the mapped region's label (no `High`→`Low` downgrade).
-///
-/// ```text
-/// Mapping ring_buf(ring_buffer_outer, 0x3_000_000, "rw");         // fixed vaddr
-/// Mapping pkt_buf(packet_buffer_outer, "rw", true);               // auto vaddr, cached
-/// High Mapping secret(high_region, "r");                          // High mapping
-/// Low  Mapping io(mmio_region, 0x2_000_000, "rw", false);        // uncached MMIO
-/// ```
+/// The language reference has its fields and rules:
+/// [Mappings](https://fiducia-lang.github.io/docs/lang-spec/items/imports-and-mappings.html#mappings).
 #[derive(Debug, Clone, Serialize)]
 pub struct MappingDecl {
     /// Information flow security label (defaults to `Low`).

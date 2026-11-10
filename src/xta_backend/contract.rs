@@ -1,6 +1,8 @@
 //! A PD's own code (event bodies, guards, updates) and the contracts of the
 //! functions it calls, as XTA. The one place a foreign call becomes XTA.
 
+use std::cell::RefCell;
+
 use crate::ast::{BinaryOp, Lit, UnaryOp};
 use crate::base::{BodyVarId, EventId, FfnId, IdVec, ProcId};
 use crate::foreign::contract::{
@@ -56,20 +58,43 @@ pub(super) fn ffi_name(name: &str) -> String {
 /// A contract term as an XTA expression — the one place a contract becomes
 /// UPPAAL syntax.
 fn term(t: &Term) -> Expr {
+    term_with(t, "retval")
+}
+
+/// [`term`], the return value named `result`.
+fn term_with(t: &Term, result: &str) -> Expr {
+    let sub = |t| term_with(t, result);
     match t {
         Term::Int(n) => Expr::Int(*n),
         Term::Bool(b) => Expr::Bool(*b),
         Term::Param(name) => Expr::ident(name),
-        Term::RetVal => Expr::ident("retval"),
-        Term::Old(inner) => term(inner),
-        Term::Unary { op, operand } => Expr::unary((*op).into(), term(operand)),
-        Term::Binary { op, lhs, rhs } => Expr::binary((*op).into(), term(lhs), term(rhs)),
+        Term::RetVal => Expr::ident(result),
+        Term::Old(inner) => sub(inner),
+        Term::Unary { op, operand } => Expr::unary((*op).into(), sub(operand)),
+        Term::Binary { op, lhs, rhs } => Expr::binary((*op).into(), sub(lhs), sub(rhs)),
         Term::Ternary { cond, then, els } => Expr::Ternary {
-            cond: Box::new(term(cond)),
-            then: Box::new(term(then)),
-            els: Box::new(term(els)),
+            cond: Box::new(sub(cond)),
+            then: Box::new(sub(then)),
+            els: Box::new(sub(els)),
         },
     }
+}
+
+/// The `k`-th result an event's edge chooses: its function's parameter.
+fn chosen(k: usize) -> String {
+    format!("fic_r{k}")
+}
+
+/// A result the edge firing an event chooses, for a call whose contract
+/// bounds its return to an interval: `name : int[lo, hi]`, constrained by
+/// the `ensures`.
+pub(super) struct Choice {
+    /// The edge's `select` binding, and the event function's parameter.
+    pub(super) name: String,
+    /// The interval.
+    pub(super) range: (i128, i128),
+    /// The `ensures` over the return value, `name` for it.
+    pub(super) guard: Vec<String>,
 }
 
 impl From<TermUnOp> for UnOp {
@@ -115,23 +140,70 @@ enum Cx {
 /// (see [`pancake_function`]) for every call into a contracted import.
 pub(super) struct Contracts<'a> {
     pub(super) contracts: &'a ContractTable,
+    /// While an event's function is printed: the ranged calls met so far,
+    /// each a parameter the firing edge chooses.
+    chosen: RefCell<Option<Vec<FfnId>>>,
 }
 
-impl Contracts<'_> {
-    /// One `evt` declaration as a template-local UPPAAL function.
-    pub(super) fn event_function(&self, names: ProgramView<'_>, id: EventId) -> FnDecl {
-        let evt = &names.body().events[id];
-        FnDecl {
-            ret: TypeExpr::plain(Type::Void),
-            name: names.body().events[id].sig.name.clone(),
-            params: Vec::new(),
-            body_vars: Vec::new(),
-            body: evt
-                .body
-                .iter()
-                .filter_map(|s| self.stmt(names, evt, s))
-                .collect(),
+impl<'a> Contracts<'a> {
+    pub(super) fn new(contracts: &'a ContractTable) -> Self {
+        Self {
+            contracts,
+            chosen: RefCell::new(None),
         }
+    }
+
+    /// One `evt` declaration as a template-local UPPAAL function; a ranged
+    /// call in it is a parameter, `fic_r<k>`, which the firing edge chooses
+    /// ([`Self::choices`]).
+    pub(super) fn event_function(&self, names: ProgramView<'_>, id: EventId) -> FnDecl {
+        self.event(names, id).0
+    }
+
+    /// The results the edge firing event `id` chooses, in parameter order.
+    pub(super) fn choices(&self, names: ProgramView<'_>, id: EventId) -> Vec<Choice> {
+        self.event(names, id)
+            .1
+            .iter()
+            .enumerate()
+            .map(|(k, callee)| {
+                let contract = self.contracts.contract(*callee).expect("ranged");
+                let name = chosen(k);
+                Choice {
+                    range: contract.result_range().expect("ranged"),
+                    guard: contract
+                        .ensures
+                        .iter()
+                        .filter(|c| c.mentions_retval())
+                        .map(|c| term_with(c, &name).to_string())
+                        .collect(),
+                    name,
+                }
+            })
+            .collect()
+    }
+
+    /// The event's function, and the ranged calls it chooses.
+    fn event(&self, names: ProgramView<'_>, id: EventId) -> (FnDecl, Vec<FfnId>) {
+        let evt = &names.body().events[id];
+        *self.chosen.borrow_mut() = Some(Vec::new());
+        let body = evt
+            .body
+            .iter()
+            .filter_map(|s| self.stmt(names, evt, s))
+            .collect();
+        let calls = self.chosen.borrow_mut().take().unwrap_or_default();
+        let params = (0..calls.len())
+            .map(|k| Param::value(TypeExpr::plain(Type::Int), chosen(k)))
+            .collect();
+        let function = FnDecl {
+            ret: TypeExpr::plain(Type::Void),
+            name: evt.sig.name.clone(),
+            params,
+            body_vars: Vec::new(),
+            body,
+        };
+        (function, calls)
     }
 
     /// One Fiducia statement as a UPPAAL statement: a contracted call stays
@@ -268,6 +340,12 @@ impl Contracts<'_> {
         let Some(contract) = self.contracts.contract(callee) else {
             return Expr::Verbatim(format!("/* {name}() */ 0"));
         };
+        if contract.result_range().is_some() {
+            if let Some(calls) = self.chosen.borrow_mut().as_mut() {
+                calls.push(callee);
+                return Expr::ident(chosen(calls.len() - 1));
+            }
+        }
         if contract.retval.is_none() {
             return Expr::Verbatim(format!("/* {name}(): no deterministic contract */ 0"));
         }

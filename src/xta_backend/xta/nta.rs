@@ -143,6 +143,7 @@ impl fmt::Display for Template {
                     self.location_name(&t.target)
                 )?;
                 for (keyword, label) in [
+                    ("select", &t.select),
                     ("guard", &t.guard),
                     ("sync", &t.sync),
                     ("assign", &t.update),
@@ -259,6 +260,8 @@ pub struct Transition {
     pub source: String,
     /// Target location id.
     pub target: String,
+    /// Optional select label, values the edge chooses: `r : int[0, 1]`.
+    pub select: Option<String>,
     /// Optional guard label (UPPAAL boolean expression).
     pub guard: Option<String>,
     /// Optional synchronisation label, e.g. `c!` or `c?`.

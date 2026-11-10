@@ -189,6 +189,7 @@ pub(super) fn park_and_wake(
     let park = Transition {
         source: id.to_owned(),
         target: id.to_owned(),
+        select: None,
         guard: Some(format!("{AWAKE} && {}", enabled.join(" && "))),
         sync: None,
         update: Some(
@@ -205,6 +206,7 @@ pub(super) fn park_and_wake(
     let wake = Transition {
         source: id.to_owned(),
         target: id.to_owned(),
+        select: None,
         guard: Some(format!("!{AWAKE} && ({})", pending.join(" || "))),
         sync: None,
         update: Some(

@@ -11,7 +11,9 @@ use crate::tast::{Ty, TyEnv};
 /// filib's `ring::HEADER`.
 pub const HEADER: u64 = 16;
 
-/// filib's `ring::MAX_CAPACITY`.
+/// filib's `ring::MAX_CAPACITY`, the same for every ring: the indices are
+/// `u32` and run mod 2N, so 2N fits a `u32`. The region bounds a ring
+/// separately, to ⌊(size − [`HEADER`]) / sizeof(T)⌋ slots.
 pub const MAX_CAPACITY: u64 = (1 << 31) - 1;
 
 /// An `Address` on `AArch64`.

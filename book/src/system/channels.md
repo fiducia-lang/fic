@@ -95,25 +95,26 @@ A channel declared `Chan c = a --> b via region<T>;` is a FIFO queue of
 single-producer single-consumer queue, which needs no lock because each
 index has one writer (the sender moves the tail, the receiver the head).
 
-- **Layout.** An 8-byte header holding the two indices, then
-  N = ⌊(size − 8) / sizeof(T)⌋ slots of `T`, packed. N is the channel's
+- **Layout.** A 16-byte header holding the two indices and a signal
+  word, then N = ⌊(size − 16) / sizeof(T)⌋ slots of `T`, packed. N is the channel's
   capacity. A region too small for one slot after the header is an error
   at the channel.
 - **Order.** Values are received in the order they were sent, each once.
-- **Send, `c!e`.** Copies the value of `e` into the next slot and notifies
-  the receiver. A send to a full ring is lost: the sender goes on and no
-  notification is sent.
+- **Send, `c!e`.** Copies the value of `e` into the next slot, and
+  notifies the receiver if the receiver asked. A send to a full ring is
+  lost: the sender goes on and no notification is sent.
 - **Receive, `c?x`.** Copies the oldest value into `x`. A receive waits
   while the ring is empty, and is enabled whenever the ring holds a value,
   whatever notification woke the PD, so a receiver drains everything that
-  is queued.
+  is queued. A receive that finds the ring empty asks to be notified
+  (sDDF's signalling protocol), so a receiver that is still draining costs
+  the sender no system call.
 - **By copy.** Values cross by copy, in both directions; neither PD holds a
   reference into the region.
 - **The region.** It is **mapped into both endpoint PDs** by `fic` (`rw`,
   cached, at addresses `fic` chooses): it must not also appear in a
-  `Mapping`, and it backs one channel only. Each endpoint's generated unit
-  declares the loader-patched symbols `<region>_vaddr` / `<region>_size`
-  (driver code may declare `<region>_paddr`), named after the region.
+  `Mapping`, and it backs one channel only. Only fic's runtime reaches it:
+  the generated unit exports no symbol for the region.
 
 ## Synchronised channels
 

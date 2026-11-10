@@ -118,17 +118,18 @@ is a bare Microkit notification.
 
 The queue is a ring, Lamport's single-producer single-consumer FIFO:
 
-- **Capacity from the region.** An 8-byte header holds the two indices,
-  then the slots, packed. `o2d`'s 2 MiB region of 2050-byte `Frame`s holds
-  ⌊(0x200000 − 8) / 2050⌋ = 1022 frames.
+- **Capacity from the region.** A 16-byte header holds the two indices
+  and a signal word, then the slots, packed. `o2d`'s 2 MiB region of
+  2050-byte `Frame`s holds ⌊(0x200000 − 16) / 2050⌋ = 1022 frames.
 - **First in, first out.** The receiver takes frames in the order they
   were sent.
 - **A send never waits.** A send copies the value into the next slot and
-  notifies the receiver. If the ring is full, the value is lost and the
-  sender goes on.
+  notifies the receiver if the receiver asked. If the ring is full, the
+  value is lost and the sender goes on.
 - **A receive waits while the ring is empty.** When the receiver is
   notified, it receives until the ring is empty, so several sends behind
-  one notification are all received.
+  one notification are all received. Finding the ring empty, it asks to be
+  notified of the next send; until then, sends notify no one.
 
 A diode wants exactly this. The `Low` side must never wait on the `High`
 side, and with a lossy ring it cannot: when `eth_inner` falls behind, `d2i`

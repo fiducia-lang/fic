@@ -26,7 +26,7 @@ trans
     init_exit -> Notified { },
     Notified -> L3 { sync c_ball_to_ping?; },
     L3 -> L2 { assign tally(); },
-    L2 -> Exit { guard (ffi_keep_playing(rounds)) != (0); sync ball_to_pong_c!; },
+    L2 -> Notified { guard (ffi_keep_playing(rounds)) != (0); sync ball_to_pong_c!; },
     L2 -> Exit { guard !((((ffi_keep_playing(rounds)) != (0)) && (true)) || (false)); },
     Exit -> Notified { };
 }
@@ -40,7 +40,7 @@ trans
     Init -> init_exit { },
     init_exit -> Notified { },
     Notified -> L2 { sync c_ball_to_pong?; },
-    L2 -> Exit { sync ball_to_ping_c!; },
+    L2 -> Notified { sync ball_to_ping_c!; },
     Exit -> Notified { };
 }
 

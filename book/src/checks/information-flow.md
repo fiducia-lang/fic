@@ -4,6 +4,11 @@ Memory regions and the mappings that expose them carry a security label,
 `Low` or `High`, on the two-point lattice `Low ≤ High`. `fic` checks one
 rule over them.
 
+> **A placeholder.** Information-flow checking is still under research.
+> The rule below is what `fic` checks today, not a guarantee that `High`
+> data cannot reach `Low`: flows through expressions, channels and foreign
+> code are not checked.
+
 > A mapping's label must be at least its memory region's.
 
 A `High` region is therefore never read through a `Low` mapping: `High`

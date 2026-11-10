@@ -7,6 +7,10 @@ CoreFi paper's well-formedness, restricted to what a program text can
 violate: **WF2** over the whole system, and three conditions on process
 bodies. (WF1 and the rest of WF3 are not checked here.)
 
+> **A placeholder.** Well-formedness checking is still under research. The
+> checks below are what `fic` enforces today; which conditions the language
+> needs, and how they are checked, may change.
+
 ## WF2: the channel dependency graph is acyclic
 
 A protection domain that receives from another waits for it. Draw an edge

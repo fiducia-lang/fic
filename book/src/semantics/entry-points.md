@@ -36,7 +36,7 @@ end reports one that does not, naming the PD and the missing entry, before
 any backend runs: `fic --check`, `--emit=xta` and `--emit=c` all stop.
 Each entry point binds at most one process.
 
-The `notified` process must be *receive-headed*: it starts by consuming
+A `notified` process that receives must be *receive-headed*: it starts by consuming
 the message or interrupt that woke it (see
 [Process Definitions](../items/process-blocks.md#annotations-bind)). The
 generated C makes each receive or interrupt await in the process a

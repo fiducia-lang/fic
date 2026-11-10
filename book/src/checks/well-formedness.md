@@ -71,18 +71,19 @@ receive (`c?…`) — the default's guard cannot see an empty buffer
 
 ## The `notified` handler is receive-headed
 
-Microkit invokes `notified` with a message to handle. The process bound to
-`microkit.notified` must therefore begin, on every path, with a receive
-(`c?x`) or an interrupt await (`irq?N`), through `[]`, the left of `;` and
-a helper process's body, and with no guard and no `default` at the top.
-Otherwise the handler could run without consuming the message that woke it
-and never return to the kernel.
+Microkit invokes `notified` with a message to handle. A process bound to
+`microkit.notified` that receives at all must therefore begin, on every
+path, with a receive (`c?x`) or an interrupt await (`irq?N`), through `[]`,
+the left of `;` and a helper process's body, and with no guard and no
+`default` at the top. Otherwise the handler could run without consuming the
+message that woke it and never return to the kernel. A `notified` that never
+receives (a PD that only sends) needs no head.
 
 ```text
 @bind(microkit.notified)
 proc Notified() { ball! -> ball? -> Skip; }   // rejected: starts with a send
 @bind(microkit.notified)
-proc Notified() { Skip; }                     // rejected: starts with nothing
+proc Notified() { Skip; }                     // accepted: never receives
 @bind(microkit.notified)
 proc Notified() { ball? -> ball! -> Notified(); }   // accepted
 ```

@@ -42,7 +42,8 @@ optional). A PD with no boot work still declares a no-op:
 proc Init() { Skip; }
 ```
 
-The `@bind(microkit.notified)` process, in turn, must be receive-headed;
+The `@bind(microkit.notified)` process, in turn, must be receive-headed if it
+receives at all;
 see [Annotations](process-blocks.md#annotations-bind).
 
 > The requirement is enforced on the C / image path only. Pure

@@ -76,8 +76,8 @@ proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }
   process name: the `microkit.init`-bound process becomes `init()` (the
   boot body) and the `microkit.notified`-bound process becomes the
   `notified()` event loop.
-- The process bound to `microkit.notified` must be *receive-headed*: every
-  path at its head, through `[]`, the left of `;` and a helper's body,
+- The process bound to `microkit.notified`, if it receives at all, must be
+  *receive-headed*: every path at its head, through `[]`, the left of `;` and a helper's body,
   begins with a receive (`c?x`) or an IRQ await (`irq?N`), with no guard
   and no `default` at the top. The kernel invokes it for a message, which
   the head consumes; a handler that could run without one would never

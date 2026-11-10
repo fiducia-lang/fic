@@ -40,10 +40,28 @@ pub struct System {
     pub filename: String,
 }
 
-/// A memory region, `[High|Low] MemoryRegion name(size [, pageSize] [, physAddr]);`.
+/// Memory region declaration.
 ///
-/// The language reference has its fields and rules:
-/// [Memory Region Declarations](https://fiducia-lang.github.io/docs/lang-spec/system/memory-regions.html).
+/// ## `MemoryRegion` Declaration (`.fis`)
+///
+/// Declares a shared memory region available for mapping into one or more protection domains.
+///
+/// ```text
+/// [High|Low] MemoryRegion name(size [, pageSize] [, physAddr]);
+/// ```
+///
+/// | Parameter  | Type | Required | Description |
+/// |------------|------|----------|-------------|
+/// | `size`     | hex  | yes      | Total size in bytes; must be a multiple of `pageSize` |
+/// | `pageSize` | hex  | no       | `0x1000` (4 KiB, default) or `0x200000` (2 MiB); use `,` to skip and still provide `physAddr` |
+/// | `physAddr` | hex  | no       | Fixed physical address for MMIO; must be page-aligned |
+///
+/// ```text
+/// MemoryRegion buf(0x1000);                        // 4 KiB, Low
+/// High MemoryRegion secret(0x200000, 0x200000);    // 2 MiB large page, High
+/// MemoryRegion mmio(0x1000, 0x1000, 0xFE00_0000);  // MMIO at fixed phys addr
+/// MemoryRegion dev(0x1000, , 0xFE00_0000);         // skip pageSize (default 4 KiB)
+/// ```
 #[derive(Debug, Clone, Serialize)]
 pub struct MemoryRegionDecl {
     /// Information flow security label (defaults to `Low`).
@@ -60,10 +78,33 @@ pub struct MemoryRegionDecl {
     pub span: Range<usize>,
 }
 
-/// A protection domain, `ProtectionDomain name(priority [, irq [, budget [, period]]]);`.
+/// Protection domain declaration.
 ///
-/// The language reference has its fields and rules:
-/// [Protection Domain Declarations](https://fiducia-lang.github.io/docs/lang-spec/system/protection-domains.html).
+/// ## `ProtectionDomain` Declaration (`.fis`)
+///
+/// Declares an isolated execution domain (seL4 protection domain).
+///
+/// ```text
+/// ProtectionDomain name(priority [, irq [, budget [, period]]]);
+/// ```
+///
+/// | Parameter  | Type    | Required | Default  | Description |
+/// |------------|---------|----------|----------|-------------|
+/// | `priority` | decimal | yes      | —        | Scheduling priority, 0–254 |
+/// | `irq`      | decimal | no       | none     | Hardware interrupt number |
+/// | `budget`   | decimal | no       | 1000     | Scheduling budget in microseconds |
+/// | `period`   | decimal | no       | = budget | Scheduling period in microseconds |
+///
+/// Any parameter except `priority` can be skipped by leaving its position empty
+/// (consecutive commas), allowing later parameters to be set without earlier ones:
+///
+/// ```text
+/// ProtectionDomain pd(100);                  // priority only
+/// ProtectionDomain driver(200, 33);          // priority + IRQ
+/// ProtectionDomain rt(250, 10, 500, 2000);   // all four
+/// ProtectionDomain pd(100, , 500);           // skip IRQ, set budget
+/// ProtectionDomain pd(100, , , 2000);        // skip IRQ and budget, set period
+/// ```
 #[derive(Debug, Clone, Serialize)]
 pub struct ProtectionDomainDecl {
     /// Protection domain name.
@@ -85,10 +126,22 @@ pub struct ProtectionDomainDecl {
     pub span: Range<usize>,
 }
 
-/// The system composition, `System = pd1 ||| pd2 ||| …;`: the PDs that run.
+/// System composition declaration.
 ///
-/// The language reference:
-/// [System composition](https://fiducia-lang.github.io/docs/lang-spec/system/protection-domains.html#system-composition).
+/// ## `System` Declaration (`.fis`)
+///
+/// Lists the protection domains that run in parallel.
+/// Every PD name referenced here must be declared with `ProtectionDomain`.
+///
+/// ```text
+/// System = pd1 ||| pd2 ||| pd3;
+/// ```
+///
+/// At least one PD is required. The `|||` operator is the parallel composition operator.
+///
+/// ```text
+/// System = eth_outer ||| dd ||| eth_inner;
+/// ```
 #[derive(Debug, Clone, Serialize)]
 pub struct SystemDecl {
     /// Protection domain names with their byte offsets in the source.

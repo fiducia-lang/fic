@@ -1,7 +1,45 @@
 //! Expression AST nodes for the Fiducia expression language.
 //!
-//! The grammar and the operators' precedence are in the language reference:
-//! [Expressions](https://fiducia-lang.github.io/docs/lang-spec/expressions.html).
+//! # Grammar
+//!
+//! ```text
+//! e   ::= v                       -- literal
+//!       | x                       -- variable reference
+//!       | alias.fn(args)          -- function call
+//!       | sizeof(T)               -- size of type T
+//!       | uop e                   -- unary
+//!       | e binop e               -- binary
+//!
+//!       | e.field                 -- field access (base restricted to
+//!                                    a variable, call, or field chain)
+//!
+//! v   ::= int_lit                 -- decimal integer, e.g. 42
+//!       | hex_lit                 -- hex integer, e.g. 0xFF
+//!       | bool_lit                -- true | false
+//!
+//! uop   ::= - | ! | ~
+//! binop ::= + | - | * | / | %
+//!         | == | != | < | <= | > | >=
+//!         | && | ||
+//!         | & | | | ^ | << | >>
+//! ```
+//!
+//! # Operator precedence (loosest → tightest)
+//!
+//! | Level | Operators              |
+//! |-------|------------------------|
+//! | 1     | `\|\|`                 |
+//! | 2     | `&&`                   |
+//! | 3     | `\|`                   |
+//! | 4     | `^`                    |
+//! | 5     | `&`                    |
+//! | 6     | `==`, `!=`             |
+//! | 7     | `<`, `<=`, `>`, `>=`   |
+//! | 8     | `<<`, `>>`             |
+//! | 9     | `+`, `-`               |
+//! | 10    | `*`, `/`, `%`          |
+//! | 11    | unary `-`, `!`, `~`    |
+//! | 12    | primary atoms          |
 
 use std::ops::Range;
 

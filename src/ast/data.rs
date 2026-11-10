@@ -2,9 +2,19 @@
 //!
 //! The data layer is the system-wide vocabulary shared by every PD and by
 //! the C/Pancake implementations: payload struct types (referenced by typed
-//! channel buffers) and layout constants, declared at the top of the `.fis`.
-//! The language reference has their syntax:
-//! [Data Layer: Structs and Constants](https://fiducia-lang.github.io/docs/lang-spec/system/data-layer.html).
+//! channel buffers, #122) and layout constants. Items are flat, C-like,
+//! top-level declarations in the `.fis` file:
+//!
+//! ```text
+//! struct Packet {
+//!     id: uint32;
+//!     length: uint16;
+//!     payload: uint8;
+//! }
+//!
+//! const RBD_COUNT: uint = 64;
+//! const RING_BYTES: uint = RBD_COUNT * sizeof(Packet);
+//! ```
 //!
 //! Const right-hand sides parse as full [`Expr`]; `tast` folds them
 //! (`tast/fold.rs`) and admits only the constant subset:

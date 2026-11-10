@@ -25,7 +25,8 @@ int64_t eth_poll(void);
 int64_t eth_pkt_kind(void);
 
 /* The current frame, to send on o2d. */
-struct Frame eth_frame(void);
+/*@ ensures \result.origin == origin; */
+struct Frame eth_frame(uint8_t origin);
 
 /* Build the ARP/ping reply for the current frame; returns its length. */
 uint16_t eth_make_reply(void);

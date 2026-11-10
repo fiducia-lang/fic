@@ -99,10 +99,11 @@ int64_t eth_pkt_kind(void)
     return cur_kind;
 }
 
-struct Frame eth_frame(void)
+struct Frame eth_frame(uint8_t origin)
 {
     struct Frame f;
     f.len = cur_len;
+    f.origin = origin;
     memcpy(f.data, cur, cur_len);
     return f;
 }

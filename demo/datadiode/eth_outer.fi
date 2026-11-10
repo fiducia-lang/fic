@@ -32,7 +32,7 @@ evt poll: {
 }
 
 evt stage_forward: {
-    frame = eth.eth_frame();
+    frame = eth.eth_frame(ORIGIN_OUTER);
     dbg("forward -> o2d");
 }
 

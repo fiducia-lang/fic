@@ -4,8 +4,16 @@
 // a virtio-net buffer (`VIRTIO_NET_BUF_SIZE`).
 struct Frame {
     len: uint16;
+    // The NIC the frame came in on (ORIGIN_*), which the model tracks for
+    // secrecy; the bytes stay in the C.
+    origin: uint8;
     data: uint8[2048];
 }
+
+// A frame's origin: the outer (Low) or inner (High) network. Neither is 0,
+// so a zeroed frame has no origin.
+const ORIGIN_OUTER: uint8 = 1;
+const ORIGIN_INNER: uint8 = 2;
 
 // The channels' rings, mapped into both endpoints of their channel.
 Low MemoryRegion eth_outer_output(0x200000, 0x200000);

@@ -17,3 +17,12 @@ E<> eth_inner.Deliver
    keeps running; these two catch it. */
 A[] not (!dd.awake && q_o2d.length > 0 && !pend_o2d)
 A[] not (!eth_inner.awake && q_d2i.length > 0 && !pend_d2i)
+
+/* Secrecy: no Low PD, and nothing in o2d, ever holds a frame that came in
+   on the inner (High) network. Frames carry the NIC they came in on, set by
+   eth_frame's contract and proved on eth.c. */
+A[] not (eth_outer.frame.origin == ORIGIN_INNER || dd.f.origin == ORIGIN_INNER || (exists (i : int[0, 2]) q_o2d_val[i].origin == ORIGIN_INNER))
+
+/* The origin travels: dd receives a frame tagged with the outer network. */
+E<> dd.f.origin == ORIGIN_OUTER
+

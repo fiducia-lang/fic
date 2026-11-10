@@ -1,27 +1,34 @@
 #!/usr/bin/env python3
 """Host side of the echo server: drives frames into its NIC over the QEMU
 dgram netdev in fire.toml (QEMU receives on 5030, sends the guest's TX to
-5031) and checks the replies.
+5031) and checks the replies, for each of the two clients.
 
-  * ARP for the client's IP gets a reply naming the client's MAC.
+  * ARP for a client's IP, broadcast to both clients, gets one reply, from
+    that client's MAC.
   * An ICMP echo request gets the echo reply, payload-identical.
   * A UDP datagram to port 7 comes back, ports and addresses swapped.
-  * A frame for another MAC, and a ping to another IP, get nothing.
-  * A burst of datagrams, several times the 64 buffers in each pool, all
-    come back: every buffer is returned and reused.
+  * A frame for another MAC, a ping to another IP, and a ping to one
+    client's MAC with the other's IP get nothing.
+  * A burst of datagrams split across both clients, several times the 64
+    buffers in each pool, all come back from the right client.
+  * More broadcast ARPs than the driver has rx buffers are all answered: a
+    broadcast buffer returns to the driver once both copiers free it.
 """
 
 import socket
 import struct
 import sys
 
-CLIENT_MAC = bytes([0x52, 0x54, 0x01, 0x00, 0x00, 0x10])
-CLIENT_IP = bytes([10, 0, 7, 10])
+CLIENTS = [
+    (bytes([0x52, 0x54, 0x01, 0x00, 0x00, 0x10]), bytes([10, 0, 7, 10])),
+    (bytes([0x52, 0x54, 0x01, 0x00, 0x00, 0x11]), bytes([10, 0, 7, 11])),
+]
 HOST_MAC = bytes([0x02, 0x42, 0xac, 0x11, 0x00, 0x02])
 HOST_IP = bytes([10, 0, 7, 1])
 OTHER_MAC = bytes([0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5])
 QEMU = ("127.0.0.1", 5030)
 BURST = 300
+BROADCASTS = 100
 
 
 def cksum(data):
@@ -61,26 +68,44 @@ def udp(sport, dport, data):
     return struct.pack(">HHHH", sport, dport, 8 + len(data), 0) + data
 
 
-def requests():
+def requests(mac, ip):
     return [
-        ("arp", eth(b"\xff" * 6, HOST_MAC, 0x0806, arp(1, HOST_MAC, HOST_IP, bytes(6), CLIENT_IP)),
-         lambda f: f == eth(HOST_MAC, CLIENT_MAC, 0x0806, arp(2, CLIENT_MAC, CLIENT_IP, HOST_MAC, HOST_IP))),
-        ("ping", eth(CLIENT_MAC, HOST_MAC, 0x0800, ipv4(1, HOST_IP, CLIENT_IP, icmp_echo(8))),
-         lambda f: f[:14] == eth(HOST_MAC, CLIENT_MAC, 0x0800, b"")
-         and f[14 + 12:14 + 20] == CLIENT_IP + HOST_IP
+        ("arp", eth(b"\xff" * 6, HOST_MAC, 0x0806, arp(1, HOST_MAC, HOST_IP, bytes(6), ip)),
+         lambda f: f == eth(HOST_MAC, mac, 0x0806, arp(2, mac, ip, HOST_MAC, HOST_IP))),
+        ("ping", eth(mac, HOST_MAC, 0x0800, ipv4(1, HOST_IP, ip, icmp_echo(8))),
+         lambda f: f[:14] == eth(HOST_MAC, mac, 0x0800, b"")
+         and f[14 + 12:14 + 20] == ip + HOST_IP
          and f[34:] == icmp_echo(0)),
-        ("udp", eth(CLIENT_MAC, HOST_MAC, 0x0800, ipv4(17, HOST_IP, CLIENT_IP, udp(40000, 7, UDP_DATA))),
-         lambda f: f[:14] == eth(HOST_MAC, CLIENT_MAC, 0x0800, b"")
-         and f[14 + 12:14 + 20] == CLIENT_IP + HOST_IP
+        ("udp", eth(mac, HOST_MAC, 0x0800, ipv4(17, HOST_IP, ip, udp(40000, 7, UDP_DATA))),
+         lambda f: f[:14] == eth(HOST_MAC, mac, 0x0800, b"")
+         and f[14 + 12:14 + 20] == ip + HOST_IP
          and f[34:] == udp(7, 40000, UDP_DATA)),
     ]
 
 
 def silent():
+    (mac0, _), (_, ip1) = CLIENTS
     return [
-        ("other MAC", eth(OTHER_MAC, HOST_MAC, 0x0800, ipv4(1, HOST_IP, CLIENT_IP, icmp_echo(8)))),
-        ("other IP", eth(CLIENT_MAC, HOST_MAC, 0x0800, ipv4(1, HOST_IP, bytes([10, 0, 7, 99]), icmp_echo(8)))),
+        ("other MAC", eth(OTHER_MAC, HOST_MAC, 0x0800, ipv4(1, HOST_IP, ip1, icmp_echo(8)))),
+        ("other IP", eth(mac0, HOST_MAC, 0x0800, ipv4(1, HOST_IP, bytes([10, 0, 7, 99]), icmp_echo(8)))),
+        ("client 0's MAC, client 1's IP", eth(mac0, HOST_MAC, 0x0800, ipv4(1, HOST_IP, ip1, icmp_echo(8)))),
     ]
+
+
+def exchange(s, name, request, ok):
+    """Send `request` three times; each must get one reply passing `ok`."""
+    for _ in range(3):
+        s.sendto(request, QEMU)
+        try:
+            reply, _ = s.recvfrom(4096)
+        except socket.timeout:
+            print(f"{name}: no reply")
+            return False
+        if not ok(reply):
+            print(f"{name}: wrong reply {reply.hex()}")
+            return False
+    print(f"{name}: 3 replies")
+    return True
 
 
 def main():
@@ -88,21 +113,16 @@ def main():
     s.bind(("127.0.0.1", 5031))
     s.settimeout(3.0)
     fails = []
-    for name, request, ok in requests():
-        for _ in range(3):
-            s.sendto(request, QEMU)
-            try:
-                reply, _ = s.recvfrom(4096)
-            except socket.timeout:
-                print(f"{name}: no reply")
-                fails.append(name)
-                break
-            if not ok(reply):
-                print(f"{name}: wrong reply {reply.hex()}")
-                fails.append(name)
-                break
-        else:
-            print(f"{name}: 3 replies")
+    for n, (mac, ip) in enumerate(CLIENTS):
+        for kind, request, ok in requests(mac, ip):
+            if not exchange(s, f"client {n} {kind}", request, ok):
+                fails.append(f"client {n} {kind}")
+    try:
+        extra, _ = s.recvfrom(4096)
+        print(f"an extra reply {extra.hex()}")
+        fails.append("extra reply")
+    except socket.timeout:
+        pass
     s.settimeout(1.0)
     for name, frame in silent():
         s.sendto(frame, QEMU)
@@ -113,21 +133,37 @@ def main():
         except socket.timeout:
             print(f"{name}: no reply, as expected")
     s.settimeout(3.0)
-    burst = [eth(CLIENT_MAC, HOST_MAC, 0x0800,
-                 ipv4(17, HOST_IP, CLIENT_IP, udp(41000 + n, 7, n.to_bytes(4, "big"))))
-             for n in range(BURST)]
+    burst = []
+    for n in range(BURST):
+        mac, ip = CLIENTS[n % 2]
+        burst.append(eth(mac, HOST_MAC, 0x0800,
+                         ipv4(17, HOST_IP, ip, udp(41000 + n, 7, n.to_bytes(4, "big")))))
     for frame in burst:
         s.sendto(frame, QEMU)
     got = set()
     try:
         while len(got) < BURST:
             reply, _ = s.recvfrom(4096)
-            got.add(int.from_bytes(reply[42:46], "big"))
+            n = int.from_bytes(reply[42:46], "big")
+            if reply[6:12] == CLIENTS[n % 2][0]:
+                got.add(n)
     except socket.timeout:
         pass
     print(f"burst: {len(got)} of {BURST} echoed")
     if len(got) != BURST:
         fails.append("burst")
+    answered = 0
+    for n in range(BROADCASTS):
+        mac, ip = CLIENTS[n % 2]
+        s.sendto(eth(b"\xff" * 6, HOST_MAC, 0x0806, arp(1, HOST_MAC, HOST_IP, bytes(6), ip)), QEMU)
+        try:
+            reply, _ = s.recvfrom(4096)
+            answered += reply[6:12] == mac
+        except socket.timeout:
+            break
+    print(f"broadcast: {answered} of {BROADCASTS} ARPs answered by their owner")
+    if answered != BROADCASTS:
+        fails.append("broadcast")
     print("RESULT:", "PASS" if not fails else "FAIL " + ", ".join(fails))
     return 1 if fails else 0
 

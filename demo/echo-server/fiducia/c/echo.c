@@ -17,8 +17,8 @@
 #define IP_ICMP 1
 #define IP_UDP 17
 
-static const uint8_t my_mac[] = CLIENT_MAC;
-static const uint8_t my_ip[] = CLIENT_IP;
+static const uint8_t macs[CLIENTS][6] = CLIENT_MACS;
+static const uint8_t ips[CLIENTS][4] = CLIENT_IPS;
 
 static uint16_t be16(const uint8_t *p)
 {
@@ -46,14 +46,9 @@ static uint16_t checksum(const uint8_t *p, size_t n)
     return (uint16_t)~sum;
 }
 
-static bool mine(const uint8_t *ip)
+static bool mine(int64_t client, const uint8_t *ip)
 {
-    for (int i = 0; i < 4; i++) {
-        if (ip[i] != my_ip[i]) {
-            return false;
-        }
-    }
-    return true;
+    return memcmp(ip, ips[client], 4) == 0;
 }
 
 /* The IPv4 header's length, or 0 if the frame holds no whole IPv4 packet. */
@@ -71,15 +66,15 @@ struct Buf nth_rx(int64_t i)
     return (struct Buf) { .io_or_offset = (uint64_t)i * NET_BUFFER_SIZE };
 }
 
-bool wants_reply(uintptr_t rx, struct Buf b)
+bool wants_reply(int64_t client, uintptr_t rx, struct Buf b)
 {
     const uint8_t *f = (const uint8_t *)(rx + b.io_or_offset);
     if (b.len >= ETH_HDR + 28 && be16(f + 12) == ETHERTYPE_ARP) {
         const uint8_t *arp = f + ETH_HDR;
-        return be16(arp + 6) == 1 && mine(arp + 24);
+        return be16(arp + 6) == 1 && mine(client, arp + 24);
     }
     size_t ihl = ip_header(f, b.len);
-    if (ihl == 0 || !mine(f + ETH_HDR + 16)) {
+    if (ihl == 0 || !mine(client, f + ETH_HDR + 16)) {
         return false;
     }
     const uint8_t *l4 = f + ETH_HDR + ihl;
@@ -93,8 +88,10 @@ bool wants_reply(uintptr_t rx, struct Buf b)
     }
 }
 
-struct Buf build_reply(uintptr_t tx, struct Buf t, uintptr_t rx, struct Buf b)
+struct Buf build_reply(int64_t client, uintptr_t tx, struct Buf t, uintptr_t rx, struct Buf b)
 {
+    const uint8_t *my_mac = macs[client];
+    const uint8_t *my_ip = ips[client];
     const uint8_t *req = (const uint8_t *)(rx + b.io_or_offset);
     uint8_t *f = (uint8_t *)(tx + t.io_or_offset);
     memcpy(f, req, b.len);

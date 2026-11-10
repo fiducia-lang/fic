@@ -2,22 +2,23 @@
 
 sDDF's echo server ([au-ts/sddf `examples/echo_server`](https://github.com/au-ts/sddf/tree/main/examples/echo_server)),
 its network subsystem rebuilt as a fic system: one virtio-net NIC, the
-driver, the rx and tx virtualisers, the rx copier, and one client that
-echoes.
+driver, the rx and tx virtualisers, and two clients, each with its own rx
+copier.
 
 ```
-rx: NIC → eth_driver ─drv_rx_active→ net_virt_rx ─copy_rx_active→ copy ─cli_rx_active→ client
-tx: client ─cli_tx_active→ net_virt_tx ─drv_tx_active→ eth_driver → NIC
+rx: NIC → eth_driver ─drv_rx_active→ net_virt_rx ─copyN_rx_active→ copyN ─cliN_rx_active→ clientN
+tx: clientN ─cliN_tx_active→ net_virt_tx ─drv_tx_active→ eth_driver → NIC
 ```
 
 Each of these channels has a free queue back the other way
-(`drv_rx_free`, `copy_rx_free`, …), which returns the buffers.
+(`drv_rx_free`, `copyN_rx_free`, …), which returns the buffers. `N` is 0 or
+1: sixteen channels in all.
 
 ## What is sDDF's and what is fic's
 
-- **Each sDDF queue is a channel** (`--> via region<Buf>`), ten in all, and
-  each carries a descriptor, `Buf`. fic's ring replaces `net_queue`, and
-  its signalling protocol replaces sDDF's `net_request_signal_*` and
+- **Each sDDF queue is a channel** (`--> via region<Buf>`), and each
+  carries a descriptor, `Buf`. fic's ring replaces `net_queue`, and its
+  signalling protocol replaces sDDF's `net_request_signal_*` and
   `net_require_signal_*`: a receive that finds its ring empty asks to be
   notified, and a send notifies only if asked. The programs carry none of
   it.
@@ -28,45 +29,56 @@ Each of these channels has a free queue back the other way
 - **The C is sDDF's where it can be.** [`c/eth.c`](c/eth.c) is sDDF's
   virtio-net driver, split so each call moves one descriptor, over sDDF's
   virtio transport, virtq, `ialloc` and `printf`, which it compiles from
-  `$SDDF` (`fire.toml`'s `project.include`). [`c/virt.c`](c/virt.c) uses
-  sDDF's `mac802.h`.
-- **The client is not lwIP.** [`c/echo.c`](c/echo.c) answers ARP for
-  10.0.7.10, ICMP echo, and UDP on port 7, each reply built in a free tx
-  buffer.
+  `$SDDF` (`fire.toml`'s `project.include`). [`c/virt.c`](c/virt.c) is
+  sDDF's routing by MAC, its reference count on broadcast buffers, and its
+  owner lookup for sent ones, over sDDF's `mac802.h`.
+- **The clients are not lwIP.** [`c/echo.c`](c/echo.c) answers ARP for the
+  client's address (client 0 is 10.0.7.10, client 1 10.0.7.11), ICMP echo,
+  and UDP on port 7, each reply built in a free tx buffer.
+- **One program per PD.** fic binds a PD to `<name>.fi`, so `copy0.fi` and
+  `copy1.fi`, and `client0.fi` and `client1.fi`, differ only in the
+  client's number.
 
 ## Differences from sDDF
 
-- One client, and no serial, timer or benchmark PDs.
-- 64 buffers per pool (sDDF has 512): fewer than half of a virtq's 512
-  descriptors, so a virtq never fills.
+- Two clients, and no serial, timer or benchmark PDs.
+- 64 buffers per pool (sDDF has 512), so a virtq, two descriptors per
+  buffer, never fills.
 - Where sDDF's copier drops a frame when its client has no free buffer,
-  `copy` waits for one.
+  `copyN` waits for one.
 - The data regions are mapped uncached, so no cache maintenance is needed.
-- `Buf` spells out C's trailing padding (`pad`), because fic lays structs
-  out packed (#360).
 
 ## Running it
 
-From the dev shell (`nix develop`, which sets `$SDDF`):
+From the dev shell (`nix develop`, which sets `$SDDF`), or with `SDDF`
+pointing at an sDDF checkout:
 
 ```bash
 fire run demo/echo-server/fiducia/
-# in another terminal, once "client: init" is printed:
+# in another terminal, once "client1: init" is printed:
 python3 demo/echo-server/fiducia/inject.py
 ```
 
 `inject.py` drives frames into the NIC over the QEMU dgram netdev in
-`fire.toml`. It checks that ARP, ping and UDP echo are answered exactly,
-that a frame for another MAC or IP is not, and that a burst of 300
-datagrams, several times each pool, all come back:
+`fire.toml`. It checks, for each client, that ARP, ping and UDP echo are
+answered exactly and only by that client. A frame for another MAC or IP
+gets nothing. Two floods must all come back: a burst of 300 datagrams split
+across the clients, several times each pool, and 100 broadcast ARPs, more
+than the driver's rx buffers, which return only once both copiers free
+them:
 
 ```
-arp: 3 replies
-ping: 3 replies
-udp: 3 replies
+client 0 arp: 3 replies
+client 0 ping: 3 replies
+client 0 udp: 3 replies
+client 1 arp: 3 replies
+client 1 ping: 3 replies
+client 1 udp: 3 replies
 other MAC: no reply, as expected
 other IP: no reply, as expected
+client 0's MAC, client 1's IP: no reply, as expected
 burst: 300 of 300 echoed
+broadcast: 100 of 100 ARPs answered by their owner
 RESULT: PASS
 ```
 

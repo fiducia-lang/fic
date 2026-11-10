@@ -1,6 +1,6 @@
 /* The copier's one job. */
-#ifndef COPIER_H
-#define COPIER_H
+#ifndef COPY_H
+#define COPY_H
 
 #include <stdint.h>
 

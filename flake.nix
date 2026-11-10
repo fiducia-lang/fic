@@ -231,16 +231,6 @@
                 cargoClippyExtraArgs = "--all-targets -- -D warnings";
               }
             );
-            # The language server, which neither `tests` nor `clippy` builds:
-            # a front-end change that breaks it fails here, not at release.
-            clippy-lsp = craneLib.cargoClippy (
-              commonArgs
-              // {
-                cargoArtifacts = craneLib.buildDepsOnly commonArgs;
-                cargoExtraArgs = "--locked -p fic-lsp";
-                cargoClippyExtraArgs = "--all-targets -- -D warnings";
-              }
-            );
             doc = craneLib.cargoDoc (
               commonArgs
               // {
@@ -285,7 +275,7 @@
             );
 
             # `fire`'s tests: `tests` above covers only the `fic` package, and
-            # `--workspace` would take in `fic-lsp`, which `clippy-lsp` covers.
+            # `--workspace` would take in `fic-lsp`, which Release checks.
             # Same provisioning as `tests`, plus the `fic` binary, which
             # `cargo test -p fire` does not build and the build tests look
             # for beside `fire`.

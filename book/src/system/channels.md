@@ -3,7 +3,7 @@
 ```text
 ChannelDecl       ::= SyncChannelDecl | AsyncChannelDecl
 
-SyncChannelDecl   ::= 'Sync' 'Chan' ident '=' ident '-->' ident ';'?
+SyncChannelDecl   ::= 'Sync' 'Chan' ('<' Type '>')? ident '=' ident '-->' ident ';'?
 
 AsyncChannelDecl  ::= 'Async'? 'Chan' ident '=' ident '-->' ident ViaClause? ';'?
                     | 'Async'? 'Chan' ident '=' ident '<->' ident ';'?
@@ -21,21 +21,23 @@ A channel is one of two kinds:
 - a **signalling channel** carries no value: a send `c!` wakes the other
   side, and a receive `c?` waits for it;
 - a **message-passing channel** carries values of a type: a send `c!e`
-  passes the value of `e`, and a receive `c?x` binds it to `x`. Today the
-  one message-passing channel is the [buffered channel](#buffered-channels);
-  a [synchronised channel](#synchronised-channels) that passes a message
-  is planned.
+  passes the value of `e`, and a receive `c?x` binds it to `x`: the
+  [buffered channel](#buffered-channels), and the
+  [synchronised channel](#synchronised-channels) `Sync Chan<T>`.
 
 | Declaration                          | Kind            | Direction   |
 |--------------------------------------|-----------------|-------------|
 | `Chan c = a --> b;`                  | signalling      | `a` to `b`  |
 | `Chan c = a <-> b;`                  | signalling      | both ways; see [WF2](#wf2-and-bidirectional-channels) |
 | `Sync Chan c = a --> b;`             | signalling      | `a` to `b`, `a` of lower priority |
+| `Sync Chan<T> c = a --> b;`          | message passing | `a` to `b`, `a` of lower priority, a `T` per call |
 | `Chan c = a --> b via region<T>;`    | message passing | `a` to `b`, values of `T` |
 
 The `Async` keyword may be omitted — a `Chan` without a leading `Sync` is
 asynchronous. The arrow is always written: `Sync` channels and buffered
-channels take `-->` only. The trailing semicolon is optional.
+channels take `-->` only. Only a `Sync` channel names a type after `Chan`:
+`Chan<T>` on an async channel is an error, since its values go in a
+buffer, `via region<T>`. The trailing semicolon is optional.
 
 ## Fields
 
@@ -67,10 +69,10 @@ A `Sync` channel is a protected procedure call from the lower-priority
 PD to the higher: `c!` is `microkit_ppcall`, and the sender waits while
 the receiver's `@bind(microkit.protected)` process handles `c?` and runs
 to its end (see [Entry Points](../semantics/entry-points.md)). The
-sender's end is marked `pp` in the SDF. It carries no value yet, and the
-reply is empty: carrying a value is
-[#602](https://github.com/fiducia-lang/fic/issues/602), a reply
-[#625](https://github.com/fiducia-lang/fic/issues/625). The UPPAAL model
+sender's end is marked `pp` in the SDF. A `Sync Chan<T>` carries a value
+with the call (see [Synchronised channels](#synchronised-channels)); the
+reply is empty (a reply value is
+[#625](https://github.com/fiducia-lang/fic/issues/625)). The UPPAAL model
 does not cover it yet: `--emit=xta` refuses a PD that binds `protected`
 ([#355](https://github.com/fiducia-lang/fic/issues/355)).
 
@@ -127,9 +129,33 @@ index has one writer (the sender moves the tail, the receiver the head).
 
 ## Synchronised channels
 
-Planned, not yet in the language: a `Sync` channel that passes a message,
-the value carried in the protected procedure call itself, by copy
-([#602](https://github.com/fiducia-lang/fic/issues/602)).
+A `Sync Chan<T>` passes a `T` in the protected procedure call itself: `c!e`
+copies the value of `e` into the message registers and calls, and the
+receiver's `protected` process binds it with `c?x`. There is no shared
+memory and no queue: one value per call, by copy, and the sender waits until
+the receiver's process has run.
+
+```text
+struct Req { a: int32; b: int64; }
+Sync Chan<Req> ask = client --> server;
+
+// client.fi
+evt fill: r = mk.req_make();
+proc Init() { fill -> ask!r -> Skip; }
+
+// server.fi
+@bind(microkit.protected)
+proc Serve() { ask?q -> show.q -> Serve(); }
+```
+
+- **It fits in one seL4 message.** The value goes in the message registers,
+  up to seL4's `seL4_MsgMaxLength`, 120 words of 8 bytes; the kernel passes
+  the first 4 in hardware registers on AArch64 and the rest through the IPC
+  buffer. A `T` of more than 960 bytes is an error at the channel, naming its
+  size.
+- **A value both ways.** `c!e` and `c?x` are required on a `Sync Chan<T>`,
+  and rejected on a `Sync Chan` with no type, as on any channel that carries
+  no value.
 
 ## Channel events in process bodies
 

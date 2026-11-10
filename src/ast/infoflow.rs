@@ -20,8 +20,8 @@
 //! MemoryRegion public(0x1000);        // Low by default
 //! ```
 //!
-//! The labels' checking is a placeholder, still under research: today `fic`
-//! checks only that a mapping's label is at least its region's.
+//! Information-flow checking is at an initial stage, still under research:
+//! today `fic` checks only that a mapping's label is at least its region's.
 //! Language reference: [Information Flow](https://fiducia-lang.github.io/docs/lang-spec/checks/information-flow.html).
 
 use serde::{Deserialize, Serialize};

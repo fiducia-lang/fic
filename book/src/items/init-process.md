@@ -44,10 +44,9 @@ proc Init() { Skip; }
 
 The `@bind(microkit.notified)` process, in turn, must be receive-headed if it
 receives at all;
-see [Annotations](process-blocks.md#annotations-bind).
-
-> The requirement is enforced on the C / image path only. Pure
-> verification models (`--emit=xta`) do not require kernel entry points.
+see [Annotations](process-blocks.md#annotations-bind). Both are checked
+in every mode, `--emit=xta` included; see
+[Entry Points](../semantics/entry-points.md).
 
 ## Auto-emitted setvars
 

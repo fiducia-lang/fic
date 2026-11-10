@@ -1,7 +1,7 @@
 # Protection Domain Declarations
 
 ```text
-ProtectionDomainDecl ::= 'ProtectionDomain' ident '(' priority (',' irq)? (',' budget)? (',' period)? ')' ';'
+ProtectionDomainDecl ::= 'ProtectionDomain' ident '(' priority (',' irq?)? (',' budget?)? (',' period?)? ')' ';'
 priority             ::= integer_literal       // 0 ≤ p ≤ 254, enforced
 irq                  ::= integer_literal       // fits u16; range not enforced
 budget               ::= integer_literal       // microseconds, default 1000
@@ -34,8 +34,9 @@ Each `ProtectionDomain` listed in a `.fis` system file pairs with one
 - **Period** — optional, microseconds; defaults to whatever `budget` was
   set to. Setting `period > budget` produces a sub-rate scheduling policy.
 
-The trailing fields are positional: to pin only the period, both `irq`
-*and* `budget` must precede it.
+The trailing fields are positional, and any of them may be left empty to
+set a later one: `ProtectionDomain pd(100, , 500);` sets the budget with no
+IRQ, and `ProtectionDomain pd(100, , , 2000);` the period alone.
 
 ## Validation
 

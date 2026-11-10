@@ -48,13 +48,13 @@ unless `-o` says so:
 | ---- | ---------- | ----- |
 | `include/gen/types.h` | `fic`, `--check` included | the data layer as C: structs with `_Static_assert` layout checks, constants |
 | `include/gen/types.pnk` | the same, when a program imports Pancake | the same constants and structs for Pancake |
-| `build/` | `--emit=c`, `fire build`, `fire verify` | the generated C (`build/gen/`), the image and the UPPAAL model |
+| `build/` | `--emit=c`, `fire build` | the generated C (`build/gen/`), the image and the UPPAAL model |
 | `<dir>.xta`, `<dir>.dot` | `fic --emit=xta`, `--emit=dot` | the UPPAAL model and the topology graph, named after the project directory `<dir>` |
 
 Both are generated on every run and are not to be edited or committed.
 `fire clean` removes `build/` and `include/gen/`, and `include/` if that
 leaves it empty; sources are never touched.
 
-`fire` adds `fire.toml` beside the sources and a hand-written query file
-`<name>.q` for verification. Their contents, and the commands, are in the
+`fire` adds `fire.toml` beside the sources and hand-written query files
+`spec/*.q` for verification. Their contents, and the commands, are in the
 [user manual](https://fiducia-lang.github.io/docs/manual).

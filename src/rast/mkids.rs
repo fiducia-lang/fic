@@ -2,7 +2,7 @@
 //! tree is built.
 //!
 //! A PD's IRQ and the channel ends it holds share one id space, Microkit's
-//! per-PD 0..=62 (what `notified(ch)` receives), so they come from one
+//! per-PD 0..=61 (what `notified(ch)` receives), so they come from one
 //! counter per PD: every IRQ first, in PD order, then each channel's sender
 //! end and receiver end, in channel order. The ids are constants in the
 //! generated C, as the vaddrs are; nothing is patched at load time. Names
@@ -21,8 +21,9 @@ use crate::error::Diagnostic;
 
 use super::env::Names;
 
-/// The highest id Microkit gives a PD's channel or IRQ.
-const MAX_ID: u32 = 62;
+/// The highest id Microkit gives a PD's channel or IRQ: the tool's
+/// `PD_MAX_ID`, the 64 bits of a badge less the PPC and fault bits.
+const MAX_ID: u32 = 61;
 
 /// The ids [`allocate`] gave out.
 #[derive(Debug, Default)]
@@ -124,20 +125,21 @@ mod tests {
     }
 
     #[test]
-    fn a_pd_has_at_most_63_ids() {
-        // Two channels per partner: 64 ends on `a` from 33 PDs, within
-        // `PdId::MAX`.
+    fn a_pd_has_at_most_62_ids() {
+        // Two channels per partner: 62 ends on `a` from 32 PDs, ids 0..=61.
         let mut fis = String::from("ProtectionDomain a(10);\n");
-        for i in 0..32 {
+        for i in 0..31 {
             let (x, y) = (2 * i, 2 * i + 1);
             let _ = writeln!(
                 fis,
                 "ProtectionDomain b{i}(20);\nChan ch{x} = a <-> b{i};\nChan ch{y} = a <-> b{i};"
             );
         }
-        let e = built(&fis, &[]).expect_err("64 ends on a").to_string();
+        built(&fis, &[]).expect("62 ends on a");
+        fis.push_str("Chan ch62 = a <-> b0;\n");
+        let e = built(&fis, &[]).expect_err("63 ends on a").to_string();
         assert!(
-            e.contains("channel 'ch63': too many channels/IRQs for a protection domain (max 63)"),
+            e.contains("channel 'ch62': too many channels/IRQs for a protection domain (max 62)"),
             "{e}"
         );
         assert_eq!(e.matches("too many").count(), 1, "{e}");

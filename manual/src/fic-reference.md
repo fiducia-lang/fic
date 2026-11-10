@@ -119,7 +119,8 @@ emitted UPPAAL model.
 The Language Server Protocol server is a separate binary, `fic-lsp`
 (analogous to `rust-analyzer` vs `rustc`), built from the `fic-lsp`
 workspace crate and used by the editor integrations under `editors/`.
-Install it with `cargo install --path fic-lsp`; it speaks LSP on stdio.
+It ships in the release tarball beside `fic` and `fire` (see
+[Installation](installation.md#editor-support)); it speaks LSP on stdio.
 
 ## Environment variables
 

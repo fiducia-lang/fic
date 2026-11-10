@@ -4,7 +4,7 @@ A Rust implementation of the Fiducia language compiler for embedded applications
 
 ### Installation
 
-Download the pre-built binary from the [GitHub Releases](https://github.com/fiducia-lang/fic/releases) page:
+Download the pre-built binaries from the [website](https://fiducia-lang.github.io/releases/):
 
 ```bash
 # Download and extract (replace <version> and <platform> accordingly)
@@ -13,10 +13,10 @@ curl -fsSL -o fic.tar.gz \
   https://fiducia-lang.github.io/releases/v<version>/fic-<platform>-<version>.tar.gz
 tar -xzf fic.tar.gz
 
-# Move to a directory in your PATH (the tarball contains both binaries)
-sudo mv fic fire /usr/local/bin/
+# Move to a directory in your PATH (the tarball contains all three binaries)
+sudo mv fic fire fic-lsp /usr/local/bin/
 # Or for user-local installation
-mv fic fire ~/.local/bin/
+mv fic fire fic-lsp ~/.local/bin/
 
 # Verify installation — fic and fire share one toolchain version
 fic --version
@@ -177,7 +177,7 @@ plus the deploy-on-`main` workflow.
 
 Syntax highlighting, syntax-error diagnostics and hover for `.fis` and `.fi` files in VSCode and Cursor. Resolution and type errors are reported by `fic --check` and `fire build`, not yet in the editor.
 
-1. Download `fic-lsp` and `fiducia-<version>.vsix` from the [latest release](https://github.com/fiducia-lang/fic/releases).
+1. Download the tarball for your platform and `fiducia-<version>.vsix` from [fiducia-lang.github.io/releases](https://fiducia-lang.github.io/releases/); the tarball holds `fic-lsp` beside `fic` and `fire`.
 2. Install the extension:
    ```bash
    code --install-extension fiducia-<version>.vsix

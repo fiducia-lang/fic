@@ -229,6 +229,21 @@ pub(super) fn size_of(
     }
 }
 
+/// The alignment of `t` on the target: a scalar's is its size, an array's
+/// its element's, a struct's (`structs`) its largest field's.
+pub(super) fn align_of(
+    t: &TypeRef,
+    structs: &dyn Fn(StructId) -> Result<u64, String>,
+) -> Result<u64, String> {
+    match t {
+        TypeRef::Prim(p) => p.size_bytes().map(|n| n as u64).ok_or_else(|| {
+            format!("'{p}' has no fixed size \u{2014} use a sized type (e.g. int32, not int)")
+        }),
+        TypeRef::Struct(r) => structs(*r),
+        TypeRef::Array { elem, .. } => align_of(elem, structs),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

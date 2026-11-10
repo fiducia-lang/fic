@@ -570,7 +570,7 @@ mod tests {
         let ExprKind::Field { field, offset, .. } = e.kind else {
             panic!("a field");
         };
-        assert_eq!((field, offset), (1, 2));
+        assert_eq!((field, offset), (1, 4), "seq at uint32's alignment");
         rejects("evt e: w = s.nope;", "struct 'Slot' has no field 'nope'");
         rejects(
             "evt e: w = w.seq;",
@@ -611,7 +611,7 @@ mod tests {
         // fits, `uint64` otherwise, never signed.
         let e = rhs("w", "sizeof(Slot)");
         assert_eq!(e.ty, Ty::Prim(PrimitiveType::UInt32));
-        assert!(matches!(e.kind, ExprKind::Sizeof { size: 6, .. }));
+        assert!(matches!(e.kind, ExprKind::Sizeof { size: 8, .. }));
         assert_eq!(rhs("q", "sizeof(Slot)").ty, Ty::UINT);
         assert_eq!(rhs("b", "sizeof(Slot) < 8").ty, Ty::BOOL);
         rejects(

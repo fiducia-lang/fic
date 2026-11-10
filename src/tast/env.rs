@@ -122,8 +122,10 @@ pub struct Struct {
     pub name: String,
     /// Fields, in source order.
     pub fields: Vec<Field>,
-    /// Packed size in bytes.
+    /// Size in bytes, C's: padding included.
     pub size: u64,
+    /// Alignment in bytes: its largest field's.
+    pub align: u64,
     /// Byte span in its file.
     pub span: Range<usize>,
 }

@@ -44,10 +44,13 @@ const RING_BYTES: int = 64 * sizeof(Packet);
   struct (`uint32`, not `uint`), as is a struct nesting one that has none.
   An array has one length: `T[N]`, not `T[N][M]`.
 - Field names within a struct are distinct.
-- Layout is **packed**, fields in declaration order with no padding.
-  The generated headers assert it (a `_Static_assert` on each struct's
-  size in `types.h`), so a C compiler that would pad the struct differently
-  fails the build; order fields so the natural C layout is the packed one.
+- Layout is **C's** on the target, fields in declaration order: each
+  field at the next offset that is a multiple of its alignment (a scalar's
+  is its size, an array's its element's, a struct's its largest field's),
+  and the size rounded up to the struct's alignment, so `{ a: uint64;
+  b: uint16; }` is 16 bytes with `b` at 8. The generated headers assert it
+  (a `_Static_assert` on each struct's size in `types.h`), so a C compiler
+  that would lay the struct out differently fails the build.
 - Struct names are usable wherever a type is expected — variable
   declarations, [typed channel buffers](channels.md) (`via buf<Packet>`),
   and `sizeof`.

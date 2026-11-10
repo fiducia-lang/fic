@@ -62,7 +62,7 @@ fn struct_decl(
         let _ = writeln!(out, "    {f};");
     }
     out.push_str("};\n");
-    // A C ABI that pads differently from fic's packed size fails the build.
+    // A C ABI that lays the struct out differently from fic fails the build.
     if let Some(size) = size {
         let _ = writeln!(
             out,

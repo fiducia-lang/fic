@@ -1,13 +1,13 @@
 //! Typing the `.fis` declarations: each channel's payload type, each
-//! struct's packed layout, each const's folded value. Memory regions and
+//! struct's layout, each const's folded value. Memory regions and
 //! protection domains carry no type, so `TyEnv` holds `rast`'s own nodes.
 //!
 //! Consts are typed and folded in declaration order, each in its types
 //! (`fold.rs`), a forward reference being an error, with `sizeof` laying
 //! a struct out on demand against the consts folded so far. The structs
-//! left are laid out after, with the complete const table, each once;
-//! fields are packed with no padding, and a struct is acyclic by `rast`'s
-//! check.
+//! left are laid out after, with the complete const table, each once. The
+//! layout is C's on the target: each field at its natural alignment, the
+//! size rounded up to the struct's. A struct is acyclic by `rast`'s check.
 
 use std::cell::RefCell;
 
@@ -18,7 +18,7 @@ use crate::rast::{self, Env};
 use super::expr::expr;
 use super::fold::fold;
 use super::scope::{Scope, Site};
-use super::ty::{lower, size_of, Values};
+use super::ty::{align_of, lower, size_of, Values};
 use super::{Channel, Const, Field, Struct};
 
 /// Type and fold every const, in declaration order; `None` for one that
@@ -91,17 +91,27 @@ impl<'a> Layouts<'a> {
         size_of(t, values, self.env, &|id| self.size(id, values))
     }
 
+    /// The alignment of `t` against the consts folded so far.
+    fn alignof(&self, t: &TypeRef, values: &Values) -> Result<u64, String> {
+        align_of(t, &|id| self.laid_out(id, values).map(|(_, align)| align))
+    }
+
     /// The size of struct `id`, laid out now if it has not been.
     pub(super) fn size(&self, id: StructId, values: &Values) -> Result<u64, String> {
+        self.laid_out(id, values).map(|(size, _)| size)
+    }
+
+    /// Struct `id`'s size and alignment, laid out now if it has not been.
+    fn laid_out(&self, id: StructId, values: &Values) -> Result<(u64, u64), String> {
         if let Some(s) = &self.done.borrow()[id] {
-            return Ok(s.size);
+            return Ok((s.size, s.align));
         }
         let decl = &self.env.structs[id];
         let s =
             layout(decl, values, self).map_err(|_| format!("'{}' has no fixed size", decl.name))?;
-        let size = s.size;
+        let laid = (s.size, s.align);
         self.done.borrow_mut()[id] = Some(s);
-        Ok(size)
+        Ok(laid)
     }
 
     /// Lay out the rest with the complete const table; a struct with no
@@ -128,28 +138,35 @@ impl<'a> Layouts<'a> {
     }
 }
 
-/// The packed layout of `s`: each field at the sum of the sizes before it.
+/// C's layout of `s`: each field at the first offset after the one before
+/// that is a multiple of its alignment; the size rounded up to the largest.
 fn layout(s: &rast::Struct, values: &Values, layouts: &Layouts<'_>) -> Result<Struct, String> {
+    let overflow = || format!("size of '{}' overflows", s.name);
     let mut fields = Vec::with_capacity(s.fields.len());
     let mut size = 0u64;
+    let mut align = 1u64;
     for f in &s.fields {
         let field = |m: String| format!("field '{}': {m}", f.name);
         let bytes = layouts.sizeof(&f.ty, values).map_err(field)?;
+        let field_align = layouts.alignof(&f.ty, values).map_err(field)?;
         let ty = lower(&f.ty, values, layouts.env).map_err(field)?;
+        let offset = size
+            .checked_next_multiple_of(field_align)
+            .ok_or_else(overflow)?;
         fields.push(Field {
             name: f.name.clone(),
             ty,
-            offset: size,
+            offset,
             span: f.span.clone(),
         });
-        size = size
-            .checked_add(bytes)
-            .ok_or_else(|| format!("size of '{}' overflows", s.name))?;
+        size = offset.checked_add(bytes).ok_or_else(overflow)?;
+        align = align.max(field_align);
     }
     Ok(Struct {
         name: s.name.clone(),
         fields,
-        size,
+        size: size.checked_next_multiple_of(align).ok_or_else(overflow)?,
+        align,
         span: s.span.clone(),
     })
 }
@@ -232,29 +249,50 @@ mod tests {
              const RBD_COUNT: uint = 64;
              const RING_BYTES: uint = RBD_COUNT * sizeof(Header);",
         );
-        assert_eq!(size(&tenv, "Packet"), 7);
-        assert_eq!(size(&tenv, "Header"), 8);
-        assert_eq!(value(&tenv, "RING_BYTES"), ConstValue::UInt64(512));
+        // Packet: 7 bytes of fields, padded to uint32's 4; Header: Packet,
+        // then a byte, padded to 12.
+        assert_eq!(size(&tenv, "Packet"), 8);
+        assert_eq!(size(&tenv, "Header"), 12);
+        assert_eq!(value(&tenv, "RING_BYTES"), ConstValue::UInt64(768));
         assert_eq!(
             tenv.consts[ConstId::new(1)].ty,
             Ty::Prim(PrimitiveType::UInt64)
         );
     }
 
-    #[test]
-    fn fields_are_packed_at_their_offsets() {
-        let tenv =
-            system("struct Packet { id: uint32; length: uint16; flag: uint8; data: byte[4]; }");
-        let offsets: Vec<(&str, u64)> = tenv.structs[StructId::new(0)]
+    fn offsets(tenv: &TyEnv, id: usize) -> Vec<(&str, u64)> {
+        tenv.structs[StructId::new(id)]
             .fields
             .iter()
             .map(|f| (f.name.as_str(), f.offset))
-            .collect();
+            .collect()
+    }
+
+    #[test]
+    fn fields_are_at_c_offsets_and_the_size_is_padded() {
+        let tenv =
+            system("struct Packet { id: uint32; length: uint16; flag: uint8; data: byte[4]; }");
         assert_eq!(
-            offsets,
+            offsets(&tenv, 0),
             vec![("id", 0), ("length", 4), ("flag", 6), ("data", 7)]
         );
-        assert_eq!(size(&tenv, "Packet"), 11);
+        assert_eq!(size(&tenv, "Packet"), 12, "rounded up to uint32's 4");
+    }
+
+    #[test]
+    fn a_field_waits_for_its_alignment() {
+        let tenv = system(
+            "struct Inner { tag: uint8; word: uint32; }
+             struct Outer { a: uint8; b: uint64; c: uint16; codes: uint16[3]; inner: Inner; }",
+        );
+        assert_eq!(offsets(&tenv, 0), vec![("tag", 0), ("word", 4)]);
+        assert_eq!(size(&tenv, "Inner"), 8);
+        assert_eq!(
+            offsets(&tenv, 1),
+            vec![("a", 0), ("b", 8), ("c", 16), ("codes", 18), ("inner", 24)]
+        );
+        assert_eq!(size(&tenv, "Outer"), 32);
+        assert_eq!(tenv.structs[StructId::new(1)].align, 8);
     }
 
     #[test]

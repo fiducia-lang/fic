@@ -40,6 +40,8 @@
 
 use std::collections::{BTreeSet, HashSet};
 
+use anyhow::{bail, Result};
+
 use crate::ast::{ChannelKind, PrimitiveType, ProtectionDomainDecl};
 use crate::base::{BodyVarKind, PdId, StructId};
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
@@ -55,6 +57,28 @@ use super::xta::{
     Location, LocationKind, Nta, ProcLocalDecl, Template, Transition, Type, TypeDef, TypeExpr,
     VarDecl, KEYWORDS,
 };
+
+/// What the model leaves out, refused rather than verified away: a
+/// `protected` process, the receiving end of a `Sync` channel's call
+/// (#355).
+///
+/// # Errors
+///
+/// The first protection domain that binds `microkit.protected`.
+pub fn modelled(tast: &Tast, ccfg: &System) -> Result<()> {
+    match ccfg
+        .programs
+        .iter_enumerated()
+        .find(|(_, o)| o.protected.is_some())
+    {
+        Some((pd, _)) => bail!(
+            "protection domain `{}` binds `microkit.protected`, which the UPPAAL model does not \
+             cover yet (#355)",
+            tast.tenv.pds[pd].name
+        ),
+        None => Ok(()),
+    }
+}
 
 /// Transpile a typed Fiducia project and its graphs to a UPPAAL NTA.
 ///

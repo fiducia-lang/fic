@@ -2,7 +2,9 @@
 //! calls exported to C, for the backends. filib finds the channel's [`Ring`]
 //! and notifies through the platform's hooks; the image build hides all of
 //! them from foreign code. A send notifies only if the value went in (else
-//! `CoreFi`'s Loss).
+//! `CoreFi`'s Loss). A channel with no ring is never called (the backend
+//! calls only buffered channels), so calling one faults: `false` is only
+//! Loss or empty.
 
 use core::slice::{from_raw_parts, from_raw_parts_mut};
 
@@ -13,21 +15,14 @@ use crate::ring::Ring;
 pub const CHANNELS: usize = 64;
 
 /// `c!v`: enqueue `len` bytes at `src` on `ch`, and notify `ch` if they went
-/// in; `false` if lost (or `ch` has no ring).
+/// in; `false` if lost.
 ///
 /// # Safety
 /// `src` is valid for `len` bytes.
 #[export_name = "fi_send"]
 pub unsafe extern "C" fn send(ch: u32, src: *const u8, len: usize) -> bool {
-    let Some(ring) = platform::ring(ch) else {
-        return false;
-    };
     // SAFETY: the caller's contract.
-    let sent = ring.enq(unsafe { from_raw_parts(src, len) });
-    if sent {
-        platform::notify(ch);
-    }
-    sent
+    send_bytes(ch, unsafe { from_raw_parts(src, len) })
 }
 
 /// `c?x`: take the head of `ch` into `len` bytes at `dst` (`len` 0 drops
@@ -37,16 +32,26 @@ pub unsafe extern "C" fn send(ch: u32, src: *const u8, len: usize) -> bool {
 /// `dst` is valid for `len` bytes, or `len` is 0.
 #[export_name = "fi_recv"]
 pub unsafe extern "C" fn recv(ch: u32, dst: *mut u8, len: usize) -> bool {
-    let Some(ring) = platform::ring(ch) else {
-        return false;
-    };
-    let dst: &mut [u8] = if len == 0 {
-        &mut []
-    } else {
-        // SAFETY: the caller's contract.
-        unsafe { from_raw_parts_mut(dst, len) }
-    };
-    ring.deq(dst)
+    if len == 0 {
+        return recv_bytes(ch, &mut []);
+    }
+    // SAFETY: the caller's contract.
+    recv_bytes(ch, unsafe { from_raw_parts_mut(dst, len) })
+}
+
+fn send_bytes(ch: u32, src: &[u8]) -> bool {
+    let ring = platform::ring(ch).unwrap_or_else(|| platform::fault(ch));
+    let sent = ring.enq(src);
+    if sent {
+        platform::notify(ch);
+    }
+    sent
+}
+
+fn recv_bytes(ch: u32, dst: &mut [u8]) -> bool {
+    platform::ring(ch)
+        .unwrap_or_else(|| platform::fault(ch))
+        .deq(dst)
 }
 
 /// Microkit: every unit defines `fic_rings`, its rings by channel id (zero
@@ -73,6 +78,12 @@ mod platform {
     pub(super) fn notify(ch: u32) {
         // SAFETY: the unit defines it; it only signals `ch`.
         unsafe { fic_notify(ch) }
+    }
+
+    /// An undefined instruction: seL4 suspends the PD and reports the fault.
+    pub(super) fn fault(_ch: u32) -> ! {
+        // SAFETY: it only traps.
+        unsafe { core::arch::asm!("udf #0", options(noreturn)) }
     }
 }
 
@@ -102,6 +113,10 @@ mod platform {
         NOTIFIED.0.fetch_add(1, Ordering::Relaxed);
         NOTIFIED.1.store(u64::from(ch), Ordering::Relaxed);
     }
+
+    pub(super) fn fault(ch: u32) -> ! {
+        panic!("channel {ch} has no ring")
+    }
 }
 
 #[cfg(test)]
@@ -114,7 +129,7 @@ mod tests {
     use std::vec;
 
     use super::platform::{NOTIFIED, RINGS};
-    use super::{recv, send};
+    use super::{recv, recv_bytes, send, send_bytes};
     use crate::ring::{Ring, HEADER};
 
     /// One test, so nothing else notifies meanwhile.
@@ -144,11 +159,18 @@ mod tests {
             assert_eq!(u64::from_le_bytes(out), 42);
             assert!(!recv(3, out.as_mut_ptr(), 8), "empty: not enabled");
             assert!(send(3, v.as_ptr(), 8) && recv(3, null_mut(), 0), "dropped");
-            assert!(
-                !send(4, v.as_ptr(), 8) && !recv(4, null_mut(), 0),
-                "no ring"
-            );
-            assert!(!send(99, v.as_ptr(), 8), "no such channel");
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "channel 5 has no ring")]
+    fn a_channel_with_no_ring_faults() {
+        recv_bytes(5, &mut []);
+    }
+
+    #[test]
+    #[should_panic(expected = "channel 99 has no ring")]
+    fn a_channel_id_past_the_table_faults() {
+        send_bytes(99, &[0]);
     }
 }

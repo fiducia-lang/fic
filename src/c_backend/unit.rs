@@ -33,11 +33,9 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 
-use crate::ast::ChannelKind;
-use crate::base::{BodyVarKind, ChanId, DbgArg, EventId, IdVec, MappingId};
+use crate::base::{BodyVarKind, DbgArg, EventId, MappingId};
 use crate::ccfg::graph::Edge;
 use crate::ccfg::system::{Orchestration, System};
-use crate::ccfg::Ring;
 use crate::foreign::c::header::{c_decl, c_ty};
 use crate::foreign::calls::call_sites;
 use crate::foreign::{ForeignKind, ForeignLang, ForeignModules};
@@ -98,7 +96,7 @@ pub fn generate(tast: &Tast, ccfg: &System, foreign: &ForeignModules) -> Result<
             names,
             foreign,
             &ccfg.programs[id],
-            &ccfg.rings,
+            ccfg,
             data_header.as_deref(),
         )?;
         files.push(CFile {
@@ -118,30 +116,19 @@ fn pd_unit(
     view: ProgramView<'_>,
     foreign: &ForeignModules,
     orchestration: &Orchestration,
-    rings: &IdVec<ChanId, Option<Ring>>,
+    system: &System,
     data_header: Option<&str>,
 ) -> Result<String> {
     let spelling = Spelling::new(view, foreign);
     let names = CView {
         view,
         spelling: &spelling,
-        rings,
+        rings: &system.rings,
+        messages: &system.messages,
     };
     let body = view.body();
     let pd = &view.tenv.pds[view.pd];
     let files = foreign.linked(view.pd);
-    // A `Sync Chan<T>`'s value in the message registers is not lowered yet.
-    if let Some(ch) = view.tenv.chans.iter().find(|c| {
-        c.kind == ChannelKind::SyncUni
-            && c.payload.is_some()
-            && (c.sender.pd == view.pd || c.receiver.pd == view.pd)
-    }) {
-        bail!(
-            "{}: the C backend does not carry the value of `Sync Chan<T>` `{}` yet (#602)",
-            pd.name,
-            ch.name
-        );
-    }
     if orchestration.init.edges.iter().any(Edge::blocks) {
         bail!(
             "{}: the `microkit.init` process must not contain channel receives \
@@ -300,7 +287,11 @@ fn machine_state(names: CView<'_>, orchestration: &Orchestration) -> String {
             }
         }
     }
-    for (chan, binder) in binders(names, &orchestration.notified) {
+    let protected = orchestration.protected.iter();
+    for (chan, binder) in std::iter::once(&orchestration.notified)
+        .chain(protected)
+        .flat_map(|g| binders(names, g))
+    {
         let c = names.c_body_var(binder);
         if seen.insert(c.to_string()) {
             let _ = writeln!(
@@ -825,6 +816,58 @@ mod tests {
         assert!(!head.contains("fic_loc"), "{head}");
         let exit = run_case_of(server, "FIC_LOC_PROT_1");
         assert!(!exit.contains("fic_loc"), "{exit}");
+    }
+
+    /// `client` sends a `Pair` on the `Sync Chan<Pair>` `ask`: two message
+    /// registers out, and back into the binder in `protected()`.
+    #[test]
+    fn a_sync_value_goes_in_the_message_registers() {
+        let files = emit(&project(
+            "struct Pair { a: int32; b: int64; }\n\
+             ProtectionDomain client(10);\n\
+             ProtectionDomain server(20);\n\
+             Sync Chan<Pair> ask = client --> server;",
+            &[
+                (
+                    "client",
+                    "p: Pair;\n\
+                     @bind(microkit.init) proc Init() { ask!p -> Skip; }\n\
+                     @bind(microkit.notified) proc Notified() { Skip; }",
+                ),
+                (
+                    "server",
+                    "@bind(microkit.init) proc Init() { Skip; }\n\
+                     @bind(microkit.notified) proc Notified() { Skip; }\n\
+                     @bind(microkit.protected) proc Serve() { ask?q -> Serve(); }",
+                ),
+            ],
+        ))
+        .unwrap();
+        let client = unit(&files, "client.c");
+        for line in [
+            "struct Pair fic_v = p;",
+            "uint64_t fic_mr[2] = {0};",
+            "__builtin_memcpy(fic_mr, &fic_v, 16);",
+            "microkit_mr_set(0, fic_mr[0]);",
+            "microkit_mr_set(1, fic_mr[1]);",
+            "(void)microkit_ppcall((microkit_channel)ask, microkit_msginfo_new(0, 2));",
+        ] {
+            assert!(client.contains(line), "missing {line:?} in\n{client}");
+        }
+        let server = unit(&files, "server.c");
+        // The binder is a static, and protected() fills it before running.
+        assert!(
+            server.contains("static struct Pair q; /* receive binder on ask */"),
+            "{server}"
+        );
+        let entry = server.split("microkit_msginfo protected(").nth(1).unwrap();
+        for line in [
+            "fic_mr[0] = microkit_mr_get(0);",
+            "fic_mr[1] = microkit_mr_get(1);",
+            "__builtin_memcpy(&q, fic_mr, 16);",
+        ] {
+            assert!(entry.contains(line), "missing {line:?} in\n{entry}");
+        }
     }
 
     #[test]

@@ -24,7 +24,7 @@ use std::collections::HashSet;
 use std::ops::Deref;
 
 use crate::base::{BodyVarId, BodyVarKind, ChanId, IdVec, Mapping, ProcId, VarRef};
-use crate::ccfg::Ring;
+use crate::ccfg::{Message, Ring};
 use crate::foreign::ForeignModules;
 use crate::tast::{BodyVar, ProgramView};
 
@@ -208,6 +208,8 @@ pub(super) struct CView<'a> {
     pub spelling: &'a Spelling,
     /// Each channel's ring; `None` if unbuffered.
     pub rings: &'a IdVec<ChanId, Option<Ring>>,
+    /// Each channel's message; `None` unless it is a `Sync Chan<T>`.
+    pub messages: &'a IdVec<ChanId, Option<Message>>,
 }
 
 impl<'a> Deref for CView<'a> {

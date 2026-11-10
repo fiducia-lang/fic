@@ -3,6 +3,7 @@
 
 mod dbg;
 mod machine;
+mod message;
 mod names;
 mod ring;
 mod unit;

@@ -43,7 +43,7 @@ use std::collections::{BTreeSet, HashSet};
 use anyhow::{bail, Result};
 
 use crate::ast::{ChannelKind, PrimitiveType, ProtectionDomainDecl};
-use crate::base::{BodyVarKind, PdId, StructId};
+use crate::base::{BodyVarKind, ChanId, PdId, StructId};
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
 use crate::ccfg::system::{Orchestration, System};
 use crate::foreign::calls::call_sites;
@@ -52,6 +52,7 @@ use crate::tast::{Channel, Comm, Event, ProgramView, Tast, Ty, TyEnv};
 use crate::ty::value::ConstValue;
 
 use super::contract::{pancake_function, Contracts};
+use super::queue;
 use super::xta::{
     ArrayDim, DeclId, Declarator, Expr, Field, FieldInit, GlobalDecl, Initializer, Instantiation,
     Location, LocationKind, Nta, ProcLocalDecl, Template, Transition, Type, TypeDef, TypeExpr,
@@ -100,6 +101,8 @@ pub fn transpile(tast: &Tast, ccfg: &System, contracts: &ContractTable) -> Nta {
     for c in tenv.consts.iter() {
         nta.global_declarations.push(const_decl(&c.name, &c.value));
     }
+    nta.global_declarations
+        .extend(queue::decls(tenv, &ccfg.rings));
 
     // Pass 1: channels → global declarations.
     for ch in tenv.chans.iter() {
@@ -131,12 +134,7 @@ pub fn transpile(tast: &Tast, ccfg: &System, contracts: &ContractTable) -> Nta {
 /// Add the global declaration line(s) for one Fiducia channel.
 fn transpile_channel(nta: &mut Nta, tenv: &TyEnv, ch: &Channel, ch_b: &mut Template) {
     if ch.buffer.is_some() {
-        // A buffered channel is not modelled; the comment marks it in the
-        // model.
-        nta.global_declarations.push(GlobalDecl::Comment(format!(
-            "TODO: buffered chan `{}` not yet translated",
-            ch.name
-        )));
+        // Its queue is declared with the others (`queue::decls`).
         return;
     }
     match ch.kind {
@@ -278,7 +276,11 @@ fn transpile_pd(
         declarations.push(ProcLocalDecl::Fn(render.event_function(names, id)));
     }
 
-    let automaton = handler(&pd.name, orchestration, names, &render);
+    let received = queue::received(names, [&orchestration.init, &orchestration.notified]);
+    if !received.is_empty() {
+        declarations.push(queue::awake_decl());
+    }
+    let automaton = handler(&pd.name, orchestration, names, &render, &received);
 
     Template {
         name,
@@ -350,6 +352,7 @@ fn handler(
     orchestration: &Orchestration,
     names: ProgramView<'_>,
     contracts: &Contracts<'_>,
+    received: &BTreeSet<ChanId>,
 ) -> Automaton {
     let mut seen = HashSet::new();
     let mut automaton = Automaton {
@@ -363,8 +366,7 @@ fn handler(
         pd,
         Graph::Init,
         &orchestration.init,
-        names,
-        contracts,
+        (names, contracts, received),
         &mut seen,
         &mut automaton,
     );
@@ -379,8 +381,7 @@ fn handler(
         pd,
         Graph::Notified,
         &orchestration.notified,
-        names,
-        contracts,
+        (names, contracts, received),
         &mut seen,
         &mut automaton,
     );
@@ -394,13 +395,13 @@ fn handler(
     automaton
 }
 
-/// One graph's locations (in id order) and edges into `out`.
+/// One graph's locations (in id order) and edges into `out`; in the
+/// notified graph, each location with a buffered arm can park and wake.
 fn transpile_graph(
     pd: &str,
     graph: Graph,
     ccfg: &Ccfg,
-    names: ProgramView<'_>,
-    contracts: &Contracts<'_>,
+    (names, contracts, received): (ProgramView<'_>, &Contracts<'_>, &BTreeSet<ChanId>),
     seen: &mut HashSet<String>,
     out: &mut Automaton,
 ) {
@@ -411,7 +412,7 @@ fn transpile_graph(
         ids.insert(e.src);
         ids.insert(e.target);
     }
-    for l in ids {
+    for &l in &ids {
         let raw = ccfg
             .names
             .get(&l)
@@ -429,7 +430,17 @@ fn transpile_graph(
     }
     for e in &ccfg.edges {
         out.transitions
-            .push(transpile_edge(pd, graph, e, names, contracts));
+            .extend(transpile_edge(pd, graph, e, (names, contracts, received)));
+    }
+    if graph == Graph::Notified && !received.is_empty() {
+        for &l in &ids {
+            let arms = queue::buffered_arms(names, ccfg, l);
+            if !arms.is_empty() {
+                let id = location_id(pd, graph, l);
+                out.transitions
+                    .extend(queue::park_and_wake(&id, &arms, names, contracts, received));
+            }
+        }
     }
 }
 
@@ -462,29 +473,52 @@ fn location_name(
     name
 }
 
-/// One Ccfg edge as a transition: guard via [`Contracts::guard`]; `hang`
-/// and silent edges unlabelled.
+/// One Ccfg edge as its transitions: guard via [`Contracts::guard`]; `hang`
+/// and silent edges unlabelled. A buffered send is two, Send and Loss
+/// ([`queue::send`]). In a PD that receives on a buffered channel, any other
+/// receive or IRQ is a notification, so it wakes the PD.
 fn transpile_edge(
     pd: &str,
     graph: Graph,
     edge: &Edge,
-    names: ProgramView<'_>,
-    contracts: &Contracts<'_>,
-) -> Transition {
-    let (sync, update) = match &edge.label {
+    (names, contracts, received): (ProgramView<'_>, &Contracts<'_>, &BTreeSet<ChanId>),
+) -> Vec<Transition> {
+    let guard = edge
+        .guard
+        .as_ref()
+        .map(|g| contracts.guard(names, edge.process, g));
+    let at = |guard, sync, update| Transition {
+        source: location_id(pd, graph, edge.src),
+        target: location_id(pd, graph, edge.target),
+        guard,
+        sync,
+        update,
+    };
+    if let Some(Label::Event(Event::Comm(comm))) = &edge.label {
+        let (Comm::Send { chan, .. } | Comm::Recv { chan, .. }) = comm;
+        let ch = names.chan(*chan);
+        if ch.buffer.is_some() {
+            return match comm {
+                Comm::Send { .. } => queue::send(&ch.name, guard)
+                    .into_iter()
+                    .map(|(g, u)| at(Some(g), None, u))
+                    .collect(),
+                Comm::Recv { .. } => {
+                    let (g, u) = queue::recv(&ch.name, guard);
+                    vec![at(Some(g), None, Some(u))]
+                }
+            };
+        }
+    }
+    let (sync, mut update) = match &edge.label {
         None | Some(Label::Hang) => (None, None),
         Some(Label::Event(event)) => transpile_event(names, event),
     };
-    Transition {
-        source: location_id(pd, graph, edge.src),
-        target: location_id(pd, graph, edge.target),
-        guard: edge
-            .guard
-            .as_ref()
-            .map(|g| contracts.guard(names, edge.process, g)),
-        sync,
-        update,
+    if edge.blocks() && !received.is_empty() {
+        let wake = format!("{} = true", queue::AWAKE);
+        update = Some(update.map_or(wake.clone(), |u| format!("{u}, {wake}")));
     }
+    vec![at(guard, sync, update)]
 }
 
 fn silent(source: String, target: String) -> Transition {
@@ -722,7 +756,7 @@ fn upper_camel(snake: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
+    use std::collections::{BTreeSet, HashSet};
 
     use super::{handler, upper_camel, Automaton, Contracts};
 
@@ -751,7 +785,7 @@ mod tests {
         let contracts = Contracts {
             contracts: &no_contracts,
         };
-        handler("pd", orchestration, names, &contracts)
+        handler("pd", orchestration, names, &contracts, &BTreeSet::new())
     }
 
     fn is_silent(t: &Transition) -> bool {

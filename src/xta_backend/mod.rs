@@ -17,6 +17,7 @@
 
 mod contract;
 pub mod model;
+mod queue;
 pub mod xta;
 
 pub use xta::Nta;

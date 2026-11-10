@@ -1,0 +1,229 @@
+//! A buffered channel in the model (#355), at #601's abstraction: the ring as
+//! a `queue`, its length in place of the two indices, the signal word, and
+//! Microkit's pending notification; no values. A send that goes in claims the
+//! receiver's request (filib's swap); a receiver parks in one atomic step that
+//! asks again for each buffered arm it waits on, and wakes on a pending
+//! notification. Each ring holds at most [`MODEL_CAPACITY`] in the model,
+//! which is sound once #601's obligation 6 (a small N) is proved.
+
+use std::collections::BTreeSet;
+use std::iter::once;
+
+use crate::base::{ChanId, IdVec};
+use crate::ccfg::graph::{Ccfg, Edge, Label, Location};
+use crate::ccfg::Ring;
+use crate::tast::{Comm, Event, ProgramView, TyEnv};
+
+use super::contract::Contracts;
+use super::xta::{
+    DeclId, Declarator, Expr, Field, FieldInit, GlobalDecl, Initializer, ProcLocalDecl, Transition,
+    Type, TypeDef, TypeExpr, VarDecl,
+};
+
+/// A ring's capacity in the model.
+pub(super) const MODEL_CAPACITY: u64 = 3;
+
+/// A receiving PD's local: running (draining), not parked.
+pub(super) const AWAKE: &str = "awake";
+
+/// The `queue` of channel `c`.
+pub(super) fn queue(c: &str) -> String {
+    format!("q_{c}")
+}
+
+/// Microkit's pending notification on channel `c`.
+fn pend(c: &str) -> String {
+    format!("pend_{c}")
+}
+
+/// `ready(c)`: the ring holds a value.
+pub(super) fn ready(c: &str) -> String {
+    format!("{}.length > 0", queue(c))
+}
+
+/// The `queue` typedef and each buffered channel's queue and pending bit;
+/// nothing without one.
+pub(super) fn decls(tenv: &TyEnv, rings: &IdVec<ChanId, Option<Ring>>) -> Vec<GlobalDecl> {
+    let buffered: Vec<(&str, u64)> = tenv
+        .chans
+        .iter_enumerated()
+        .filter_map(|(id, ch)| {
+            let ring = rings[id].as_ref()?;
+            Some((ch.name.as_str(), ring.capacity.min(MODEL_CAPACITY)))
+        })
+        .collect();
+    let Some(cap) = buffered.iter().map(|(_, n)| *n).max() else {
+        return Vec::new();
+    };
+    let bounded = |lo: i128| {
+        TypeExpr::plain(Type::BoundedInt {
+            lo: Expr::Int(lo),
+            hi: Expr::Int(cap.into()),
+        })
+    };
+    let field = |ty, name: &str| Field {
+        ty,
+        ids: vec![Declarator::scalar(name.to_owned())],
+    };
+    let mut out = vec![GlobalDecl::Type(TypeDef {
+        ty: TypeExpr::plain(Type::Struct(vec![
+            field(bounded(0), "length"),
+            field(TypeExpr::plain(Type::Bool), "signalled"),
+            field(bounded(1), "capacity"),
+        ])),
+        ids: vec![Declarator::scalar("queue".to_owned())],
+    })];
+    let value = |e| FieldInit {
+        name: None,
+        value: Initializer::Expr(e),
+    };
+    for (c, n) in buffered {
+        // A zeroed ring: empty, and asking to be notified.
+        out.push(GlobalDecl::Var(VarDecl {
+            ty: TypeExpr::plain(Type::Named("queue".to_owned())),
+            ids: vec![DeclId {
+                decl: Declarator::scalar(queue(c)),
+                init: Some(Initializer::List(vec![
+                    value(Expr::Int(0)),
+                    value(Expr::Bool(false)),
+                    value(Expr::Int(n.into())),
+                ])),
+            }],
+        }));
+        out.push(GlobalDecl::Var(VarDecl::single(
+            TypeExpr::plain(Type::Bool),
+            pend(c),
+            None,
+        )));
+    }
+    out
+}
+
+/// `guard`, and `extra` with it.
+fn and(guard: Option<String>, extra: &str) -> String {
+    match guard {
+        Some(g) => format!("({g}) && ({extra})"),
+        None => extra.to_owned(),
+    }
+}
+
+/// A send on `c`: Send, which enqueues and claims the request, and Loss, on
+/// a full ring; complementary guards, so the template stays deterministic.
+pub(super) fn send(c: &str, guard: Option<String>) -> [(String, Option<String>); 2] {
+    let q = queue(c);
+    let p = pend(c);
+    [
+        (
+            and(guard.clone(), &format!("{q}.length < {q}.capacity")),
+            Some(format!(
+                "{q}.length = {q}.length + 1, {p} = {p} || !{q}.signalled, {q}.signalled = true"
+            )),
+        ),
+        (and(guard, &format!("{q}.length == {q}.capacity")), None),
+    ]
+}
+
+/// A receive on `c`, while the PD runs.
+pub(super) fn recv(c: &str, guard: Option<String>) -> (String, String) {
+    let q = queue(c);
+    (
+        and(guard, &format!("{AWAKE} && {}", ready(c))),
+        format!("{q}.length = {q}.length - 1"),
+    )
+}
+
+/// The buffered channel `edge` receives on, if any.
+pub(super) fn receives(names: ProgramView<'_>, edge: &Edge) -> Option<ChanId> {
+    match &edge.label {
+        Some(Label::Event(Event::Comm(Comm::Recv { chan, .. })))
+            if names.chan(*chan).buffer.is_some() =>
+        {
+            Some(*chan)
+        }
+        _ => None,
+    }
+}
+
+/// The buffered channels a program receives on, in either graph.
+pub(super) fn received(names: ProgramView<'_>, graphs: [&Ccfg; 2]) -> BTreeSet<ChanId> {
+    graphs
+        .iter()
+        .flat_map(|g| g.edges.iter())
+        .filter_map(|e| receives(names, e))
+        .collect()
+}
+
+/// `bool awake = false;`: after `init` the PD waits to be notified.
+pub(super) fn awake_decl() -> ProcLocalDecl {
+    ProcLocalDecl::Var(VarDecl::single(
+        TypeExpr::plain(Type::Bool),
+        AWAKE,
+        Some(Expr::Bool(false)),
+    ))
+}
+
+/// At location `id` of the notified graph, with buffered arms `arms`: park,
+/// when no arm is enabled, asking on each arm's channel; wake, on a pending
+/// notification on any channel in `received`, delivering them all.
+pub(super) fn park_and_wake(
+    id: &str,
+    arms: &[&Edge],
+    names: ProgramView<'_>,
+    contracts: &Contracts<'_>,
+    received: &BTreeSet<ChanId>,
+) -> [Transition; 2] {
+    let mut enabled = Vec::new();
+    let mut ask = BTreeSet::new();
+    for edge in arms {
+        let Some(chan) = receives(names, edge) else {
+            continue;
+        };
+        let c = &names.chan(chan).name;
+        let guard = edge
+            .guard
+            .as_ref()
+            .map(|g| contracts.guard(names, edge.process, g));
+        enabled.push(format!("!({})", and(guard, &ready(c))));
+        ask.insert(format!("{}.signalled = false", queue(c)));
+    }
+    let park = Transition {
+        source: id.to_owned(),
+        target: id.to_owned(),
+        guard: Some(format!("{AWAKE} && {}", enabled.join(" && "))),
+        sync: None,
+        update: Some(
+            once(format!("{AWAKE} = false"))
+                .chain(ask)
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
+    };
+    let pending: Vec<String> = received
+        .iter()
+        .map(|c| pend(&names.chan(*c).name))
+        .collect();
+    let wake = Transition {
+        source: id.to_owned(),
+        target: id.to_owned(),
+        guard: Some(format!("!{AWAKE} && ({})", pending.join(" || "))),
+        sync: None,
+        update: Some(
+            once(format!("{AWAKE} = true"))
+                .chain(pending.iter().map(|p| format!("{p} = false")))
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
+    };
+    [park, wake]
+}
+
+/// The out-edges of `l` that receive on a buffered channel.
+pub(super) fn buffered_arms<'g>(
+    names: ProgramView<'_>,
+    ccfg: &'g Ccfg,
+    l: Location,
+) -> Vec<&'g Edge> {
+    ccfg.out_edges(l)
+        .filter(|e| receives(names, e).is_some())
+        .collect()
+}

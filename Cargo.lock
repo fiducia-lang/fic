@@ -422,7 +422,7 @@ checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
 
 [[package]]
 name = "fic"
-version = "2.65.0"
+version = "2.66.0"
 dependencies = [
  "annotate-snippets",
  "anyhow",
@@ -446,7 +446,7 @@ dependencies = [
 
 [[package]]
 name = "fic-lsp"
-version = "2.65.0"
+version = "2.66.0"
 dependencies = [
  "dashmap 6.2.1",
  "fic",
@@ -456,7 +456,7 @@ dependencies = [
 
 [[package]]
 name = "filib"
-version = "2.65.0"
+version = "2.66.0"
 
 [[package]]
 name = "find-msvc-tools"
@@ -466,7 +466,7 @@ checksum = "aedcfb3409746eddb02b9e19ebda1c3394f759a152e48ee875a0844d1b955484"
 
 [[package]]
 name = "fire"
-version = "2.65.0"
+version = "2.66.0"
 dependencies = [
  "anyhow",
  "clap",

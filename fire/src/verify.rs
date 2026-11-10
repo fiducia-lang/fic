@@ -215,7 +215,7 @@ pub fn build_model(sources: &Sources, model: &Path, pretty: bool) -> Result<bool
         .and_then(|m| m.modified())
         .is_ok_and(|model_mtime| model_mtime >= sources.latest_mtime());
     if !up_to_date {
-        invoke_fic_xta(&find_fic(), &sources.src, model, pretty)?;
+        invoke_fic_xta(&find_fic(), &sources.src, &sources.include, model, pretty)?;
     }
     Ok(up_to_date)
 }

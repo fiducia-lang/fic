@@ -14,6 +14,11 @@ pub struct ProjectConfig {
 pub struct ProjectSection {
     pub name: String,
     pub src: String,
+    /// Directories searched for the headers the imported C includes, after
+    /// the project's own; `$NAME` reads the environment, a relative path is
+    /// the project directory's.
+    #[serde(default)]
+    pub include: Vec<String>,
 }
 
 /// `[run]`.

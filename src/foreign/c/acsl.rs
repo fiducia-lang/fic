@@ -311,10 +311,16 @@ fn lower_term(v: &Value) -> Result<Term> {
                 _ => bail!("uses a memory access `*p`, which is outside fic's contract subset"),
             };
             // A field of the result, `\result.f`; no other offset.
-            let offsets = field(v, "offset")?
-                .as_array()
-                .map(Vec::as_slice)
-                .unwrap_or_default();
+            // An older fic-acsl reports only `true` for an offset: refused,
+            // never read as none.
+            let offset = field(v, "offset")?;
+            if offset.as_bool() == Some(true) {
+                bail!(
+                    "uses a field or index access, which this fic-acsl build cannot describe: \
+                     rebuild the plugin"
+                );
+            }
+            let offsets = offset.as_array().map(Vec::as_slice).unwrap_or_default();
             if !offsets.is_empty() && base != Term::RetVal {
                 bail!(
                     "uses a field or index of a parameter, which is outside fic's contract subset"
@@ -577,10 +583,10 @@ mod tests {
         json!({"node": "TConst", "const": {"kind": "Integer", "value": n.to_string()}})
     }
     fn var(name: &str) -> Value {
-        json!({"node": "TLval", "host": {"kind": "TVar", "name": name}, "offset": false})
+        json!({"node": "TLval", "host": {"kind": "TVar", "name": name}, "offset": []})
     }
     fn result() -> Value {
-        json!({"node": "TLval", "host": {"kind": "TResult"}, "offset": false})
+        json!({"node": "TLval", "host": {"kind": "TResult"}, "offset": []})
     }
     fn promote(t: Value) -> Value {
         json!({"node": "TCast", "implicit": true, "term": t})
@@ -747,6 +753,32 @@ mod tests {
             c.impurity.as_deref(),
             Some("it has no `assigns` clause, so it may write anything")
         );
+    }
+
+    /// `\result.origin`: a field chain on the result. An index, or a field of
+    /// a parameter, is outside the subset.
+    #[test]
+    fn a_field_of_the_result_is_read() {
+        let field =
+            |host: Value, offset: Value| json!({"node": "TLval", "host": host, "offset": offset});
+        let origin = json!([{"kind": "TField", "name": "origin"}]);
+        assert_eq!(
+            lower_term(&field(json!({"kind": "TResult"}), origin.clone())).unwrap(),
+            Term::Field {
+                base: Box::new(Term::RetVal),
+                name: "origin".into()
+            }
+        );
+        let of_param = field(json!({"kind": "TVar", "name": "f"}), origin);
+        let err = lower_term(&of_param).unwrap_err().to_string();
+        assert!(err.contains("a field or index of a parameter"), "{err}");
+        let old = lower_term(&field(json!({"kind": "TResult"}), json!(true))).unwrap_err();
+        assert!(old.to_string().contains("rebuild the plugin"), "{old}");
+        let index = json!([{"kind": "TIndex", "term": int(0)}]);
+        let err = lower_term(&field(json!({"kind": "TResult"}), index))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("an index access"), "{err}");
     }
 
     #[test]

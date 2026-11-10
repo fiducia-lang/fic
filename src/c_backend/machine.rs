@@ -39,7 +39,7 @@ use crate::tast::{self, BodyVar, Comm, Event, Ty};
 
 use super::dbg::message;
 use super::names::CView;
-use super::ring;
+use super::{message, ring};
 use crate::foreign::c::header::c_ty;
 
 /// `text` as a C string literal.
@@ -279,6 +279,10 @@ fn action(names: CView<'_>, process: ProcId, event: &Event) -> String {
                 }
                 _ => "0".to_string(),
             };
+            if let (Some(ty), Some(e), Some(m)) = (payload, expr, message::of(names, *chan)) {
+                let val = edge_expr(names, process, e);
+                return message::send(names, *chan, m, ty, &val, is_scalar(ty));
+            }
             if names.view.chan(*chan).kind == ChannelKind::SyncUni {
                 return format!(
                     "fic_trace(FIC_EV_SEND, {channel}, {val});\n\
@@ -450,17 +454,24 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
 pub(super) fn protected_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
     let mut arms = String::new();
     for edge in ccfg.out_edges(ccfg.init) {
-        let Some(Label::Event(Event::Comm(Comm::Recv { chan, .. }))) = &edge.label else {
+        let Some(Label::Event(Event::Comm(Comm::Recv { chan, binder, .. }))) = &edge.label else {
             unreachable!("wfcheck: the protected head is Sync receives");
         };
         let channel = names.c_chan(*chan);
+        let take = message::of(names, *chan).map_or_else(String::new, |m| {
+            let var = binder
+                .map(|b| names.c_body_var(&names.view.body().processes[edge.process].body_vars[b]));
+            message::recv(m, var.as_deref())
+        });
         let _ = writeln!(
             arms,
             "    if (ch == (microkit_channel){channel}) {{\n\
+             {}\
              \x20       fic_trace(FIC_EV_RECV, {channel}, 0);\n\
              \x20       fic_run({});\n\
              \x20       return microkit_msginfo_new(0, 0);\n\
              \x20   }}",
+            indent(&take, 2),
             member(Graph::Protected, edge.target)
         );
     }

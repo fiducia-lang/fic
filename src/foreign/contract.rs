@@ -270,11 +270,9 @@ fn field_value(clause: &Term) -> Option<(String, Term)> {
     else {
         return None;
     };
-    let (field, e) = match (lhs.as_ref(), rhs.as_ref()) {
-        (f @ Term::Field { .. }, e) | (e, f @ Term::Field { .. }) => (f, e),
-        _ => return None,
-    };
-    let Term::Field { base, name } = field else {
+    let ((Term::Field { base, name }, e) | (e, Term::Field { base, name })) =
+        (lhs.as_ref(), rhs.as_ref())
+    else {
         return None;
     };
     (**base == Term::RetVal && !e.mentions_retval()).then(|| (name.clone(), e.clone()))

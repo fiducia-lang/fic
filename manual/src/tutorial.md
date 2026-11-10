@@ -27,15 +27,18 @@ demo/datadiode/
 ├── eth_outer.fi     the Low NIC's PD
 ├── dd.fi            the diode PD
 ├── eth_inner.fi     the High NIC's PD
-├── include/         the C headers the .fi files import
-├── src/             their C sources: eth.c, util.c, virtio_net.c
+├── include/         the C headers: eth.h, which the .fi files import, and
+│                    the util.h and virtio_net.h it builds on
+├── src/             the C sources: eth.c, util.c, virtio_net.c
 ├── spec/            the queries fire verify checks
 └── inject.py        the host side: sends frames, checks what comes out
 ```
 
 Each protection domain (PD) declared in the `.fis` has a `.fi` of the same
-name: `dd.fi` implements the PD `dd`. A `.fi` imports C headers; each
-`include/x.h` is linked with its `src/x.c`.
+name: `dd.fi` implements the PD `dd`. A `.fi` imports the C headers it
+calls; each `include/x.h` is linked with its `src/x.c`. The project's other
+C goes into one archive, from which each PD links what its C calls: `eth.c`
+calls `util.c` and `virtio_net.c`, which no `.fi` imports.
 
 `fire.toml` names the project and says how to run it. Its `[run]` section
 is the QEMU command line: an AArch64 `virt` board and two virtio-net NICs
@@ -180,8 +183,6 @@ then processes.
 
 ```text
 import "include/eth.h" as eth;
-import "include/util.h" as util;
-import "include/virtio_net.h" as vio;
 
 Low Mapping vwin(virtio_window, 0x2_000_000, "rw", false);
 Low Mapping dma(outer_dma, 0x2_400_000, "rw", false);

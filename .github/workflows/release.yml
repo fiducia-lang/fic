@@ -186,14 +186,13 @@ jobs:
   # website so users can download and try the toolchain without source access.
   publish-website:
     name: Publish binaries to website
-    needs: [resolve-tag, build]
+    needs: [resolve-tag, build, vsix]
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download binary artifacts
+      - name: Download artifacts
         uses: actions/download-artifact@v8
         with:
-          pattern: fic-*
           path: artifacts
 
       - name: Stage downloads
@@ -202,7 +201,7 @@ jobs:
           PAGES_TOKEN: ${{ secrets.PAGES_TOKEN }}
         run: |
           mkdir -p "site/${TAG}"
-          cp artifacts/*/*.tar.gz "site/${TAG}/"
+          cp artifacts/*/*.tar.gz artifacts/*/*.vsix "site/${TAG}/"
           ls -l "site/${TAG}/"
 
           # Pages has no directory listings — generate releases/index.html
@@ -213,7 +212,7 @@ jobs:
             echo '<!DOCTYPE html><html><head><meta charset="utf-8">'
             echo '<title>Fiducia releases</title></head><body>'
             echo '<h1>Fiducia toolchain releases</h1>'
-            echo '<p>Each version ships <code>fic</code> and <code>fire</code> in one tarball per platform. See the <a href="/docs/manual/installation.html">installation guide</a>.</p>'
+            echo '<p>Each version ships <code>fic</code>, <code>fire</code> and <code>fic-lsp</code> in one tarball per platform, and the VS Code extension as a <code>.vsix</code>. See the <a href="/docs/manual/installation.html">installation guide</a>.</p>'
             for d in $(ls -d site/v* site-repo/releases/v* 2>/dev/null | xargs -n1 basename | sort -u -rV); do
               echo "<h2>${d}</h2><ul>"
               for f in $(ls "site/${d}" 2>/dev/null; ls "site-repo/releases/${d}" 2>/dev/null | grep -v index.html); do

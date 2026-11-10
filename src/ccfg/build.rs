@@ -26,6 +26,7 @@ pub fn build(tast: &Tast) -> Result<System> {
             Ok(Orchestration {
                 init: to_ccfg(body, entries.init),
                 notified: to_ccfg(body, entries.notified),
+                protected: entries.protected.map(|p| to_ccfg(body, p)),
             })
         })
         .collect::<Result<_>>()?;

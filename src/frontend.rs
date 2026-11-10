@@ -264,7 +264,8 @@ pub fn front_end(
     // Every PD is a Microkit PD: its program binds both kernel entry
     // points, whatever else it does.
     for (pd, body) in tast.bodies.iter_enumerated() {
-        EntryPoints::resolve(&tast.tenv.pds[pd].name, &body.entries)?;
+        EntryPoints::resolve(&tast.tenv.pds[pd].name, &body.entries)?
+            .check_protected(&tast.tenv, pd)?;
     }
     eprintln!("  \u{2713} Bound the kernel entry points of every protection domain");
 

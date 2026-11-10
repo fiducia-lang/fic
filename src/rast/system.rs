@@ -22,7 +22,7 @@ use crate::base::{Buffer, ChannelEnd, Composition, Idx, Mapping, PdId};
 use crate::base::{ChanId, ConstId, Endpoint, MrId, StructId, TypeRef, VarRef};
 use crate::error::Diagnostic;
 
-use super::env::{type_ref, Names};
+use super::env::{array_len, type_ref, Names};
 use super::mkids::Ids;
 use super::validation;
 use super::{Channel, Env};
@@ -123,7 +123,12 @@ fn channel(
                 .get(b.region.as_str())
                 .ok_or_else(|| format!("memory region '{}' is not declared", b.region))?;
             let payload = type_ref(&b.payload, names)?;
-            Ok(Some((region, payload)))
+            let capacity = b
+                .capacity
+                .as_ref()
+                .map(|n| array_len(n, names))
+                .transpose()?;
+            Ok(Some((region, payload, capacity)))
         })()
         .map_err(|m: String| (m, ch.span.clone())),
     };
@@ -139,7 +144,7 @@ fn channel(
         pd: receiver,
         id: receiver_id,
     };
-    let buffer = buffer.map(|(region, payload)| {
+    let buffer = buffer.map(|(region, payload, capacity)| {
         let decl = &env.mrs[region];
         let mapping = |end: ChannelEnd| Mapping {
             pd: end.pd,
@@ -158,6 +163,7 @@ fn channel(
         Buffer {
             region,
             payload,
+            capacity,
             sender: env.mappings.push(at_sender),
             receiver: env.mappings.push(at_receiver),
         }

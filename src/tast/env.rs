@@ -97,6 +97,8 @@ pub struct Channel {
     pub payload: Option<Ty>,
     /// The shared buffer: its region and its two mappings.
     pub buffer: Option<Buffer>,
+    /// The declared capacity, folded; `None`: as many slots as fit.
+    pub capacity: Option<u64>,
     /// Byte span in the `.fis`.
     pub span: Range<usize>,
 }

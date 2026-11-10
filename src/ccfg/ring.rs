@@ -41,7 +41,7 @@ pub fn rings(tenv: &TyEnv) -> Result<IdVec<ChanId, Option<Ring>>, Diagnostics> {
             let (Some(buffer), Some(payload)) = (&ch.buffer, &ch.payload) else {
                 return None;
             };
-            ring(tenv, buffer.region, payload)
+            ring(tenv, buffer.region, payload, ch.capacity)
                 .map_err(|m| {
                     errors.push(Diagnostic::at(
                         format!("channel '{}': {m}", ch.name),
@@ -59,7 +59,7 @@ pub fn rings(tenv: &TyEnv) -> Result<IdVec<ChanId, Option<Ring>>, Diagnostics> {
     }
 }
 
-fn ring(tenv: &TyEnv, region: MrId, payload: &Ty) -> Result<Ring, String> {
+fn ring(tenv: &TyEnv, region: MrId, payload: &Ty, declared: Option<u64>) -> Result<Ring, String> {
     let name = named(tenv, payload);
     let slot_size = bytes(tenv, payload);
     if slot_size == 0 {
@@ -76,14 +76,38 @@ fn ring(tenv: &TyEnv, region: MrId, payload: &Ty) -> Result<Ring, String> {
             region.name
         ));
     }
-    if capacity > MAX_CAPACITY {
+    let Some(declared) = declared else {
+        if capacity > MAX_CAPACITY {
+            return Err(format!(
+                "region '{}' holds {capacity} slots of '{name}', more than a ring's {MAX_CAPACITY}",
+                region.name
+            ));
+        }
+        return Ok(Ring {
+            capacity,
+            slot_size,
+        });
+    };
+    if declared == 0 || declared > MAX_CAPACITY {
         return Err(format!(
-            "region '{}' holds {capacity} slots of '{name}', more than a ring's {MAX_CAPACITY}",
+            "capacity {declared}: a ring holds 1 to {MAX_CAPACITY} values"
+        ));
+    }
+    if declared > capacity {
+        let needed = declared
+            .checked_mul(slot_size)
+            .and_then(|b| b.checked_add(HEADER))
+            .map_or_else(
+                || "more than fits in memory".to_owned(),
+                |b| format!("{b:#x} bytes"),
+            );
+        return Err(format!(
+            "capacity {declared}: region '{}' ({size:#x} bytes) holds {capacity} slots of '{name}' ({slot_size} bytes) after the ring's {HEADER}-byte header; {declared} need {needed}",
             region.name
         ));
     }
     Ok(Ring {
-        capacity,
+        capacity: declared,
         slot_size,
     })
 }
@@ -170,6 +194,36 @@ mod tests {
                 "{payload}"
             );
         }
+    }
+
+    #[test]
+    fn a_declared_capacity_is_the_ring_s() {
+        assert_eq!(
+            ring_of(&system("0x1000", "uint64, 100")),
+            Ring {
+                capacity: 100,
+                slot_size: 8
+            }
+        );
+        let fis = "const N: int = 7;
+             MemoryRegion ring(0x1000);
+             ProtectionDomain a(10);
+             ProtectionDomain b(20);
+             Chan c = a --> b via ring<uint64, N>;";
+        assert_eq!(ring_of(fis).capacity, 7);
+        // Exactly what fits.
+        assert_eq!(ring_of(&system("0x1000", "uint64, 510")).capacity, 510);
+    }
+
+    #[test]
+    fn a_declared_capacity_must_fit_and_hold_one() {
+        let e = rejected(&system("0x1000", "uint64, 511"));
+        assert!(
+            e.contains("channel 'c': capacity 511: region 'ring' (0x1000 bytes) holds 510 slots of 'uint64' (8 bytes) after the ring's 16-byte header; 511 need 0x1008 bytes"),
+            "{e}"
+        );
+        let e = rejected(&system("0x1000", "uint64, 0"));
+        assert!(e.contains("capacity 0: a ring holds 1 to"), "{e}");
     }
 
     #[test]

@@ -11,7 +11,7 @@ use serde::Serialize;
 use crate::ast::{Permission, SecurityLabel};
 
 use super::id::{MappingId, MrId, PdId, ProcId};
-use super::types::TypeRef;
+use super::types::{ArrayLen, TypeRef};
 
 /// One end of a channel.
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -42,6 +42,8 @@ pub struct Buffer {
     pub region: MrId,
     /// The payload type, `Σ(c)`.
     pub payload: TypeRef,
+    /// The declared capacity, `<T, N>`; `None`: as many slots as fit.
+    pub capacity: Option<ArrayLen>,
     /// Its mapping in the sender's protection domain.
     pub sender: MappingId,
     /// Its mapping in the receiver's protection domain.

@@ -66,7 +66,7 @@ pub fn parse(input: &mut Input<'_>) -> PResult<Type> {
 }
 
 /// Parse a fixed-size array length: an integer literal or a `const` name.
-fn array_size(input: &mut Input<'_>) -> PResult<ArraySize> {
+pub(super) fn array_size(input: &mut Input<'_>) -> PResult<ArraySize> {
     alt((
         dec_uint.map(ArraySize::Lit),
         identifier.map(|name: &str| ArraySize::Named(name.to_string())),

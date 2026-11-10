@@ -1,88 +1,64 @@
-const NUM_CLIENTS:int = 1;
-const QUEUE_CAPACITY:int = 1;
-const ETH_QUEUE_CAPACITY:int = NUM_CLIENTS*QUEUE_CAPACITY;
-const ROUNDS: int = 2;
+// sDDF's echo server (au-ts/sddf examples/echo_server), its network
+// subsystem on fic's channels: one virtio-net NIC, the driver, the rx and tx
+// virtualisers, the rx copier and one client that echoes. Each sDDF queue
+// is a channel; its ring and its signalling protocol are fic's.
 
-struct Queue {
-    head:uint16;
-    tail:uint16;
-    buffer: uint16[1];
-    active: uint16[1];
-    signalled: uint16;
-    init_done: uint16;
+// Buffers in each pool (sDDF's echo server has 512); fewer than half the
+// virtq's 512 descriptors, so a virtq is never full.
+const NUM_BUFFERS: int = 64;
+
+// sDDF's net_buff_desc_t without `oid`: an io address between the driver and
+// the virtualisers, an offset into the client's region beyond them. `pad`
+// makes C's trailing padding explicit: fic lays structs out packed (#360).
+struct Buf {
+    io_or_offset: uint64;
+    len: uint16;
+    pad: uint16[3];
 }
 
-struct Virtq {
-    avail_head:uint16;
-    avail_tail:uint16;
-    avail: uint16[1];
-    avail_active: uint16[1];
+// The NIC: QEMU virt's virtio-mmio slots 24..31; the one -device sits in
+// slot 31, IRQ 48 + 31.
+MemoryRegion virtio_window(0x1000, 0x1000, 0xa003000);
 
-    used_head:uint16;
-    used_tail:uint16;
-    used: uint16[1];
-    used_active: uint16[1];
-}
+// The driver's virtqs and virtio-net headers (sDDF's HW_RING_SIZE).
+MemoryRegion hw_ring(0x200000, 0x200000);
 
-Low MemoryRegion virtio_rx_client0(0x100000);
-// Low MemoryRegion virtio_rx_client1(0x100000);
-Low MemoryRegion virtio_tx_client0(0x100000, 0x5fdf0000);
-// Low MemoryRegion virtio_tx_client1(0x100000, 0x5fcf0000);
+// Frame buffers, 64 of 2 KiB each (sDDF's NET_BUFFER_SIZE). The NIC writes
+// rx_dma and reads client_tx, so both are one large page: contiguous.
+MemoryRegion rx_dma(0x200000, 0x200000);
+MemoryRegion client_tx(0x200000, 0x200000);
+MemoryRegion client_rx(0x20000);
 
-Low MemoryRegion queue_txvirt_eth_active(0x5000);
-Low MemoryRegion queue_eth_txvirt_free(0x5000);
-Low MemoryRegion queue_eth_rxvirt_active(0x3000);
-Low MemoryRegion queue_rxvirt_eth_free(0x3000);
+// One page per queue: 255 descriptors after the ring's header.
+MemoryRegion q_drv_rx_active(0x1000);
+MemoryRegion q_drv_rx_free(0x1000);
+MemoryRegion q_drv_tx_active(0x1000);
+MemoryRegion q_drv_tx_free(0x1000);
+MemoryRegion q_copy_rx_active(0x1000);
+MemoryRegion q_copy_rx_free(0x1000);
+MemoryRegion q_cli_rx_active(0x1000);
+MemoryRegion q_cli_rx_free(0x1000);
+MemoryRegion q_cli_tx_active(0x1000);
+MemoryRegion q_cli_tx_free(0x1000);
 
-Low MemoryRegion queue_client0_txvirt_active(0x3000);
-//Low MemoryRegion queue_client1_txvirt_active(0x3000);
-
-Low MemoryRegion queue_txvirt_client0_free(0x3000);
-//Low MemoryRegion queue_txvirt_client1_free(0x3000);
-
-Low MemoryRegion queue_rxvirt_copy0_active(0x3000);
-//Low MemoryRegion queue_rxvirt_copy1_active(0x3000);
-
-Low MemoryRegion queue_copy0_rxvirt_free(0x3000);
-//Low MemoryRegion queue_copy1_rxvirt_free(0x3000);
-
-Low MemoryRegion queue_client0_copy0_free(0x3000);
-//Low MemoryRegion queue_client1_copy1_free(0x3000);
-
-Low MemoryRegion queue_copy0_client0_active(0x3000);
-//Low MemoryRegion queue_copy1_client1_active(0x3000);
-
-Low MemoryRegion data_client0_rx(0x3000);
-Low MemoryRegion data_client0_tx(0x3000);
-// Low MemoryRegion data_client1_rx(0x3000);
-// Low MemoryRegion data_client1_tx(0x3000);
-
-Low MemoryRegion data_rx_device(0x3000);
-
-Low MemoryRegion data_copy0_client0(0x3000); 
-// Low MemoryRegion data_copy1_client1(0x3000);
-
-// ProtectionDomain name(priority, irq)
-ProtectionDomain device(102, 97);
-ProtectionDomain eth_driver(101);
-ProtectionDomain virt_rx(99);
-ProtectionDomain virt_tx(100); 
+// Priorities as sDDF's meta.py orders them.
+ProtectionDomain eth_driver(101, 79);
+ProtectionDomain net_virt_rx(99);
+ProtectionDomain net_virt_tx(100);
 ProtectionDomain copy(98);
 ProtectionDomain client(97);
 
+// Active queues carry frames toward their consumer; free queues return
+// the buffers, so every pair is a cycle (WF2 is skipped in fire.toml).
+Chan drv_rx_active = eth_driver --> net_virt_rx via q_drv_rx_active<Buf>;
+Chan drv_rx_free = net_virt_rx --> eth_driver via q_drv_rx_free<Buf>;
+Chan drv_tx_active = net_virt_tx --> eth_driver via q_drv_tx_active<Buf>;
+Chan drv_tx_free = eth_driver --> net_virt_tx via q_drv_tx_free<Buf>;
+Chan copy_rx_active = net_virt_rx --> copy via q_copy_rx_active<Buf>;
+Chan copy_rx_free = copy --> net_virt_rx via q_copy_rx_free<Buf>;
+Chan cli_rx_active = copy --> client via q_cli_rx_active<Buf>;
+Chan cli_rx_free = client --> copy via q_cli_rx_free<Buf>;
+Chan cli_tx_active = client --> net_virt_tx via q_cli_tx_active<Buf>;
+Chan cli_tx_free = net_virt_tx --> client via q_cli_tx_free<Buf>;
 
-Chan dev_eth_irq = device --> eth_driver; 
-Chan eth_dev_irq = eth_driver --> device;
-Chan txvirt_eth_active = virt_tx --> eth_driver;
-Chan eth_txvirt_free = eth_driver --> virt_tx;
-Chan eth_rxvirt_active = eth_driver --> virt_rx;
-Chan rxvirt_eth_free = virt_rx --> eth_driver;
-Chan client_txvirt_active = client --> virt_tx;
-Chan txvirt_client_free = virt_tx --> client;
-Chan rxvirt_copy_active = virt_rx --> copy;
-Chan copy_rxvirt_free = copy --> virt_rx;
-Chan client_copy_free = client --> copy;
-Chan copy_client_active = copy --> client;
-
-
-System = device ||| eth_driver ||| virt_rx ||| virt_tx ||| copy ||| client;
+System = eth_driver ||| net_virt_rx ||| net_virt_tx ||| copy ||| client;

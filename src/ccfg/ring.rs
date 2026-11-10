@@ -12,8 +12,8 @@ use crate::tast::{Ty, TyEnv};
 pub const HEADER: u64 = 16;
 
 /// filib's `ring::MAX_CAPACITY`, the same for every ring: the indices are
-/// `u32` and run mod 2N, so 2N fits a `u32`. The region bounds a ring
-/// separately, to ⌊(size − [`HEADER`]) / sizeof(T)⌋ slots.
+/// `u32` and run mod 2N, so 2N fits a `u32`. A ring holds at most what fits
+/// in its region, ⌊(size − [`HEADER`]) / sizeof(T)⌋, capped at this.
 pub const MAX_CAPACITY: u64 = (1 << 31) - 1;
 
 /// An `Address` on `AArch64`.
@@ -71,45 +71,20 @@ fn ring(tenv: &TyEnv, region: MrId, payload: &Ty, declared: Option<u64>) -> Resu
     }
     let region = &tenv.mrs[region];
     let size = region.size.value();
-    let capacity = size.saturating_sub(HEADER) / slot_size;
-    if capacity == 0 {
-        return Err(format!(
-            "region '{}' ({size:#x} bytes) holds no slot of '{name}' ({slot_size} bytes) after the ring's {HEADER}-byte header",
-            region.name
-        ));
-    }
-    let Some(declared) = declared else {
-        if capacity > MAX_CAPACITY {
-            return Err(format!(
-                "region '{}' holds {capacity} slots of '{name}', more than a ring's {MAX_CAPACITY}",
-                region.name
-            ));
-        }
-        return Ok(Ring {
-            capacity,
-            slot_size,
+    // What fits, capped by the index width: the one limit a capacity meets.
+    let fit = (size.saturating_sub(HEADER) / slot_size).min(MAX_CAPACITY);
+    let capacity = declared.unwrap_or(fit);
+    if capacity == 0 || capacity > fit {
+        let r = &region.name;
+        let header = format!("after the ring's {HEADER}-byte header");
+        return Err(if fit == 0 {
+            format!("region '{r}' ({size:#x} bytes) holds no slot of '{name}' ({slot_size} bytes) {header}")
+        } else {
+            format!("capacity {capacity}: region '{r}' ({size:#x} bytes) holds 1 to {fit} slots of '{name}' ({slot_size} bytes) {header}")
         });
-    };
-    if declared == 0 || declared > MAX_CAPACITY {
-        return Err(format!(
-            "capacity {declared}: a ring holds 1 to {MAX_CAPACITY} values"
-        ));
-    }
-    if declared > capacity {
-        let needed = declared
-            .checked_mul(slot_size)
-            .and_then(|b| b.checked_add(HEADER))
-            .map_or_else(
-                || "more than fits in memory".to_owned(),
-                |b| format!("{b:#x} bytes"),
-            );
-        return Err(format!(
-            "capacity {declared}: region '{}' ({size:#x} bytes) holds {capacity} slots of '{name}' ({slot_size} bytes) after the ring's {HEADER}-byte header; {declared} need {needed}",
-            region.name
-        ));
     }
     Ok(Ring {
-        capacity: declared,
+        capacity,
         slot_size,
     })
 }
@@ -219,13 +194,13 @@ mod tests {
 
     #[test]
     fn a_declared_capacity_must_fit_and_hold_one() {
-        let e = rejected(&system("0x1000", "uint64, 511"));
-        assert!(
-            e.contains("channel 'c': capacity 511: region 'ring' (0x1000 bytes) holds 510 slots of 'uint64' (8 bytes) after the ring's 16-byte header; 511 need 0x1008 bytes"),
-            "{e}"
-        );
-        let e = rejected(&system("0x1000", "uint64, 0"));
-        assert!(e.contains("capacity 0: a ring holds 1 to"), "{e}");
+        for n in [511, 0] {
+            let e = rejected(&system("0x1000", &format!("uint64, {n}")));
+            assert!(
+                e.contains(&format!("channel 'c': capacity {n}: region 'ring' (0x1000 bytes) holds 1 to 510 slots of 'uint64' (8 bytes) after the ring's 16-byte header")),
+                "{e}"
+            );
+        }
     }
 
     #[test]
@@ -252,11 +227,10 @@ mod tests {
     }
 
     #[test]
-    fn a_ring_of_more_than_the_cap_is_reported() {
-        let e = rejected(&system("0x100000000, 0x200000", "byte"));
-        assert!(
-            e.contains("channel 'c': region 'ring' holds 4294967280 slots of 'uint8', more than a ring's 2147483647"),
-            "{e}"
-        );
+    fn a_ring_holds_at_most_the_cap_whatever_fits() {
+        let huge = "0x100000000, 0x200000";
+        assert_eq!(ring_of(&system(huge, "byte")).capacity, MAX_CAPACITY);
+        let e = rejected(&system(huge, &format!("byte, {}", MAX_CAPACITY + 1)));
+        assert!(e.contains("holds 1 to 2147483647 slots of 'uint8'"), "{e}");
     }
 }

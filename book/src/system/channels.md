@@ -100,7 +100,8 @@ index has one writer (the sender moves the tail, the receiver the head).
   word, then N slots of `T`, packed. N is the channel's capacity:
   `via r<T, N>` declares it (a literal or a const), and it must be at
   least 1 and fit in the region after the header, else an error at the
-  channel; without it, N = ⌊(size − 16) / sizeof(T)⌋, as many as fit.
+  channel; without it, N = ⌊(size − 16) / sizeof(T)⌋, as many as fit. Either
+  way N is at most 2³¹ − 1, the indices' bound.
 - **Order.** Values are received in the order they were sent, each once.
 - **Send, `c!e`.** Copies the value of `e` into the next slot, and
   notifies the receiver if the receiver asked. A send to a full ring is

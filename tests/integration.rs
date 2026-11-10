@@ -457,7 +457,7 @@ fn test_emit_xta_refuses_protected() {
     assert!(!output.status.success(), "{stderr}");
     assert!(
         stderr.contains(
-            "`server` binds `microkit.protected`, which the UPPAAL model does not cover yet (#355)"
+            "`server` binds `microkit.protected`, which the UPPAAL model does not cover yet (#602)"
         ),
         "{stderr}"
     );

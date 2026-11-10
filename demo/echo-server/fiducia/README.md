@@ -99,5 +99,6 @@ stall: client 1 answered 3 of 3 pings while client 0 stalled; client 0 echoed 51
 RESULT: PASS
 ```
 
-`fire verify` cannot check it yet: the UPPAAL model does not translate
-buffered channels (#355).
+`fire build --target=xta` writes its UPPAAL model, buffered channels
+included, but the echo server has no queries yet, so `fire verify` has
+nothing to check.

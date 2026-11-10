@@ -3,6 +3,53 @@
 #include "util.h"
 #include "virtio_net.h"
 
+/* fic's runtime supplies it: a PD has no libc. */
+void *memcpy(void *dst, const void *src, size_t n);
+
+#define ETHERTYPE_IPV4 0x0800
+#define ETHERTYPE_ARP 0x0806
+
+#define PACKED __attribute__((packed))
+
+struct eth_header {
+    uint8_t dest_mac[6];
+    uint8_t src_mac[6];
+    uint16_t ethertype;
+    uint8_t payload[];
+} PACKED;
+
+struct arp {
+    uint16_t htype;
+    uint16_t ptype;
+    uint8_t hlen;
+    uint8_t plen;
+    uint16_t oper;
+    uint8_t sha[6];
+    uint8_t spa[4];
+    uint8_t tha[6];
+    uint8_t tpa[4];
+} PACKED;
+
+struct ip {
+    uint8_t ver_ihl;
+    uint8_t tos;
+    uint16_t len;
+    uint16_t ident;
+    uint16_t flags_frag;
+    uint8_t ttl;
+    uint8_t protocol;
+    uint16_t checksum;
+    uint8_t source_address[4];
+    uint8_t dest_address[4];
+} PACKED;
+
+struct icmp {
+    uint8_t type;
+    uint8_t code;
+    uint16_t checksum;
+    uint16_t rest_of_header;
+} PACKED;
+
 extern uintptr_t vwin_vaddr;
 extern uintptr_t dma_vaddr;
 
@@ -52,7 +99,7 @@ struct Frame eth_frame(void)
 {
     struct Frame f;
     f.len = cur_len;
-    mycpy(f.data, cur, cur_len);
+    memcpy(f.data, cur, cur_len);
     return f;
 }
 
@@ -60,7 +107,7 @@ uint16_t eth_make_reply(void)
 {
     uint16_t len = cur_len;
     struct eth_header *hdr = (struct eth_header *)cur;
-    mycpy(scratch, cur, len);
+    memcpy(scratch, cur, len);
 
     struct eth_header *reply = (struct eth_header *)scratch;
     set_mac(reply->dest_mac, hdr->src_mac);

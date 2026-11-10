@@ -1,6 +1,6 @@
 //! A buffered channel's ring in its region, as filib lays it out
 //! (`filib/src/ring.rs`): a [`HEADER`] of the two published indices, then
-//! as many slots of the payload's size as fit, at most [`MAX_SLOTS`]. The
+//! as many slots of the payload's size as fit, at most [`MAX_CAPACITY`]. The
 //! ring is sized here, where the payload's size is known, so a channel
 //! whose region holds no slot is an error at the channel, and the C
 //! backend emits each end's ring from these numbers, at least one slot.
@@ -16,22 +16,22 @@ use super::ty::{size_of, Values};
 /// filib's `ring::HEADER`: the bytes before the first slot.
 pub const HEADER: u64 = 8;
 
-/// filib's `ring::MAX_SLOTS`: the indices, `0..2N`, fit a `u32`.
-pub const MAX_SLOTS: u64 = (1 << 31) - 1;
+/// filib's `ring::MAX_CAPACITY`: the indices, `0..2N`, fit a `u32`.
+pub const MAX_CAPACITY: u64 = (1 << 31) - 1;
 
-/// A buffered channel's ring: `slots` slots of `slot` bytes after the
+/// A buffered channel's ring: `capacity` slots of `slot` bytes after the
 /// header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Ring {
-    /// `N`, at least one.
-    pub slots: u64,
+    /// `N`, how many values it holds: at least one.
+    pub capacity: u64,
     /// A slot's bytes, the payload's size, at least one.
     pub slot: u64,
 }
 
 /// The ring of `buffer` in its region. An error is the payload with no
 /// fixed size or no bytes, or the region too small for one slot or large
-/// enough for more than [`MAX_SLOTS`].
+/// enough for more than [`MAX_CAPACITY`].
 pub(super) fn ring(
     buffer: &Buffer,
     env: &Env,
@@ -51,20 +51,20 @@ pub(super) fn ring(
     }
     let region = &env.mrs[buffer.region];
     let size = region.size.value();
-    let slots = size.saturating_sub(HEADER) / slot;
-    if slots == 0 {
+    let capacity = size.saturating_sub(HEADER) / slot;
+    if capacity == 0 {
         return Err(format!(
             "region '{}' ({size:#x} bytes) holds no slot of '{payload}' ({slot} bytes) after the ring's {HEADER}-byte header",
             region.name
         ));
     }
-    if slots > MAX_SLOTS {
+    if capacity > MAX_CAPACITY {
         return Err(format!(
-            "region '{}' holds {slots} slots of '{payload}', more than a ring's {MAX_SLOTS}",
+            "region '{}' holds {capacity} slots of '{payload}', more than a ring's {MAX_CAPACITY}",
             region.name
         ));
     }
-    Ok(Ring { slots, slot })
+    Ok(Ring { capacity, slot })
 }
 
 #[cfg(test)]
@@ -98,7 +98,7 @@ mod tests {
     #[test]
     fn the_header_and_the_cap_are_filibs() {
         assert_eq!(HEADER, filib::ring::HEADER as u64);
-        assert_eq!(MAX_SLOTS, u64::from(filib::ring::MAX_SLOTS));
+        assert_eq!(MAX_CAPACITY, u64::from(filib::ring::MAX_CAPACITY));
     }
 
     /// datadiode's `Slot` in its 2 MiB region: every byte after the header
@@ -108,14 +108,14 @@ mod tests {
         assert_eq!(
             ring_of(&system("0x200000, 0x200000", "Slot")),
             Ring {
-                slots: (0x20_0000 - 8) / 12,
+                capacity: (0x20_0000 - 8) / 12,
                 slot: 12
             }
         );
         assert_eq!(
             ring_of(&system("0x1000", "uint64")),
             Ring {
-                slots: 511,
+                capacity: 511,
                 slot: 8
             }
         );

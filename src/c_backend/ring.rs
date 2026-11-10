@@ -20,7 +20,7 @@ pub(crate) const RING_CALLS: [&str; 4] = ["fi_enq", "fi_deq", "fi_is_full", "fi_
 /// filib's `Ring` (`#[repr(C)]`) and its calls.
 const DECLS: &str = "\
 /* A buffered channel's ring (filib): a value in and out by copy. */
-struct fi_ring { void *base_address; uint32_t capacity; size_t slot; };
+struct fi_ring { void *base_address; uint32_t capacity; size_t slot_size; };
 bool fi_enq(const struct fi_ring *r, const void *src, size_t len);
 bool fi_deq(const struct fi_ring *r, void *dst, size_t len);
 bool fi_is_empty(const struct fi_ring *r);
@@ -64,7 +64,7 @@ pub(super) fn decls(names: CView<'_>, rings: &IdVec<ChanId, Option<Ring>>) -> St
             ring_of(names, chan),
             m.vaddr,
             ring.capacity,
-            ring.slot,
+            ring.slot_size,
             m.name
         );
     }

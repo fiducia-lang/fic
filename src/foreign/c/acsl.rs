@@ -304,15 +304,31 @@ fn lower_term(v: &Value) -> Result<Term> {
             }
         }
         "TLval" => {
-            if field(v, "offset")?.as_bool() == Some(true) {
-                bail!("uses a field or index access, which is outside fic's contract subset");
-            }
             let host = field(v, "host")?;
-            match text_field(host, "kind")? {
+            let base = match text_field(host, "kind")? {
                 "TVar" => Term::Param(text_field(host, "name")?.to_string()),
                 "TResult" => Term::RetVal,
                 _ => bail!("uses a memory access `*p`, which is outside fic's contract subset"),
+            };
+            // A field of the result, `\result.f`; no other offset.
+            let offsets = field(v, "offset")?
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            if !offsets.is_empty() && base != Term::RetVal {
+                bail!(
+                    "uses a field or index of a parameter, which is outside fic's contract subset"
+                );
             }
+            offsets.iter().try_fold(base, |base, offset| {
+                if text_field(offset, "kind")? != "TField" {
+                    bail!("uses an index access, which is outside fic's contract subset");
+                }
+                Ok(Term::Field {
+                    base: Box::new(base),
+                    name: text_field(offset, "name")?.to_string(),
+                })
+            })?
         }
         "TUnOp" => {
             let op = match text_field(v, "op")? {
@@ -537,6 +553,7 @@ mod tests {
             Term::Bool(b) => b.to_string(),
             Term::Param(name) => name.clone(),
             Term::RetVal => r"\result".to_string(),
+            Term::Field { base, name } => format!("{}.{name}", shape(base)),
             Term::Old(inner) => shape(inner),
             Term::Unary { op, operand } => {
                 let sym = match op {

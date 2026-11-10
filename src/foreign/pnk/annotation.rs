@@ -258,6 +258,7 @@ mod tests {
             Term::Bool(b) => b.to_string(),
             Term::Param(name) => name.clone(),
             Term::RetVal => "retval".to_string(),
+            Term::Field { base, name } => format!("{}.{name}", shape(base)),
             Term::Old(inner) => shape(inner),
             Term::Unary { op, operand } => {
                 let sym = match op {

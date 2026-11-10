@@ -99,6 +99,13 @@ pub enum Term {
     Param(String),
     /// The function's return value (`retval` in Viper, `\result` in ACSL).
     RetVal,
+    /// `base.name`: a field of the return value (`\result.origin`).
+    Field {
+        /// The struct value.
+        base: Box<Term>,
+        /// The field's name.
+        name: String,
+    },
     /// `old(t)`: the value at entry. Parameters are immutable from the
     /// caller's point of view, so `old(p)` means `p`.
     Old(Box<Term>),
@@ -143,7 +150,9 @@ impl Term {
     fn children(&self) -> impl Iterator<Item = &Term> {
         let (a, b, c) = match self {
             Term::Int(_) | Term::Bool(_) | Term::Param(_) | Term::RetVal => (None, None, None),
-            Term::Old(t) | Term::Unary { operand: t, .. } => (Some(&**t), None, None),
+            Term::Old(t) | Term::Unary { operand: t, .. } | Term::Field { base: t, .. } => {
+                (Some(&**t), None, None)
+            }
             Term::Binary { lhs, rhs, .. } => (Some(&**lhs), Some(&**rhs), None),
             Term::Ternary { cond, then, els } => (Some(&**cond), Some(&**then), Some(&**els)),
         };
@@ -194,6 +203,9 @@ pub struct FnContract {
     /// Why calling the function has a side effect, from the reader; `None`
     /// when none was found.
     pub impurity: Option<String>,
+    /// Each field of a struct result fixed by an `ensures \result.f == E`,
+    /// `E` free of the result, in clause order.
+    pub fields: Vec<(String, Term)>,
 }
 
 impl FnContract {
@@ -220,6 +232,7 @@ impl FnContract {
             );
         }
 
+        let fields = ensures.iter().filter_map(field_value).collect();
         let mut retval = None;
         for clause in &ensures {
             let Some(rhs) = deterministic_rhs(clause) else {
@@ -242,8 +255,29 @@ impl FnContract {
             ensures,
             retval,
             impurity,
+            fields,
         })
     }
+}
+
+/// `\result.f == E` or `E == \result.f`, `E` free of the result → `(f, E)`.
+fn field_value(clause: &Term) -> Option<(String, Term)> {
+    let Term::Binary {
+        op: BinOp::Eq,
+        lhs,
+        rhs,
+    } = clause
+    else {
+        return None;
+    };
+    let (field, e) = match (lhs.as_ref(), rhs.as_ref()) {
+        (f @ Term::Field { .. }, e) | (e, f @ Term::Field { .. }) => (f, e),
+        _ => return None,
+    };
+    let Term::Field { base, name } = field else {
+        return None;
+    };
+    (**base == Term::RetVal && !e.mentions_retval()).then(|| (name.clone(), e.clone()))
 }
 
 impl FnContract {
@@ -498,6 +532,25 @@ mod tests {
     }
 
     #[test]
+    fn a_result_field_fixed_by_ensures_is_collected() {
+        let origin = || Term::Field {
+            base: Box::new(Term::RetVal),
+            name: "origin".into(),
+        };
+        let c = FnContract::from_clauses(
+            ForeignLang::C,
+            "eth_frame".into(),
+            vec!["nth".into()],
+            Vec::new(),
+            vec![Term::binary("==", origin(), Term::Param("nth".into()))],
+            None,
+        )
+        .expect("contract builds");
+        assert_eq!(c.fields, [("origin".to_owned(), Term::Param("nth".into()))]);
+        assert!(c.retval.is_none() && c.result_range().is_none());
+    }
+
+    #[test]
     fn two_retval_equalities_are_rejected() {
         let err = FnContract::from_clauses(
             ForeignLang::Pancake,
@@ -540,6 +593,7 @@ mod tests {
             ensures: Vec::new(),
             retval: None,
             impurity: None,
+            fields: Vec::new(),
         };
         let f = FfnId::new;
         let mut table = ContractTable::default();

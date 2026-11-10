@@ -73,6 +73,8 @@ fn a_buffered_channel_is_a_queue_capped_at_three() {
     let text = model(FIS).to_string();
     assert!(text.contains("} queue;"), "{text}");
     assert!(text.contains("queue q_c = { 0, false, 3 };"), "{text}");
+    // Its values beside it, head first.
+    assert!(text.contains("int q_c_val[3];"), "{text}");
     assert!(text.contains("bool pend_c;"), "{text}");
     // A ring declared smaller keeps its capacity.
     let small = model(&FIS.replace("r<uint64>", "r<uint64, 2>")).to_string();
@@ -83,7 +85,7 @@ fn a_buffered_channel_is_a_queue_capped_at_three() {
 fn a_send_is_send_or_loss_and_claims_the_request() {
     let nta = model(FIS);
     let tx = labels(template(&nta, "Tx"));
-    assert!(tx.contains(&"q_c.length < q_c.capacity | q_c.length = q_c.length + 1, pend_c = pend_c || !q_c.signalled, q_c.signalled = true".to_owned()), "{tx:?}");
+    assert!(tx.contains(&"q_c.length < q_c.capacity | q_c_val[q_c.length] = 1, q_c.length = q_c.length + 1, pend_c = pend_c || !q_c.signalled, q_c.signalled = true".to_owned()), "{tx:?}");
     assert!(
         tx.contains(&"q_c.length == q_c.capacity | ".to_owned()),
         "{tx:?}"
@@ -97,7 +99,8 @@ fn a_receiver_takes_while_awake_parks_asking_and_wakes_on_pend() {
     assert!(rx.to_string().contains("bool awake = false;"), "{rx}");
     let rx = labels(rx);
     for expected in [
-        "awake && q_c.length > 0 | q_c.length = q_c.length - 1",
+        // The head into the binder, the rest shifted down.
+        "awake && q_c.length > 0 | v = q_c_val[0], q_c_val[0] = q_c_val[1], q_c_val[1] = q_c_val[2], q_c.length = q_c.length - 1",
         "awake && !(q_c.length > 0) | awake = false, q_c.signalled = false",
         "!awake && (pend_c) | awake = true, pend_c = false",
     ] {
@@ -147,10 +150,21 @@ fn a_ranged_contract_is_chosen_on_the_edge() {
         "{text}"
     );
     assert!(text.contains("assign poll(fic_r0, fic_r1);"), "{text}");
+    // eth_frame's contract fixes the frame's origin; the rest is opaque.
     assert!(
-        text.contains("// frame = eth_frame(): opaque, left unchanged"),
+        text.contains(
+            "// frame = eth_frame(): opaque, left unchanged but for its contract's fields"
+        ),
         "{text}"
     );
+    assert!(text.contains("(frame).origin = ORIGIN_OUTER;"), "{text}");
+    // The Frame the model keeps: no `data` array; its values travel in o2d.
+    assert!(
+        text.contains("    int len;\n    int origin;\n} Frame;"),
+        "{text}"
+    );
+    assert!(!text.contains("int data"), "{text}");
+    assert!(text.contains("Frame q_o2d_val[3];"), "{text}");
     // The NIC's IRQ as seL4 handles it: the Environment raises it while it
     // is unmasked, masking it; eth_outer takes it, and its ack unmasks it.
     for expected in [

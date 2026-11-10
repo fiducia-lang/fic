@@ -12,7 +12,7 @@ High Mapping dma(inner_dma, 0x2_400_000, "rw", false);
 // The slot the NIC came up in, or negative if it did not.
 nic: int;
 
-evt setup: nic = eth.eth_setup(0);
+evt setup: nic = eth.eth_setup(0, dma.paddr);
 
 evt nic_up: dbg("virtio-net up on slot ", nic);
 

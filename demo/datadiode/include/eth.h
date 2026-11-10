@@ -9,7 +9,7 @@
 
 /* Bring up the `nth` virtio-net device in the shared MMIO window: the
  * slot it is in, or negative if it did not come up. */
-int64_t eth_setup(int nth);
+int64_t eth_setup(int nth, uintptr_t dma_paddr);
 
 /* Read-and-acknowledge the device interrupt (once per notification). */
 void eth_clear_irq(void);

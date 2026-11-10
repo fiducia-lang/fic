@@ -20,7 +20,7 @@ frame: Frame;
 // The slot the NIC came up in, or negative if it did not.
 nic: int;
 
-evt setup: nic = eth.eth_setup(1);
+evt setup: nic = eth.eth_setup(1, dma.paddr);
 
 evt nic_up: dbg("virtio-net up on slot ", nic);
 

@@ -3,11 +3,8 @@
 #include "util.h"
 #include "virtio_net.h"
 
-/* The loader patches `_paddr` only if the symbol exists, so it is
- * defined here. */
 extern uintptr_t vwin_vaddr;
 extern uintptr_t dma_vaddr;
-uintptr_t dma_paddr;
 
 static uint8_t cur[VIRTIO_NET_BUF_SIZE];
 static uint16_t cur_len;
@@ -15,7 +12,7 @@ static int cur_kind;
 
 static uint8_t scratch[VIRTIO_NET_BUF_SIZE];
 
-int64_t eth_setup(int nth)
+int64_t eth_setup(int nth, uintptr_t dma_paddr)
 {
     return virtio_net_up(vwin_vaddr, (unsigned)nth, dma_vaddr, dma_paddr);
 }

@@ -1,23 +1,25 @@
 //! A buffered channel in the model (#355), at #601's abstraction: the ring as
 //! a `queue`, its length in place of the two indices, the signal word, and
-//! Microkit's pending notification; no values. A send that goes in claims the
+//! Microkit's pending notification; its values beside it, `q_c_val`, slot 0
+//! the head, shifted down on a receive (no indices). A send that goes in claims the
 //! receiver's request (filib's swap); a receiver parks in one atomic step that
 //! asks again for each buffered arm it waits on, and wakes on a pending
 //! notification. Each ring holds at most [`MODEL_CAPACITY`] in the model,
 //! which is sound once #601's obligation 6 (a small N) is proved.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::iter::once;
 
 use crate::base::{ChanId, IdVec};
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location};
 use crate::ccfg::Ring;
-use crate::tast::{Comm, Event, ProgramView, TyEnv};
+use crate::tast::{Comm, Event, ProgramView, Ty, TyEnv};
 
 use super::contract::Contracts;
+use super::model::uppaal_type;
 use super::xta::{
-    DeclId, Declarator, Expr, Field, FieldInit, GlobalDecl, Initializer, ProcLocalDecl, Transition,
-    Type, TypeDef, TypeExpr, VarDecl,
+    ArrayDim, DeclId, Declarator, Expr, Field, FieldInit, GlobalDecl, Initializer, ProcLocalDecl,
+    Transition, Type, TypeDef, TypeExpr, VarDecl,
 };
 
 /// A ring's capacity in the model.
@@ -29,6 +31,11 @@ pub(super) const AWAKE: &str = "awake";
 /// The `queue` of channel `c`.
 pub(super) fn queue(c: &str) -> String {
     format!("q_{c}")
+}
+
+/// The values in channel `c`'s queue, its head first.
+fn values(c: &str) -> String {
+    format!("q_{c}_val")
 }
 
 /// Microkit's pending notification on channel `c`.
@@ -44,15 +51,21 @@ pub(super) fn ready(c: &str) -> String {
 /// The `queue` typedef and each buffered channel's queue and pending bit;
 /// nothing without one.
 pub(super) fn decls(tenv: &TyEnv, rings: &IdVec<ChanId, Option<Ring>>) -> Vec<GlobalDecl> {
-    let buffered: Vec<(&str, u64)> = tenv
+    let buffered: Vec<(&str, u64, Option<&Ty>)> = tenv
         .chans
         .iter_enumerated()
         .filter_map(|(id, ch)| {
             let ring = rings[id].as_ref()?;
-            Some((ch.name.as_str(), ring.capacity.min(MODEL_CAPACITY)))
+            let n = ring.capacity.min(MODEL_CAPACITY);
+            // An array value has no model type.
+            let payload = ch
+                .payload
+                .as_ref()
+                .filter(|t| !matches!(t, Ty::Array { .. }));
+            Some((ch.name.as_str(), n, payload))
         })
         .collect();
-    let Some(cap) = buffered.iter().map(|(_, n)| *n).max() else {
+    let Some(cap) = buffered.iter().map(|(_, n, _)| *n).max() else {
         return Vec::new();
     };
     let bounded = |lo: i128| {
@@ -77,7 +90,7 @@ pub(super) fn decls(tenv: &TyEnv, rings: &IdVec<ChanId, Option<Ring>>) -> Vec<Gl
         name: None,
         value: Initializer::Expr(e),
     };
-    for (c, n) in buffered {
+    for (c, n, payload) in buffered {
         // A zeroed ring: empty, and asking to be notified.
         out.push(GlobalDecl::Var(VarDecl {
             ty: TypeExpr::plain(Type::Named("queue".to_owned())),
@@ -95,6 +108,18 @@ pub(super) fn decls(tenv: &TyEnv, rings: &IdVec<ChanId, Option<Ring>>) -> Vec<Gl
             pend(c),
             None,
         )));
+        if let Some(t) = payload {
+            out.push(GlobalDecl::Var(VarDecl {
+                ty: TypeExpr::plain(uppaal_type(tenv, t)),
+                ids: vec![DeclId {
+                    decl: Declarator {
+                        name: values(c),
+                        array: vec![ArrayDim::Size(Expr::Int(n.into()))],
+                    },
+                    init: None,
+                }],
+            }));
+        }
     }
     out
 }
@@ -107,29 +132,55 @@ fn and(guard: Option<String>, extra: &str) -> String {
     }
 }
 
-/// A send on `c`: Send, which enqueues and claims the request, and Loss, on
-/// a full ring; complementary guards, so the template stays deterministic.
-pub(super) fn send(c: &str, guard: Option<String>) -> [(String, Option<String>); 2] {
+/// A send of `value` on `c`: Send, which enqueues it and claims the
+/// request, and Loss, on a full ring; complementary guards, so the template
+/// stays deterministic.
+pub(super) fn send(
+    c: &str,
+    guard: Option<String>,
+    value: Option<String>,
+) -> [(String, Option<String>); 2] {
     let q = queue(c);
     let p = pend(c);
+    let store = value.map_or_else(String::new, |v| {
+        format!("{}[{q}.length] = {v}, ", values(c))
+    });
     [
         (
             and(guard.clone(), &format!("{q}.length < {q}.capacity")),
             Some(format!(
-                "{q}.length = {q}.length + 1, {p} = {p} || !{q}.signalled, {q}.signalled = true"
+                "{store}{q}.length = {q}.length + 1, {p} = {p} || !{q}.signalled, {q}.signalled = true"
             )),
         ),
         (and(guard, &format!("{q}.length == {q}.capacity")), None),
     ]
 }
 
-/// A receive on `c`, while the PD runs.
-pub(super) fn recv(c: &str, guard: Option<String>) -> (String, String) {
+/// A receive on `c`, of `n` slots, into `binder` if it has one and the
+/// queue holds values: the head taken, the rest shifted down.
+pub(super) fn recv(
+    c: &str,
+    guard: Option<String>,
+    binder: Option<&str>,
+    n: u64,
+) -> (String, String) {
     let q = queue(c);
+    let v = values(c);
+    let mut update = Vec::new();
+    if let Some(x) = binder {
+        update.push(format!("{x} = {v}[0]"));
+        update.extend((1..n).map(|i| format!("{v}[{}] = {v}[{i}]", i - 1)));
+    }
+    update.push(format!("{q}.length = {q}.length - 1"));
     (
         and(guard, &format!("{AWAKE} && {}", ready(c))),
-        format!("{q}.length = {q}.length - 1"),
+        update.join(", "),
     )
+}
+
+/// Channel `c`'s capacity in the model.
+pub(super) fn capacity(ring: &Ring) -> u64 {
+    ring.capacity.min(MODEL_CAPACITY)
 }
 
 /// The buffered channel `edge` receives on, if any.
@@ -144,13 +195,32 @@ pub(super) fn receives(names: ProgramView<'_>, edge: &Edge) -> Option<ChanId> {
     }
 }
 
-/// The buffered channels a program receives on, in either graph.
-pub(super) fn received(names: ProgramView<'_>, graphs: [&Ccfg; 2]) -> BTreeSet<ChanId> {
-    graphs
-        .iter()
-        .flat_map(|g| g.edges.iter())
-        .filter_map(|e| receives(names, e))
-        .collect()
+/// What a program's model needs of the buffered channels.
+pub(super) struct Buffered {
+    /// The ones it receives on, in either graph.
+    pub(super) received: BTreeSet<ChanId>,
+    /// Each one's capacity in the model.
+    pub(super) capacity: BTreeMap<ChanId, u64>,
+}
+
+impl Buffered {
+    pub(super) fn of(
+        names: ProgramView<'_>,
+        graphs: [&Ccfg; 2],
+        rings: &IdVec<ChanId, Option<Ring>>,
+    ) -> Self {
+        Self {
+            received: graphs
+                .iter()
+                .flat_map(|g| g.edges.iter())
+                .filter_map(|e| receives(names, e))
+                .collect(),
+            capacity: rings
+                .iter_enumerated()
+                .filter_map(|(c, r)| Some((c, capacity(r.as_ref()?))))
+                .collect(),
+        }
+    }
 }
 
 /// `bool awake = false;`: after `init` the PD waits to be notified.

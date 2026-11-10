@@ -11,7 +11,7 @@ use std::process::Command;
 use fic::ccfg::build;
 use fic::foreign::ForeignModules;
 use fic::frontend::{data_layer, front_end};
-use fic::wfcheck::check_graphs;
+use fic::wfcheck::{check_graphs, check_protected};
 
 use common::{fic_bin, project};
 
@@ -429,6 +429,102 @@ fn too_many_conditions_is_not_a_proof() {
     assert!(!found.is_empty(), "expected a diagnostic");
     assert!(
         found.iter().all(|m| m.contains("too many conditions")),
+        "{found:?}"
+    );
+}
+
+// ── Where a Sync channel is received ────────────────────────────────
+
+/// `q` calls `p` on the `Sync` channels `s` and `t`, and notifies it on `c`.
+const SYNC: &str = "ProtectionDomain p(100);\nProtectionDomain q(50);\n\
+    Sync Chan s = q --> p;\nSync Chan t = q --> p;\nChan c = q --> p;";
+
+/// [`check_protected`]'s messages on `p`, whose `notified` is `notified`
+/// and whose `protected` is `protected`.
+fn protected(notified: &str, protected: &str) -> Vec<String> {
+    let fi = format!(
+        "{INIT}@bind(microkit.notified) proc Notified() {{ {notified} }}\n\
+         @bind(microkit.protected) proc Serve() {{ {protected} }}\n{DECLS}"
+    );
+    let rawast = project(SYNC, &[("p", &fi)]);
+    let (env, tenv) = data_layer(&rawast).expect("data layer");
+    let tast = front_end(&rawast, &mut ForeignModules::new(), env, tenv).expect("front end");
+    let system = build(&tast).expect("graphs");
+    match check_protected(&tast, &system) {
+        Ok(()) => Vec::new(),
+        Err(found) => found.0.iter().map(|d| d.message().to_owned()).collect(),
+    }
+}
+
+#[test]
+fn a_protected_head_of_sync_receives_passes() {
+    for body in [
+        "s? -> a -> Skip;",
+        "s? -> Serve();",
+        "s? -> a -> Skip [] t? -> e -> Skip;",
+        "s? -> ([g] a -> Skip default e -> Skip);",
+    ] {
+        assert_eq!(
+            protected("c? -> Notified();", body),
+            Vec::<String>::new(),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn protected_must_be_receive_headed_on_sync_channels() {
+    for body in [
+        "a -> s? -> Skip;",
+        "[g] s? -> Skip;",
+        "c? -> Skip;",
+        "s? -> Skip [] a -> Skip;",
+    ] {
+        let found = protected("c? -> Notified();", body);
+        assert!(
+            found
+                .iter()
+                .any(|m| m.contains("`Serve` bound to `microkit.protected` is not receive-headed")),
+            "{body}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn protected_receives_each_sync_channel_once() {
+    let found = protected("c? -> Notified();", "s? -> a -> Skip [] s? -> e -> Skip;");
+    assert!(
+        found
+            .iter()
+            .any(|m| m.contains("two branches of the protected head receive on `s?`")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn protected_runs_to_completion() {
+    for body in [
+        "s? -> c? -> Skip;",
+        "s? -> t? -> Skip;",
+        "s? -> irq?5 -> Skip;",
+    ] {
+        let found = protected("c? -> Notified();", body);
+        assert!(
+            found
+                .iter()
+                .any(|m| m.contains("after the head of `microkit.protected`")),
+            "{body}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_sync_channel_is_received_only_in_protected() {
+    let found = protected("s? -> Notified() [] c? -> Notified();", "t? -> Skip;");
+    assert!(
+        found
+            .iter()
+            .any(|m| m.contains("`s?` receives a `Sync` channel outside `microkit.protected`")),
         "{found:?}"
     );
 }

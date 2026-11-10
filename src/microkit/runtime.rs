@@ -1,6 +1,7 @@
 //! filib in a PD's link, embedded in fic ([`FILIB`]). The unit is linked
 //! with filib first and the ring calls made local ([`core`]), so a driver or
-//! Pancake object that calls one fails to link; `fi_dbg_*` stays global.
+//! Pancake object that calls one fails to link; `fi_dbg_*` stays global, and
+//! so do C's memory routines ([`LIBC`]), which a PD has no libc for.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -9,6 +10,9 @@ use std::process::Command;
 use anyhow::{bail, Context, Result};
 
 use crate::c_backend::HIDDEN;
+
+/// What a PD's C may call of libc: compiler-builtins' routines in filib.
+pub const LIBC: [&str; 5] = ["memcpy", "memmove", "memset", "memcmp", "bcmp"];
 
 /// `filib` as `build.rs` built it.
 const FILIB: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libfilib.a"));
@@ -20,13 +24,14 @@ pub(super) fn write_filib(out_dir: &Path) -> Result<PathBuf> {
     Ok(lib)
 }
 
-/// `ld -r` of the unit and filib, then `objcopy --localize-symbol` on the
-/// ring calls.
+/// `ld -r` of the unit and filib, keeping [`LIBC`], then `objcopy
+/// --localize-symbol` on the ring calls.
 pub(super) fn core(unit: &Path, filib: &Path, ld: &Path) -> Result<PathBuf> {
     let core = unit.with_extension("core.o");
     let linked = Command::new(ld)
         .arg("-r")
         .args(["-u", HIDDEN[0]])
+        .args(LIBC.iter().flat_map(|f| ["-u", f]))
         .arg(unit)
         .arg(filib)
         .arg("-o")

@@ -1,0 +1,2 @@
+// A PD named like the C file it imports, which calls C's memory routines.
+ProtectionDomain copy(100);

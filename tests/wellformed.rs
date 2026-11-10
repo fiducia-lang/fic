@@ -80,7 +80,12 @@ const INIT: &str = "@bind(microkit.init) proc Init() { Skip; }\n";
 /// The graph findings on program `p`, as diagnostics. `q` has the least
 /// program, whose head is `Skip`: its own finding, left out.
 fn graph_findings(fi: &str) -> Vec<(String, Option<String>)> {
-    let rawast = project(PD, &[("p", fi)]);
+    graph_findings_in(PD, fi)
+}
+
+/// [`graph_findings`] on the system `pd`.
+fn graph_findings_in(pd: &str, fi: &str) -> Vec<(String, Option<String>)> {
+    let rawast = project(pd, &[("p", fi)]);
     let (env, tenv) = data_layer(&rawast).expect("data layer");
     let tast = front_end(&rawast, &mut ForeignModules::new(), env, tenv).expect("front end");
     let system = build(&tast).expect("graphs");
@@ -327,6 +332,23 @@ fn a_receive_outside_the_head_is_found() {
             .count(),
         2
     );
+}
+
+/// A buffered receive off the head tests its ring, which the generated
+/// `notified` does on every pass: not a finding, where a signal is.
+#[test]
+fn a_buffered_receive_off_the_head_is_not_found() {
+    let pd = "struct V { n: uint32; }\nMemoryRegion r(0x1000);\n\
+        ProtectionDomain p(100);\nProtectionDomain q(101);\n\
+        Chan c = q --> p;\nChan d = q --> p via r<V>;";
+    let fi = |body: &str| {
+        format!("{INIT}@bind(microkit.notified) proc Notified() {{ {body} }}\n{DECLS}")
+    };
+    let found = graph_findings_in(pd, &fi("c? -> d?v -> Notified();"));
+    assert!(found.is_empty(), "{found:?}");
+    let found = graph_findings_in(pd, &fi("d?v -> c? -> Notified();"));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].0.contains("(`c?…`)"), "{found:?}");
 }
 
 #[test]

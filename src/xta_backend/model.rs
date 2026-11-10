@@ -747,7 +747,7 @@ mod tests {
         @bind(microkit.init)
         proc Init() { Skip; }
         @bind(microkit.notified)
-        proc Notified() { a -> Notified(); }
+        proc Notified() { a -> Skip; }
     ";
 
     #[test]
@@ -768,6 +768,17 @@ mod tests {
         let back = edges(&a, "pd_notified_1", "pd_notified_0");
         assert_eq!(back.len(), 1);
         assert!(is_silent(back[0]));
+    }
+
+    /// A reference to the entry process is a back-edge to its head, with
+    /// no pass through the exit.
+    #[test]
+    fn notified_self_reference_loops_to_head() {
+        let a = automaton(&LOOP.replace("a -> Skip;", "a -> Notified();"));
+        let fired = edges(&a, "pd_notified_0", "pd_notified_0");
+        assert_eq!(fired.len(), 1);
+        assert_eq!(fired[0].update.as_deref(), Some("a()"));
+        assert!(edges(&a, "pd_notified_0", "pd_notified_1").is_empty());
     }
 
     #[test]
@@ -840,22 +851,21 @@ mod tests {
             }
             ",
         );
+        // The guarded send loops to the head; the default ends at the exit.
+        let serve = a
+            .transitions
+            .iter()
+            .find(|t| t.target == "pd_notified_0" && t.sync.is_some())
+            .expect("the guarded send");
+        assert_eq!(serve.guard.as_deref(), Some("(rounds) < (ROUNDS)"));
+        assert_eq!(serve.sync.as_deref(), Some("ball_to_peer_c!"));
         let to_exit: Vec<_> = a
             .transitions
             .iter()
             .filter(|t| t.target == "pd_notified_1")
             .collect();
-        assert_eq!(to_exit.len(), 2, "{to_exit:?}");
-        let serve = to_exit
-            .iter()
-            .find(|t| t.sync.is_some())
-            .expect("the guarded send");
-        assert_eq!(serve.guard.as_deref(), Some("(rounds) < (ROUNDS)"));
-        assert_eq!(serve.sync.as_deref(), Some("ball_to_peer_c!"));
-        let fallthrough = to_exit
-            .iter()
-            .find(|t| t.sync.is_none())
-            .expect("the default");
+        assert_eq!(to_exit.len(), 1, "{to_exit:?}");
+        let fallthrough = to_exit[0];
         assert_eq!(
             fallthrough.guard.as_deref(),
             Some("!((((rounds) < (ROUNDS)) && (true)) || (false))")

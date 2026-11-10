@@ -9,7 +9,8 @@
 //! operand. Silent edges arise only for `Skip`, a reference in tail
 //! position, and a guarded first reference. A graph is one invocation:
 //! head `0`, exit `1`, fresh locations from `2`; a reference to the entry
-//! process itself ends the invocation.
+//! process itself is a back-edge to the head, as to any process (Lean's
+//! `μX. P` with `X` bound to the head).
 //!
 //! Where Lean has `μX. P` and `X`, fic has named processes: the first
 //! reference to a helper flattens its body there (`μ`), a reference while
@@ -37,7 +38,7 @@ const EXIT: Location = Location(1);
 pub(super) fn to_ccfg(body: &Body, entry: ProcId) -> Ccfg {
     let mut flattening = Flattening {
         body,
-        env: vec![(entry, EXIT)],
+        env: vec![(entry, HEAD)],
         edges: Vec::new(),
         names: BTreeMap::new(),
         next: 2,
@@ -56,7 +57,7 @@ pub(super) fn to_ccfg(body: &Body, entry: ProcId) -> Ccfg {
 }
 
 /// The state of one `toCcfg`: Lean's `env` (process → loop head, the entry
-/// process bound to the exit) and its fresh-location counter.
+/// process bound to the head) and its fresh-location counter.
 struct Flattening<'p> {
     body: &'p Body,
     env: Vec<(ProcId, Location)>,
@@ -388,7 +389,8 @@ mod tests {
 
     #[test]
     fn diode_body() {
-        let src = "proc Notified() { o2d?pkt -> Drain(pkt); Notified(); }\n\
+        // Lean's diode example (`Flatten.lean`): no tail `Notified()`.
+        let src = "proc Notified() { o2d?pkt -> Drain(pkt); }\n\
                    proc Drain(pkt: uint8) {\n\
                        [hm && !full] fwd -> d2i!pkt -> next -> Drain(pkt)\n\
                     [] [hm && full] drop -> Skip\n\
@@ -421,7 +423,7 @@ mod tests {
              proc Drain(pkt: uint8) { d2i!pkt -> Skip; }",
         );
         // Each `pkt` is its own process's var: the binder, the parameter.
-        assert_eq!(shapes, [e(0, "", "o2d?pkt", 2), e(2, "", "d2i!pkt", 1)]);
+        assert_eq!(shapes, [e(0, "", "o2d?pkt", 2), e(2, "", "d2i!pkt", 0)]);
         let tast = typed(
             "@bind(microkit.notified)\nproc Notified() { o2d?pkt -> Drain(pkt); Notified(); }\n\
              proc Drain(pkt: uint8) { d2i!pkt -> Skip; }\n\
@@ -448,10 +450,13 @@ mod tests {
     }
 
     #[test]
-    fn entry_self_reference_ends_the_invocation() {
+    fn entry_self_reference_loops_to_the_head() {
         let (_, shapes) = graph("proc Notified() { c? -> Notified(); }");
-        assert_eq!(shapes, [e(0, "", "c?", 1)]);
+        assert_eq!(shapes, [e(0, "", "c?", 0)]);
         let (_, shapes) = graph("proc Notified() { c? -> a -> Skip; Notified(); }");
+        assert_eq!(shapes, [e(0, "", "c?", 2), e(2, "", "a", 0)]);
+        // `Skip` alone ends the invocation.
+        let (_, shapes) = graph("proc Notified() { c? -> a -> Skip; }");
         assert_eq!(shapes, [e(0, "", "c?", 2), e(2, "", "a", 1)]);
     }
 
@@ -519,7 +524,7 @@ mod tests {
         let ccfg = build(&tast).unwrap();
         let orch = &ccfg.programs[PdId::new(0)];
         assert_eq!(shapes(&tast, &orch.init), [e(0, "", "ball!", 1)]);
-        assert_eq!(shapes(&tast, &orch.notified), [e(0, "", "ball?", 1)]);
+        assert_eq!(shapes(&tast, &orch.notified), [e(0, "", "ball?", 0)]);
         assert_eq!(orch.init.names[&Location(0)], "Start");
     }
 
@@ -576,8 +581,11 @@ mod tests {
                 assert_closed(&pd.init);
                 assert_closed(&pd.notified);
                 assert!(
-                    pd.notified.edges.iter().any(|e| e.target == EXIT),
-                    "{demo} {id:?}: notified never reaches the exit"
+                    pd.notified
+                        .edges
+                        .iter()
+                        .any(|e| e.target == EXIT || e.target == HEAD),
+                    "{demo} {id:?}: notified never ends or loops to its head"
                 );
             }
         }

@@ -740,10 +740,10 @@ mod tests {
         // A buffered receive tests the ring, not the notification.
         assert!(dispatch.contains("if (fi_recv(o2d, &pkt, sizeof pkt)) {"));
         assert!(dispatch.contains("fic_run(FIC_LOC_2);"));
-        // The send runs inline, then the exit.
+        // The send runs inline, then back to the head.
         let l2 = run_case_of(c, "FIC_LOC_2");
         assert!(l2.contains("(void)fi_send(d2i, &fic_v, sizeof fic_v);"));
-        assert!(l2.contains("at = FIC_LOC_1; continue;"));
+        assert!(l2.contains("at = FIC_LOC_0; continue;"));
         // Σ(o2d) is its buffer's type.
         assert!(c.contains("static uint8_t pkt; /* receive binder on o2d */"));
         // init runs its graph.
@@ -763,7 +763,7 @@ mod tests {
                 "@bind(microkit.init)\n\
                  proc Init() { Skip; }\n\
                  @bind(microkit.notified)\n\
-                 proc Notified() { o2d? -> d2i! -> Notified(); }",
+                 proc Notified() { o2d? -> d2i! -> Skip; }",
             )],
         ))
         .unwrap();
@@ -1020,7 +1020,7 @@ mod tests {
         assert!(choice.contains("fic_notify(d2i);"));
         assert!(choice.contains("if (!(rx)) {"));
         assert!(choice.contains("if (!(((rx) && (true)) || (((!(rx)) && (true)) || (false)))) {"));
-        assert!(choice.contains("at = FIC_LOC_1; continue;"));
+        assert!(choice.contains("at = FIC_LOC_0; continue;"));
         assert!(choice.contains("fic_hang(); /* no edge enabled */"));
         assert!(c.contains("rx = poll();"));
         assert!(c.contains("#include <ext.c>"));
@@ -1120,7 +1120,7 @@ mod tests {
         let c = unit(&files, "dd.c");
         let step = run_case_of(c, "FIC_LOC_2");
         assert!(
-            step.contains("evt_a();\n            at = FIC_LOC_1; continue;"),
+            step.contains("evt_a();\n            at = FIC_LOC_0; continue;"),
             "{step}"
         );
         // Nothing after the unguarded edge: no guard test, no park, no hang.

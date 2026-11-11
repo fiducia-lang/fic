@@ -218,8 +218,9 @@ in this directory exists to verify is deadlock-free.
 
 ## Fiducia encoding
 
-[`fiducia/`](fiducia/README.md) is not another model: it is the echo
-server's network subsystem as a fic system that runs. The driver, both
-virtualisers and the copier are fic programs, each sDDF queue is a fic
-channel, and the signalling protocol is fic's ring's. Its README says what
-comes from sDDF and how to run it.
+There is none in this repository now. A fic port of the network subsystem
+lived in `fiducia/` until fic's receive rule was tightened: sDDF's pairs of
+free and active queues need a receive that a condition can hold back, and
+receives in the middle of a handler, and fic allows neither. The design
+choices are recorded on
+[Lean4Corefi#64](https://github.com/fiducia-lang/Lean4Corefi/issues/64).

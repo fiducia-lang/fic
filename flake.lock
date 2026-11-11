@@ -102,7 +102,6 @@
         "flake-parts": "flake-parts",
         "nixpkgs": "nixpkgs",
         "rust-overlay": "rust-overlay",
-        "sddf": "sddf",
         "treefmt-nix": "treefmt-nix"
       }
     },
@@ -121,23 +120,6 @@
       "original": {
         "owner": "oxalica",
         "repo": "rust-overlay",
-        "type": "github"
-      }
-    },
-    "sddf": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1785465121,
-        "narHash": "sha256-Wy5CLwagt1ocpTamCHR2WWzCTftfa206Irznk2EmPqY=",
-        "owner": "au-ts",
-        "repo": "sddf",
-        "rev": "2aa6966b807c118653041cec59f0b6b5592ac4da",
-        "type": "github"
-      },
-      "original": {
-        "owner": "au-ts",
-        "ref": "2aa6966b",
-        "repo": "sddf",
         "type": "github"
       }
     },

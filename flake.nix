@@ -10,12 +10,6 @@
 
     rust-overlay.url = "github:oxalica/rust-overlay";
     crane.url = "github:ipetkov/crane";
-
-    # sDDF's library sources and headers, which demos' C builds on ($SDDF).
-    sddf = {
-      url = "github:au-ts/sddf/2aa6966b";
-      flake = false;
-    };
   };
 
   # Add settings for your binary cache.
@@ -338,7 +332,6 @@
               pkgs.rust-bin.${rustChannel}.${rustVersion}.rust-src
             }/lib/rustlib/src/rust/library";
             MICROKIT_SDK = mkSdk pkgs;
-            SDDF = "${inputs.sddf}";
             # The image build's cross toolchain, by the names fic reads.
             GCC = "${pkgs.pkgsCross.aarch64-embedded.stdenv.cc}/bin/aarch64-none-elf-gcc";
             LD = "${pkgs.pkgsCross.aarch64-embedded.stdenv.cc.bintools.bintools}/bin/aarch64-none-elf-ld";

@@ -142,7 +142,6 @@ which `fic` uses to read the contracts. For Pancake, `fire verify` runs
 | `VERIFYTA` | `fire verify` | The `verifyta` binary (falls back to `PATH`). |
 | `PANCAKE2VIPER` | `fire verify`, with `.pnk` imports | The `pancake2viper` binary (falls back to `PATH`). |
 | `FIRE_FIC` | `fire` | The `fic` binary `fire` runs (falls back to the `fic` beside `fire`, then `PATH`). |
-| `SDDF` | projects whose `project.include` names it | An [sDDF](https://github.com/au-ts/sddf) checkout; the Nix dev shell pins one. |
 
 ```bash
 # Set once — add to your shell profile

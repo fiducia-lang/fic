@@ -410,15 +410,18 @@ origin it was given. Frama-C's WP proves all three on `src/eth.c`.
 
 `eth.c` calls helpers in `util.c`, whose contracts in `include/util.h`
 say what each reads and writes; WP proves those on `src/util.c`, and that
-neither file's proved functions have a runtime error. The loops need an SMT
-prover, Z3: `fire.toml` names it, and why3 must know where it is (`why3
-config detect`; the Nix shell is set up).
+neither file's proved functions have a runtime error. So a frame's bytes
+stay inside its buffer on the way across: in `eth_poll`, `eth_frame` and
+`eth_send_frame_value`, whatever length the device or the other side of
+the diode gives. The loops need an SMT prover, Z3: `fire.toml` names it,
+and why3 must know where it is (`why3 config detect`; the Nix shell is set
+up).
 
-Two things are taken on trust. `eth_make_reply`, the ping reply, is listed
-under `assume` in `fire.toml`, so the report names it. The `virtio_net.c`
-driver carries no contracts yet, so what `eth.c` calls in it is assumed
-without being named
-([#646](https://github.com/fiducia-lang/fic/issues/646)).
+What is taken on trust is listed under `assume` in `fire.toml`, and the
+report names it: `eth_make_reply`, the ping reply, which is off the
+diode's path, and the `virtio_net.c` driver, whose code reaches the device
+in ways WP does not model. The driver's contracts in
+`include/virtio_net.h` are what `eth.c`'s proof uses of it.
 
 ### The queries
 
@@ -460,6 +463,8 @@ fire: verifying datadiode
   ACSL: src/eth.c, 1 function not proved                   ASSUMED
       eth_make_reply
   ACSL: src/util.c                                         PASS
+  ACSL: src/virtio_net.c, 9 functions not proved           ASSUMED
+      virtio_net_up, virtio_net_rx, virtio_net_tx, virtio_net_ack, ...
   ✓ Running verifyta: /opt/uppaal/bin/verifyta
   ✓ Query file: demo/datadiode/spec/datadiode.q
 

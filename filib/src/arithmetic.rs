@@ -1,8 +1,8 @@
 //! A ring's index arithmetic: Lamport's two counters kept mod `2N`
 //! (TOPLAS 1983, p. 205). Safe code over `u32` alone, no pointer and no
 //! atomic, so that it can be translated to Lean (#636) and proved equal to
-//! `CoreFi/Ring/Index.lean` (`Lean4Corefi`), where these three functions give
-//! the count, the next counter and the counter mod `N`.
+//! `CoreFi/Ring/Arithmetic.lean` (`Lean4Corefi`), where these three functions
+//! give the count, the next counter and the counter mod `N`.
 //!
 //! `capacity` is `N`, `1 <= N <= MAX_CAPACITY`, so `2N` fits a `u32`. On
 //! indices below `2N` nothing wraps; any other value still gives a count and
@@ -77,7 +77,8 @@ mod tests {
     use crate::ring::MAX_CAPACITY;
 
     /// The indices of counters `H <= T <= H + N` give the counters' count,
-    /// successor and slot: `Index.lean`'s `len_mod`, `advance_mod`, `slotIdx_mod`.
+    /// successor and slot: `Arithmetic.lean`'s `len_mod`, `advance_mod`,
+    /// `slotIdx_mod`.
     #[test]
     fn indices_mod_2n_track_unbounded_counters() {
         for n in 1..=6_u32 {

@@ -242,6 +242,17 @@ fn an_assumed_name_no_file_defines_is_an_error() {
     );
 }
 
+/// Whether `fire` found a `fic-acsl` plugin from before it printed which
+/// functions have a body (`$FIC_ACSL_PLUGIN` naming another checkout's):
+/// the external rows cannot be computed with it.
+fn plugin_is_older(stderr: &str) -> bool {
+    let older = stderr.contains("the fic-acsl plugin is older than this fire");
+    if older {
+        eprintln!("skipping: the fic-acsl plugin found is older than this fire");
+    }
+    older
+}
+
 /// A contract on a function no project file defines is used as given, and
 /// the report says so, a row per header: fic's memory routines, which fic
 /// proves, as `EXTERNAL`; a vendor's as `ASSUMED`, counted with the assumed.
@@ -252,6 +263,9 @@ fn a_contract_with_no_body_in_the_project_is_reported() {
     let Some((text, stderr)) = verify_assuming("external", &["keep_playing"], &headers) else {
         return;
     };
+    if plugin_is_older(&stderr) {
+        return;
+    }
     let row = |label: &str, badge: &str| {
         text.lines()
             .position(|l| l.contains(label) && l.ends_with(badge))

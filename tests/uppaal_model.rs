@@ -89,17 +89,17 @@ fn a_bidirectional_channel_is_two_unidirectional_ones() {
     let nta = model(FIS, &[("pd", RETURN), ("peer", RETURN)]);
     let text = nta.to_string();
     for half in ["ball_to_pd", "ball_to_peer"] {
-        assert!(text.contains(&format!("chan {half}_c;")), "{text}");
-        assert!(text.contains(&format!("chan c_{half};")), "{text}");
-        assert!(text.contains(&format!("bool {half}_c_rx;")), "{text}");
+        assert!(text.contains(&format!("chan {half}_send;")), "{text}");
+        assert!(text.contains(&format!("chan {half}_recv;")), "{text}");
+        assert!(text.contains(&format!("bool {half}_rx;")), "{text}");
     }
     assert_eq!(
         syncs(template(&nta, "Pd")),
-        ["c_ball_to_pd?", "ball_to_peer_c!"]
+        ["ball_to_pd_recv?", "ball_to_peer_send!"]
     );
     assert_eq!(
         syncs(template(&nta, "Peer")),
-        ["c_ball_to_peer?", "ball_to_pd_c!"]
+        ["ball_to_peer_recv?", "ball_to_pd_send!"]
     );
 }
 
@@ -125,8 +125,44 @@ fn a_unidirectional_channel_keeps_its_name() {
             ("peer", RETURN.replace("ball? -> ball!", "go?").as_str()),
         ],
     );
-    assert_eq!(syncs(template(&nta, "Pd")), ["go_c!"]);
-    assert_eq!(syncs(template(&nta, "Peer")), ["c_go?"]);
+    assert_eq!(syncs(template(&nta, "Pd")), ["go_send!"]);
+    assert_eq!(syncs(template(&nta, "Peer")), ["go_recv?"]);
+}
+
+/// A channel named `c`: its relay's two channels stay distinct, `c_send` and
+/// `c_recv`, so verifyta loads the model.
+#[test]
+fn a_channel_named_c_keeps_two_relay_channels() {
+    let fis = "
+        ProtectionDomain pd(100);
+        ProtectionDomain peer(101);
+        Chan c = pd --> peer;
+        System = pd ||| peer;
+    ";
+    let send = "
+        @bind(microkit.init)
+        proc Init() { c! -> Skip; }
+        @bind(microkit.notified)
+        proc Notified() { Skip; }
+    ";
+    let nta = model(
+        fis,
+        &[
+            ("pd", send),
+            ("peer", RETURN.replace("ball? -> ball!", "c?").as_str()),
+        ],
+    );
+    let text = nta.to_string();
+    assert!(
+        text.contains("chan c_send;") && text.contains("chan c_recv;"),
+        "{text}"
+    );
+    let Some(verifyta) = verifyta() else {
+        eprintln!("skipping: verifyta not found ($VERIFYTA or PATH)");
+        return;
+    };
+    let report = load_in_verifyta(&verifyta, &text);
+    assert!(accepted(&report), "verifyta rejected the model:\n{report}");
 }
 
 /// Two structs, the outer one declared first, and a PD reading a field of

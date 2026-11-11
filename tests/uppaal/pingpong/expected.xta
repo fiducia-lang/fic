@@ -1,8 +1,8 @@
 const int ROUNDS = 5;
-chan ball_to_pong_c;
-chan c_ball_to_pong;
-chan ball_to_ping_c;
-chan c_ball_to_ping;
+chan ball_to_pong_send;
+chan ball_to_pong_recv;
+chan ball_to_ping_send;
+chan ball_to_ping_recv;
 
 process Ping() {
 int rounds = 0;
@@ -22,11 +22,11 @@ commit Init, init_exit;
 urgent Notified, Exit, L2, L3;
 init Init;
 trans
-    Init -> init_exit { sync ball_to_pong_c!; },
+    Init -> init_exit { sync ball_to_pong_send!; },
     init_exit -> Notified { },
-    Notified -> L3 { sync c_ball_to_ping?; },
+    Notified -> L3 { sync ball_to_ping_recv?; },
     L3 -> L2 { assign tally(); },
-    L2 -> Notified { guard (ffi_keep_playing(rounds)) != (0); sync ball_to_pong_c!; },
+    L2 -> Notified { guard (ffi_keep_playing(rounds)) != (0); sync ball_to_pong_send!; },
     L2 -> Exit { guard !((((ffi_keep_playing(rounds)) != (0)) && (true)) || (false)); },
     Exit -> Notified { };
 }
@@ -39,21 +39,21 @@ init Init;
 trans
     Init -> init_exit { },
     init_exit -> Notified { },
-    Notified -> L2 { sync c_ball_to_pong?; },
-    L2 -> Notified { sync ball_to_ping_c!; },
+    Notified -> L2 { sync ball_to_pong_recv?; },
+    L2 -> Notified { sync ball_to_ping_send!; },
     Exit -> Notified { };
 }
 
 process ChannelAutogen() {
-bool ball_to_pong_c_rx;
-bool ball_to_ping_c_rx;
+bool ball_to_pong_rx;
+bool ball_to_ping_rx;
 state Init;
 init Init;
 trans
-    Init -> Init { sync ball_to_pong_c?; assign ball_to_pong_c_rx := 1; },
-    Init -> Init { guard ball_to_pong_c_rx; sync c_ball_to_pong!; assign ball_to_pong_c_rx := 0; },
-    Init -> Init { sync ball_to_ping_c?; assign ball_to_ping_c_rx := 1; },
-    Init -> Init { guard ball_to_ping_c_rx; sync c_ball_to_ping!; assign ball_to_ping_c_rx := 0; };
+    Init -> Init { sync ball_to_pong_send?; assign ball_to_pong_rx := 1; },
+    Init -> Init { guard ball_to_pong_rx; sync ball_to_pong_recv!; assign ball_to_pong_rx := 0; },
+    Init -> Init { sync ball_to_ping_send?; assign ball_to_ping_rx := 1; },
+    Init -> Init { guard ball_to_ping_rx; sync ball_to_ping_recv!; assign ball_to_ping_rx := 0; };
 }
 
 ping = Ping();

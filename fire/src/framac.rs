@@ -94,6 +94,9 @@ impl FramaC<'_> {
             }
             // `gen/types.h`, which `fic` wrote there.
             cmd.arg(format!("-cpp-extra-args=-I{}", include.display()));
+            // Frama-C's libc defines `bool` only up to C17, and GCC 15
+            // preprocesses as C23 by default.
+            cmd.arg("-cpp-extra-args=-std=c17");
             cmd.args(self.0.args).arg(file);
 
             let output = cmd

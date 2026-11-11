@@ -506,6 +506,8 @@ fn run(
     for dir in includes {
         cmd.arg(format!("-cpp-extra-args=-I{}", dir.display()));
     }
+    // As fire's WP run: Frama-C's libc defines `bool` only up to C17.
+    cmd.arg("-cpp-extra-args=-std=c17");
     cmd.arg(file);
 
     let out = cmd

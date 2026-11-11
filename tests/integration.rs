@@ -323,10 +323,12 @@ fn test_emit_img_pingpong() {
 }
 
 /// The buffered-channel demo: the units call filib's channel calls
-/// (`fi_send`, `fi_recv` by channel id) and the image links it.
+/// (`fi_send`, `fi_recv` by channel id) and the image links it, with the C
+/// memory routines the ring copies through.
 #[test]
 fn test_emit_img_ring() {
     build_image("demo/ring", &[]);
+    assert_c_memory_routines("demo/ring");
 }
 
 /// The echo server: its C compiles sDDF's sources, found through `-I`.
@@ -465,20 +467,17 @@ fn test_emit_xta_refuses_protected() {
 
 /// A PD's memory routines are fic's C ones (`filib/c/mem.c`), not the weak
 /// copies `compiler_builtins` puts in filib: each is a strong definition in
-/// the PD's ELF, with `fi_copy_bytes`, which only the C has.
-#[test]
-fn a_pd_links_the_c_memory_routines() {
-    let Ok(ld) = std::env::var("LD") else {
-        eprintln!("a_pd_links_the_c_memory_routines: SKIPPED — LD not set");
-        return;
-    };
+/// the PD's ELF, with `fi_copy_bytes`, which only the C has. `project` has
+/// been built; skips with the toolchain, as the build did.
+fn assert_c_memory_routines(project: &str) {
+    let Ok(ld) = std::env::var("LD") else { return };
     if std::env::var("GCC").is_err() {
-        eprintln!("a_pd_links_the_c_memory_routines: SKIPPED — GCC not set");
         return;
     }
-    build_image("demo/ring", &[]);
     let nm = ld.strip_suffix("ld").expect("$LD is `…ld`").to_string() + "nm";
-    let build = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/ring/build");
+    let build = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(project)
+        .join("build");
     let elf = std::fs::read_dir(&build)
         .unwrap()
         .filter_map(|e| Some(e.ok()?.path()))

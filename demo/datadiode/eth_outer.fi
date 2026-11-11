@@ -6,13 +6,13 @@ import "include/eth.h" as eth;
 Low Mapping vwin(virtio_window, 0x2_000_000, "rw", false);
 Low Mapping dma(outer_dma, 0x2_400_000, "rw", false);
 
-// Set by each poll: rx = 1 if a frame was read; kind 1 = forward,
+// Set by each poll: rx is true if a frame was read; kind 1 = forward,
 // 2 = ARP for us, 3 = IPv4 for us, 0 = drop.
-rx: int;
+rx: bool;
 kind: int;
-// Set by handle_ping: replied is 1 if a reply was built, and reply_len is
-// its length.
-replied: int;
+// Set by handle_ping: replied is true if a reply was built, and reply_len
+// is its length.
+replied: bool;
 reply_len: uint16;
 // What `o2d` sends: the frame, copied into the ring.
 frame: Frame;
@@ -73,15 +73,15 @@ proc HandleRx() {
 
 proc Drain() {
     poll -> Skip;
-        [rx == 1 && kind == 1] stage_forward -> o2d!frame -> Drain()
-     [] [rx == 1 && (kind == 2 || kind == 3)] handle_ping -> Reply()
-     [] [rx == 1 && kind == 0] Drain()
+        [rx && kind == 1] stage_forward -> o2d!frame -> Drain()
+     [] [rx && (kind == 2 || kind == 3)] handle_ping -> Reply()
+     [] [rx && kind == 0] Drain()
      default Skip;
 }
 
 // Send the reply, if one was built: a request shorter than its headers
 // state gets none.
 proc Reply() {
-        [replied == 1] send_frame.reply_len -> Drain()
-     [] [replied != 1] Drain();
+        [replied] send_frame.reply_len -> Drain()
+     [] [!replied] Drain();
 }

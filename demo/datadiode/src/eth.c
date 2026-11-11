@@ -63,11 +63,11 @@ void eth_clear_irq(void)
     virtio_net_ack();
 }
 
-int64_t eth_poll(void)
+bool eth_poll(void)
 {
     if (!virtio_net_rx(cur, &cur_len)) {
         cur_kind = 0;
-        return 0;
+        return false;
     }
     cur_kind = 0;
     if (cur_len >= ETH_HDR_LEN) {
@@ -80,7 +80,7 @@ int64_t eth_poll(void)
             cur_kind = 3;
         }
     }
-    return 1;
+    return true;
 }
 
 int64_t eth_pkt_kind(void)
@@ -158,7 +158,7 @@ static uint16_t build_reply(void)
     return len;
 }
 
-int64_t eth_make_reply(void)
+bool eth_make_reply(void)
 {
     reply_len = build_reply();
     return reply_len != 0;

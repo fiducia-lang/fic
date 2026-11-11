@@ -87,12 +87,12 @@ pub fn export(project: &Path, rawast: &RawAst, tenv: &TyEnv) -> Result<PathBuf> 
 /// The memory routines' header, under `include/gen/`.
 pub const MEM_FILE: &str = "mem.h";
 
-/// [`c::MEM_H`] as fic writes it: under [`MARKER`], inside an include guard.
+/// [`c::MEM_H`] as fic writes it: one [`MARKER`] line, then the file as it
+/// is. `fire verify` holds a project's copy to exactly that, since the
+/// contracts are proved of fic's routines and of no edited text.
 fn mem_h() -> String {
-    let guard = "FIC_GEN_MEM_H";
     format!(
-        "{MARKER}: the memory routines of a PD's runtime. Do not edit. */\n\
-         #ifndef {guard}\n#define {guard}\n\n{}\n#endif /* {guard} */\n",
+        "{MARKER}: the memory routines of a PD's runtime. Do not edit. */\n{}",
         c::MEM_H
     )
 }

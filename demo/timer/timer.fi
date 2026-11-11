@@ -1,0 +1,42 @@
+// Arms the timer at boot and re-arms it at each interrupt; the time
+// arithmetic is timer.c's, under the contracts in timer.h.
+import "include/timer.h" as tm;
+
+// Set by `setup`: whether the timer came up.
+up: bool;
+// The time at the last interrupt, in nanoseconds.
+now: uint64;
+
+// `up` is 0 when the frequency was out of range and the timer stayed off.
+evt setup: {
+    up = tm.timer_init();
+    dbg("timer up: ", up);
+}
+
+evt armed: {
+    dbg("Setting a timeout of 1 second.");
+    tm.timer_rearm(PERIOD_MS);
+}
+
+// Re-arm before the IRQ is acked: the timer's interrupt is level-triggered,
+// and the new deadline is what lowers it.
+evt tick: {
+    now = tm.timer_now_ns();
+    dbg("Got timer interrupt! Current time is: ", now);
+    tm.timer_rearm(PERIOD_MS);
+}
+
+@bind(microkit.init)
+proc Init() {
+    setup -> Report();
+}
+
+proc Report() {
+        [up] armed -> Skip
+     [] [!up] Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+    irq?30 -> tick -> irq!30 -> Notified();
+}

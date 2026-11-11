@@ -1,0 +1,35 @@
+# fire build | run | verify demo/timer/
+
+[project]
+name = "timer"
+src = "."
+
+[run]
+mode = "qemu"
+# {img}: the built image.
+args = [
+    "-machine", "virt,virtualization=on",
+    "-cpu",     "cortex-a53",
+    "-serial",  "mon:stdio",
+    "-device",  "loader,file={img},addr=0x70000000,cpu-num=0",
+    "-m",       "size=2G",
+    "-nographic",
+]
+
+[run.target]
+board   = "qemu_virt_aarch64"
+profile = "debug"
+# sdk, gcc, ld default to $MICROKIT_SDK, $GCC, $LD.
+
+[verify.model_checker]
+mode = "verifyta"  # path defaults to $VERIFYTA, then PATH
+
+# timer.h's contracts, and timer.c's own on its conversions, proved on
+# src/timer.c. -wp-rte: no runtime error in those bodies either, so no
+# conversion or deadline overflows. z3: the conversions are non-linear.
+# Assumed: generic_timer.c, one system-register access per function, which
+# WP does not model; timer.c's proof uses its contracts as given.
+[[verify.code_verifier]]
+language = "c"
+args = ["-wp-rte", "-wp-prover", "z3", "-wp-timeout", "10"]
+assume = ["gt_counter", "gt_freq", "gt_set_compare", "gt_enable"]

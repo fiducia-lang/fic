@@ -1,0 +1,11 @@
+// Timer: one PD sets a periodic one-second timeout and prints the time at
+// each interrupt. Microkit's `example/timer`, on QEMU virt's Arm generic
+// timer instead of the Amlogic one.
+
+// The period, in milliseconds (upstream's `meson_set_timeout(1000, true)`).
+const PERIOD_MS: uint64 = 1000;
+
+// IRQ 30: the EL1 physical timer's PPI.
+ProtectionDomain timer(254, 30);
+
+System = timer;

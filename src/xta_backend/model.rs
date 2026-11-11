@@ -12,8 +12,8 @@
 //!    between PDs is UPPAAL's parallel composition, as it is the glts's.
 //!    Every `notified` location is urgent: the model does not count time, so
 //!    no PD waits while it can move. Progress, not fairness. A `protected`
-//!    graph is entered by a `Sync` channel's call and goes back to where the
-//!    callee was (`call`).
+//!    graph is entered by a `Sync` channel's call, answers the waiting
+//!    caller, and goes back to where the callee was (`call`).
 //!
 //! The model is a slight over-approximation of the application, not a
 //! bisimulation of it: constructors run in any order rather than by
@@ -27,7 +27,7 @@
 //!   the struct's name, or `int` (UPPAAL has no widths), an array's length
 //!   on its declarator, and a local's default fills every field
 //! - Unbuffered `Chan` → native UPPAAL `chan c;`; a `Sync` send is `c!`,
-//!   its value, if any, in `c_val`
+//!   its value, if any, in `c_val`, then a wait for the callee's `ret_<pd>?`
 //! - Computation events → template-local functions; an edge firing the
 //!   event carries update label `name()`
 //! - Calls to contracted foreign functions (Viper or ACSL) → a declared
@@ -84,6 +84,7 @@ pub fn transpile(tast: &Tast, ccfg: &System, contracts: &ContractTable) -> Nta {
     nta.global_declarations
         .extend(queue::decls(tenv, &ccfg.rings));
     nta.global_declarations.extend(call::value_decls(tenv));
+    nta.global_declarations.extend(call::return_decls(tenv));
     let irqs = irq::awaited(ccfg);
     nta.global_declarations.extend(irq::decls(&irqs));
 
@@ -404,12 +405,13 @@ fn handler(
     }
 
     // `protected` (`call`): entered by a call at a resume point, its head
-    // the answer, which goes back there.
+    // the answer, which goes back there; without one, the default answers.
+    let points: Vec<String> = call::resume_points(&orchestration.notified)
+        .into_iter()
+        .map(|l| location_id(pd, Graph::Notified, l))
+        .collect();
+    let ret = call::ret(names.tenv, names.pd);
     if let Some(protected) = &orchestration.protected {
-        let points: Vec<String> = call::resume_points(&orchestration.notified)
-            .into_iter()
-            .map(|l| location_id(pd, Graph::Notified, l))
-            .collect();
         transpile_graph(
             pd,
             Graph::Protected,
@@ -430,10 +432,34 @@ fn handler(
             .extend(call::calls(names, protected, &points, |l| {
                 location_id(pd, Graph::Protected, l)
             }));
-        automaton.transitions.extend(call::returns(&head, &points));
+        automaton
+            .transitions
+            .extend(call::returns(&head, &ret, &points));
+    } else {
+        for (answer, transitions) in call::defaults(names, &ret, &points) {
+            automaton.locations.push(Location {
+                id: answer,
+                name: fresh_name("answer", &mut seen),
+                invariant: None,
+                kind: LocationKind::Urgent,
+            });
+            automaton.transitions.extend(transitions);
+        }
     }
 
     automaton
+}
+
+/// `base`, or `base_<n>` if a location of the template already has it.
+fn fresh_name(base: &str, seen: &mut HashSet<String>) -> String {
+    let mut name = base.to_owned();
+    let mut n = 1;
+    while seen.contains(&name) {
+        n += 1;
+        name = format!("{base}_{n}");
+    }
+    seen.insert(name.clone());
+    name
 }
 
 /// One graph's locations (in id order) and edges into `out`; in the
@@ -469,9 +495,39 @@ fn transpile_graph(
             },
         });
     }
-    for e in &ccfg.edges {
+    for (i, e) in ccfg.edges.iter().enumerate() {
         // `protected`'s head receives are the calls (`call::calls`).
         if graph == Graph::Protected && e.src == ccfg.init {
+            continue;
+        }
+        // A `Sync` send: the call, then a wait for the callee's return.
+        if let Some(c) = call::send(names, contracts, e) {
+            let wait = format!("{}_call{i}", location_id(pd, graph, e.src));
+            out.locations.push(Location {
+                id: wait.clone(),
+                name: fresh_name(&format!("call_{}", c.chan), seen),
+                invariant: None,
+                kind: LocationKind::Urgent,
+            });
+            out.transitions.push(Transition {
+                source: location_id(pd, graph, e.src),
+                target: wait.clone(),
+                select: None,
+                guard: e
+                    .guard
+                    .as_ref()
+                    .map(|g| contracts.guard(names, e.process, g)),
+                sync: Some(format!("{}!", c.chan)),
+                update: c.update,
+            });
+            out.transitions.push(Transition {
+                source: wait,
+                target: location_id(pd, graph, e.target),
+                select: None,
+                guard: None,
+                sync: Some(format!("{}?", c.ret)),
+                update: None,
+            });
             continue;
         }
         out.transitions
@@ -566,10 +622,6 @@ fn transpile_edge(
                 }
             };
         }
-    }
-    // A `Sync Chan<T>` send: the call, its value in `<c>_val`.
-    if let Some((sync, update)) = call::send(names, contracts, edge) {
-        return vec![at(guard, Some(sync), Some(update))];
     }
     // A computation event whose ranged calls the edge chooses (`Choice`).
     if let Some(Label::Event(Event::Comp { event, .. })) = &edge.label {

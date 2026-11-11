@@ -18,6 +18,7 @@
 mod automaton;
 mod call;
 mod channel;
+mod code;
 mod contract;
 mod edge;
 mod irq;

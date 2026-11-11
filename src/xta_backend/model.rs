@@ -53,7 +53,8 @@ use crate::tast::{ProgramView, Tast, TyEnv};
 
 use super::automaton::handler;
 use super::channel::{transpile_channel, transpile_channel_template};
-use super::contract::{pancake_function, Contracts};
+use super::code::Contracts;
+use super::contract::pancake_function;
 use super::types::{const_decl, struct_order, struct_typedef, typedef_name, var_decl};
 use super::xta::{
     Expr, Instantiation, Nta, ProcLocalDecl, Template, Type, TypeExpr, VarDecl, KEYWORDS,

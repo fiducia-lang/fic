@@ -10,7 +10,7 @@ use crate::tast::{Comm, Event, ProgramView};
 
 use super::automaton::{location_id, Graph};
 use super::channel::toward;
-use super::contract::Contracts;
+use super::code::Contracts;
 use super::xta::Transition;
 use super::{irq, queue};
 

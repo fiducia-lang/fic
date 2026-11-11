@@ -10,7 +10,7 @@ use crate::ccfg::graph::{Ccfg, Location as LocationId};
 use crate::ccfg::system::Orchestration;
 use crate::tast::ProgramView;
 
-use super::contract::Contracts;
+use super::code::Contracts;
 use super::edge::{silent, transpile_edge};
 use super::model::upper_camel;
 use super::xta::{Location, LocationKind, Transition, KEYWORDS};

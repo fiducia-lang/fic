@@ -15,7 +15,7 @@ use crate::ccfg::graph::{Ccfg, Edge, Label, Location};
 use crate::ccfg::Ring;
 use crate::tast::{Comm, Event, ProgramView, Ty, TyEnv};
 
-use super::contract::Contracts;
+use super::code::Contracts;
 use super::types::uppaal_type;
 use super::xta::{
     ArrayDim, DeclId, Declarator, Expr, Field, FieldInit, GlobalDecl, Initializer, ProcLocalDecl,

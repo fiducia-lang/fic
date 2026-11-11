@@ -23,7 +23,7 @@ use crate::base::PdId;
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location};
 use crate::tast::{Comm, Event, ProgramView, Ty, TyEnv};
 
-use super::contract::Contracts;
+use super::code::Contracts;
 use super::types::uppaal_type;
 use super::xta::{GlobalDecl, Transition, Type, TypeExpr, VarDecl};
 

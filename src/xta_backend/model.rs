@@ -11,7 +11,9 @@
 //!    `notified`, its exit wired back to its head (MK-Restart). Interleaving
 //!    between PDs is UPPAAL's parallel composition, as it is the glts's.
 //!    Every `notified` location is urgent: the model does not count time, so
-//!    no PD waits while it can move. Progress, not fairness.
+//!    no PD waits while it can move. Progress, not fairness. A `protected`
+//!    graph is entered by a `Sync` channel's call and goes back to where the
+//!    callee was (`call`).
 //!
 //! The model is a slight over-approximation of the application, not a
 //! bisimulation of it: constructors run in any order rather than by
@@ -24,7 +26,8 @@
 //!   after the structs its fields are of; a variable's type is `bool`,
 //!   the struct's name, or `int` (UPPAAL has no widths), an array's length
 //!   on its declarator, and a local's default fills every field
-//! - Unbuffered `Chan` → native UPPAAL `chan c;`
+//! - Unbuffered `Chan` → native UPPAAL `chan c;`; a `Sync` send is `c!`,
+//!   its value, if any, in `c_val`
 //! - Computation events → template-local functions; an edge firing the
 //!   event carries update label `name()`
 //! - Calls to contracted foreign functions (Viper or ACSL) → a declared
@@ -564,24 +567,9 @@ fn transpile_edge(
             };
         }
     }
-    // A `Sync Chan<T>` send: the call, its value in `<c>_val` (`call`).
-    if let Some(Label::Event(Event::Comm(Comm::Send {
-        chan,
-        expr: Some(expr),
-        ..
-    }))) = &edge.label
-    {
-        let ch = names.chan(*chan);
-        if ch.kind == ChannelKind::SyncUni
-            && ch
-                .payload
-                .as_ref()
-                .is_some_and(|t| !matches!(t, Ty::Array { .. }))
-        {
-            let value = contracts.value(names, edge.process, expr);
-            let update = format!("{} = {value}", call::value(&ch.name));
-            return vec![at(guard, Some(format!("{}!", ch.name)), Some(update))];
-        }
+    // A `Sync Chan<T>` send: the call, its value in `<c>_val`.
+    if let Some((sync, update)) = call::send(names, contracts, edge) {
+        return vec![at(guard, Some(sync), Some(update))];
     }
     // A computation event whose ranged calls the edge chooses (`Choice`).
     if let Some(Label::Event(Event::Comp { event, .. })) = &edge.label {

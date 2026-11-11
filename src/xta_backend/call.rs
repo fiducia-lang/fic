@@ -21,9 +21,10 @@
 use std::collections::BTreeSet;
 
 use crate::ast::ChannelKind;
-use crate::ccfg::graph::{Ccfg, Label, Location};
+use crate::ccfg::graph::{Ccfg, Edge, Label, Location};
 use crate::tast::{Comm, Event, ProgramView, Ty, TyEnv};
 
+use super::contract::Contracts;
 use super::model::uppaal_type;
 use super::xta::{GlobalDecl, Transition, TypeExpr, VarDecl};
 
@@ -41,6 +42,35 @@ pub(super) fn resume_points(notified: &Ccfg) -> Vec<Location> {
     let mut points = BTreeSet::from([notified.init]);
     points.extend(notified.edges.iter().filter(|e| e.blocks()).map(|e| e.src));
     points.into_iter().collect()
+}
+
+/// A `Sync Chan<T>` send's labels: `c!`, and the value into `<c>_val`;
+/// `None` for any other edge.
+pub(super) fn send(
+    names: ProgramView<'_>,
+    contracts: &Contracts<'_>,
+    edge: &Edge,
+) -> Option<(String, String)> {
+    let Some(Label::Event(Event::Comm(Comm::Send {
+        chan,
+        expr: Some(expr),
+        ..
+    }))) = &edge.label
+    else {
+        return None;
+    };
+    let ch = names.chan(*chan);
+    let typed = ch
+        .payload
+        .as_ref()
+        .is_some_and(|t| !matches!(t, Ty::Array { .. }));
+    (ch.kind == ChannelKind::SyncUni && typed).then(|| {
+        let v = contracts.value(names, edge.process, expr);
+        (
+            format!("{}!", ch.name),
+            format!("{} = {v}", value(&ch.name)),
+        )
+    })
 }
 
 /// `<c>_val` for each typed `Sync` channel; an array value has no model type.

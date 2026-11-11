@@ -43,12 +43,15 @@ fn copy_files(from: &Path, to: &Path) {
 
 /// A fixture project copied to a fresh temporary directory: `fire` writes
 /// `include/gen/` and `build/` into the project, and the source tree may
-/// be read-only. `fire.toml` names the C verifier, as `demo/pingpong`'s does.
-fn fresh_project(fixture: &str) -> PathBuf {
+/// be read-only. `fire.toml` names the C verifier, as `demo/pingpong`'s
+/// does, with `assume` as its assumed functions; `test` keeps the tests'
+/// directories apart. The model is built, as `fire verify` only verifies:
+/// that also writes `include/gen/types.h`, which the C includes.
+fn fresh_project(fixture: &str, test: &str, assume: &[&str], fic: &Path) -> PathBuf {
     let src = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../tests")
         .join(fixture);
-    let dir = env::temp_dir().join(format!("fire-{fixture}-{}", std::process::id()));
+    let dir = env::temp_dir().join(format!("fire-{fixture}-{test}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     copy_files(&src, &dir);
@@ -57,9 +60,15 @@ fn fresh_project(fixture: &str) -> PathBuf {
         fs::create_dir_all(dir.join("spec")).unwrap();
         copy_files(&src.join("spec"), &dir.join("spec"));
     }
+    let assume = assume
+        .iter()
+        .map(|name| format!("\"{name}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
     fs::write(
         dir.join("fire.toml"),
-        "[project]\n\
+        format!(
+            "[project]\n\
          name = \"verify-false-ensures\"\n\
          src = \".\"\n\n\
          [run]\n\
@@ -73,9 +82,21 @@ fn fresh_project(fixture: &str) -> PathBuf {
          mode = \"verifyta\"\n\n\
          [[verify.code_verifier]]\n\
          language = \"c\"\n\
-         args = [\"-wp-rte\", \"-wp-prover\", \"qed\"]\n",
+         args = [\"-wp-rte\", \"-wp-prover\", \"qed\"]\n\
+         assume = [{assume}]\n"
+        ),
     )
     .unwrap();
+    let built = Command::new(env!("CARGO_BIN_EXE_fire"))
+        .env("FIRE_FIC", fic)
+        .args(["build", "--target=xta", dir.to_str().unwrap()])
+        .output()
+        .expect("fire runs");
+    assert!(
+        built.status.success(),
+        "expected fire build to write the model:\n{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
     dir
 }
 
@@ -92,7 +113,7 @@ fn a_false_ensures_fails_before_the_model_checker() {
         eprintln!("skipping: no fic binary beside fire and $FIRE_FIC unset");
         return;
     };
-    let project = fresh_project("verify-false-ensures");
+    let project = fresh_project("verify-false-ensures", "unproved", &[], &fic);
     let report = project.join("report.txt");
     let out = Command::new(env!("CARGO_BIN_EXE_fire"))
         .env("FIRE_FIC", &fic)
@@ -112,8 +133,78 @@ fn a_false_ensures_fails_before_the_model_checker() {
         "expected the contracts to FAIL in the report:\n{text}\n{stderr}"
     );
     assert!(
+        !text.contains("goals: 0/0"),
+        "expected WP to have run and left a goal unproved, not to have stopped before:\n{text}\n{stderr}"
+    );
+    assert!(
         !text.contains("verify deadlock") && !stderr.contains("Running verifyta"),
         "verifyta must not run after a failed contract:\n{text}\n{stderr}"
     );
     let _ = fs::remove_dir_all(&project);
+}
+
+/// `fire verify` on the fixture with `assume` set, and its report file.
+fn verify_assuming(test: &str, assume: &[&str]) -> Option<(String, String)> {
+    if !frama_c_available() {
+        eprintln!("skipping: frama-c with fic-acsl not found ($FRAMAC, $FIC_ACSL_PLUGIN)");
+        return None;
+    }
+    let Some(fic) = fic() else {
+        eprintln!("skipping: no fic binary beside fire and $FIRE_FIC unset");
+        return None;
+    };
+    let project = fresh_project("verify-false-ensures", test, assume, &fic);
+    let report = project.join("report.txt");
+    let out = Command::new(env!("CARGO_BIN_EXE_fire"))
+        .env("FIRE_FIC", &fic)
+        .args(["verify", project.to_str().unwrap(), "-o"])
+        .arg(&report)
+        .output()
+        .expect("fire runs");
+    let text = fs::read_to_string(&report).unwrap_or_default();
+    let _ = fs::remove_dir_all(&project);
+    Some((text, String::from_utf8_lossy(&out.stderr).into_owned()))
+}
+
+/// An assumed function is not proved, false `ensures` or not: the
+/// contracts pass on the functions that are left, and the report names the
+/// one taken on trust.
+#[test]
+fn an_assumed_function_is_reported_and_not_proved() {
+    let Some((text, stderr)) = verify_assuming("assumed", &["keep_playing"]) else {
+        return;
+    };
+    assert!(
+        text.lines().any(|l| l.starts_with("verify contracts")
+            && l.contains("result: PASS")
+            && l.ends_with("assumed: 1")),
+        "expected the contracts to PASS with one assumed:\n{text}\n{stderr}"
+    );
+    let row = text
+        .lines()
+        .position(|l| l.contains("pingpong.c, 1 function not proved") && l.ends_with("ASSUMED"))
+        .unwrap_or_else(|| panic!("expected an ASSUMED row:\n{text}\n{stderr}"));
+    assert!(
+        text.lines()
+            .nth(row + 1)
+            .is_some_and(|l| l.trim() == "keep_playing"),
+        "expected the assumed function under its row:\n{text}"
+    );
+}
+
+/// A name no file defines is refused before Frama-C runs: a misspelt
+/// `assume` must not read as an assumption.
+#[test]
+fn an_assumed_name_no_file_defines_is_an_error() {
+    let Some((text, stderr)) = verify_assuming("misnamed", &["keep_playin"]) else {
+        return;
+    };
+    assert!(
+        stderr.contains("`assume` names `keep_playin`"),
+        "expected the misspelt name to be refused:\n{stderr}"
+    );
+    assert!(
+        !text.contains("ACSL:") && !stderr.contains("Running frama-c"),
+        "frama-c must not run on a misspelt assumption:\n{text}\n{stderr}"
+    );
 }

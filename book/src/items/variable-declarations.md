@@ -11,12 +11,9 @@ inside an [event body](event-blocks.md). The `ident: Type;` form is
 the only shape supported today; an initialiser (`ident: Type = expr;`) is
 reserved but not yet parsed.
 
-> 🚧 *Initialiser syntax (`= expr`) is reserved but unparsed — see
-> [#105]. For now, initialise locals from inside the body, and globals
-> from the imported source's `init()` function (see
-> [Boot Initialisation](init-process.md)).*
-
-[#105]: https://github.com/fiducia-lang/fic/issues/105
+> 🚧 *Initialiser syntax (`= expr`) is reserved but unparsed. For now,
+> initialise locals from inside the body, and globals from the imported
+> source's `init()` function (see [Boot Initialisation](init-process.md)).*
 
 ## Scopes
 

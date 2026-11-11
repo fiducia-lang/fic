@@ -77,9 +77,6 @@ the same section), the surrounding prose names the dependency.
 
 A construct flagged with the 🚧 marker is **not yet implemented** by the
 parser. The form appears in the reference because it is part of the
-designed grammar, but the parser will reject it today. The marker links to
-the tracking issue:
+designed grammar, but the parser will reject it today:
 
-> 🚧 *Not yet implemented* — see [#105].
-
-[#105]: https://github.com/fiducia-lang/fic/issues/105
+> 🚧 *Not yet implemented.*

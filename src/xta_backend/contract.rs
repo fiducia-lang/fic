@@ -218,8 +218,17 @@ impl<'a> Contracts<'a> {
             .filter_map(|s| self.stmt(names, evt, s))
             .collect();
         let calls = self.chosen.borrow_mut().take().unwrap_or_default();
-        let params = (0..calls.len())
-            .map(|k| Param::value(TypeExpr::plain(Type::Int), chosen(k)))
+        // The carriers, in order, then one `int` per ranged call it chooses.
+        let carriers = evt.body_vars.iter().take(evt.sig.carriers.len()).map(|v| {
+            let decl = var_decl(names, &v.ty, &v.name, false);
+            Param {
+                ty: decl.ty,
+                by_ref: false,
+                decl: decl.ids[0].decl.clone(),
+            }
+        });
+        let params = carriers
+            .chain((0..calls.len()).map(|k| Param::value(TypeExpr::plain(Type::Int), chosen(k))))
             .collect();
         let function = FnDecl {
             ret: TypeExpr::plain(Type::Void),

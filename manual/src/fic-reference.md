@@ -72,8 +72,8 @@ the `bᵢ` the other branches' guards (`true` when unguarded).
 | Check | Finding |
 |-------|---------|
 | Tail references (`tailRec`) | **Error.** A process references one being lowered in non-tail position. |
-| Receive-headed `notified` (`recvHeaded`) | The head has a guard or a step that is not a receive, in a `notified` that receives. |
-| Receives at the head | A signal receive or IRQ await outside the head (a buffered receive may be anywhere); two at the head on one channel or IRQ. |
+| Receive-headed `notified` (`recvHeaded`) | The head has a guard or a step that is not a receive, in a `notified` that receives. The program is then outside the deadlock freedom fic guarantees. |
+| Receives at the head | A receive or IRQ await outside the head, on a buffered channel too; two at the head on one channel or IRQ. The program is then outside the deadlock freedom fic guarantees. |
 | `Sync` receives in `protected` | **Error.** The `protected` head is not unguarded `Sync` receives, one per channel; a receive or IRQ await after it; a `Sync` receive in `init` or `notified`. |
 | Channel dependency (WF2) | The channels form a cycle; `--allow-wf2-cycles` skips the check. |
 | Guarded choices | Outside the head: an unguarded branch, two branches that can both be enabled, or a state where none is. |

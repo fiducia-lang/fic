@@ -80,8 +80,8 @@ proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }
 - The process bound to `microkit.notified`, if it receives at all, must be
   *receive-headed*: every path at its head, through `[]`, the left of `;` and a helper's body,
   begins with a receive (`c?x`) or an IRQ await (`irq?N`), with no guard
-  and no `default` at the top (a receive on a buffered channel may be
-  guarded: its values wait in the ring). The kernel invokes it for a
+  and no `default` at the top, and no receive sits anywhere else. The
+  kernel invokes it for a
   message, which the head consumes; a handler that could run without one
   would never return to the kernel. See
   [Well-Formedness](../checks/well-formedness.md#the-notified-handler-is-receive-headed).
@@ -145,16 +145,9 @@ error: it is always enabled, so it discriminates nothing. A branch that is
 a sequence is judged by its first item.
 
 The optional `default` arm is taken when no branch's guard succeeds. It
-needs no discriminator of its own. A branch that begins with a receive on a
-buffered channel fires beside it when the ring holds a value, so the
-`default` runs only on an empty ring; a signal receive or IRQ await beside
-a `default` is a branch with no guard (see
+needs no discriminator of its own. A receive does not belong beside a
+`default`: it is a receive outside the head, and a warning (see
 [Well-Formedness](../checks/well-formedness.md#a-default-branch-and-receives)).
-
-```text
-// d buffered: take a value if there is one, else go on.
-d?v -> Use(v) default Skip;
-```
 
 ### Examples
 

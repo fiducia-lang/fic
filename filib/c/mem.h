@@ -5,6 +5,9 @@
  * The five standard routines take `void *`, which WP's typed memory model
  * follows only for `char` data: a caller holding `uint8_t *` cannot prove
  * their `requires`. `fi_copy_bytes` is for that caller. */
+#ifndef FI_MEM_H
+#define FI_MEM_H
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -56,3 +59,5 @@ int bcmp(const void *a, const void *b, size_t n);
     assigns dst[0 .. n - 1] \from src[0 .. n - 1];
     ensures \forall integer i; 0 <= i < n ==> dst[i] == \old(src[i]); */
 void fi_copy_bytes(uint8_t *dst, const uint8_t *src, size_t n);
+
+#endif /* FI_MEM_H */

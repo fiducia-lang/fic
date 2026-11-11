@@ -11,8 +11,8 @@ use crate::foreign::contract::{
 };
 use crate::tast::{self, BodyVar, EventBody, ProgramView, Ty};
 
-use super::model::var_decl;
 use super::queue;
+use super::types::var_decl;
 use super::xta::{
     AssignOp, BinOp, BlockLocalDecl, Expr, FnDecl, Param, Stmt, Type, TypeExpr, UnOp,
 };
@@ -470,7 +470,9 @@ impl From<BinaryOp> for BinOp {
 mod tests {
     use std::path::{Path, PathBuf};
 
+    use super::Contracts;
     use crate::ast::RawAst;
+    use crate::base::{EventId, Idx, PdId};
     use crate::ccfg::build as build_ccfg;
     use crate::foreign::contract::ContractTable;
     use crate::foreign::extract;
@@ -478,6 +480,8 @@ mod tests {
     use crate::frontend::{data_layer, front_end};
     use crate::parser::parse_foreign;
     use crate::rast::env::ast_of;
+    use crate::tast::env::built;
+    use crate::tast::ProgramView;
     use crate::xta_backend::model::transpile;
     use crate::xta_backend::xta::ProcLocalDecl;
     use crate::xta_backend::xta::Template;
@@ -656,5 +660,37 @@ proc Notified() { ball? -> tally -> Skip; }
             decls.contains("void tally() {\n    rounds = ffi_tally(rounds);\n}"),
             "{decls}"
         );
+    }
+
+    /// The event function reads a mapping's laid-out vaddr; its paddr is
+    /// opaque.
+    #[test]
+    fn a_mapping_vaddr_is_its_laid_out_address() {
+        let fis = "MemoryRegion mr(0x1000);\nProtectionDomain pd(100);";
+        let fi = "Mapping m(mr, \"rw\");\n\
+                  x: Address;\n\
+                  evt a: x = m.vaddr;";
+        let (tast, _) = built(fis, &[("pd", fi)]).expect("builds");
+        let names = ProgramView::new(&tast, PdId::new(0));
+        let no_contracts = ContractTable::default();
+        let contracts = Contracts::new(&no_contracts);
+        let body = contracts.event_function(names, EventId::new(0)).to_string();
+        let vaddr = tast.tenv.mappings.iter().next().expect("one mapping").vaddr;
+        assert!(body.contains(&format!("x = {vaddr};")), "{body}");
+        assert!(!body.contains(".vaddr"), "{body}");
+    }
+
+    #[test]
+    fn a_mapping_paddr_is_opaque_to_the_model() {
+        let fis = "MemoryRegion mr(0x1000);\nProtectionDomain pd(100);";
+        let fi = "Mapping m(mr, \"rw\");\n\
+                  x: Address;\n\
+                  evt a: x = m.paddr;";
+        let (tast, _) = built(fis, &[("pd", fi)]).expect("builds");
+        let names = ProgramView::new(&tast, PdId::new(0));
+        let no_contracts = ContractTable::default();
+        let contracts = Contracts::new(&no_contracts);
+        let body = contracts.event_function(names, EventId::new(0)).to_string();
+        assert!(body.contains("x = /* m.paddr */ 0;"), "{body}");
     }
 }

@@ -15,11 +15,15 @@
 //! model prints itself as text; `emit::xta` writes it, or pretty-prints it as
 //! the GUI's XML.
 
+mod automaton;
 mod call;
+mod channel;
 mod contract;
+mod edge;
 mod irq;
 pub mod model;
 mod queue;
+mod types;
 pub mod xta;
 
 pub use xta::Nta;

@@ -24,7 +24,7 @@ use crate::ccfg::graph::{Ccfg, Edge, Label, Location};
 use crate::tast::{Comm, Event, ProgramView, Ty, TyEnv};
 
 use super::contract::Contracts;
-use super::model::uppaal_type;
+use super::types::uppaal_type;
 use super::xta::{GlobalDecl, Transition, Type, TypeExpr, VarDecl};
 
 /// The callee's local: the resume point a call came from.

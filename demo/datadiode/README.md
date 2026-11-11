@@ -49,7 +49,9 @@ be rejected at compile time.
   detect`, or the Nix shell), so a frame's bytes stay inside its buffer on
   the forward path. Assumed, and named in the report (`fire.toml`'s
   `assume`): `eth_make_reply`, and the `virtio_net.c` driver, whose contracts
-  in `virtio_net.h` are what `eth.c`'s proof uses of it.
+  in `virtio_net.h` are what `eth.c`'s proof uses of it. A frame is copied
+  with `fi_copy_bytes` from `include/gen/mem.h`, fic's memory routines,
+  which fic proves and the report lists as `EXTERNAL`.
 - **Control flow lives in the `.fi` programs**; `eth.h` is a narrow driver
   helper with no `init()`/`notified()` of its own.
 - **Frames cross by copy, on fic's channels**: `Frame` in `datadiode.fis`

@@ -423,6 +423,11 @@ diode's path, and the `virtio_net.c` driver, whose code reaches the device
 in ways WP does not model. The driver's contracts in
 `include/virtio_net.h` are what `eth.c`'s proof uses of it.
 
+`eth.c` copies a frame with `fi_copy_bytes`, one of the memory routines fic
+links into every PD. Their contracts are in `include/gen/mem.h`, which fic
+writes; fic proves them of their bodies itself, so the report lists them
+as `EXTERNAL`, not assumed.
+
 ### The queries
 
 `spec/datadiode.q` holds seven:
@@ -465,6 +470,8 @@ fire: verifying datadiode
   ACSL: src/util.c                                         PASS
   ACSL: src/virtio_net.c, 9 functions not proved           ASSUMED
       virtio_net_up, virtio_net_rx, virtio_net_tx, virtio_net_ack, ...
+  ACSL: include/gen/mem.h, 6 functions proved by fic       EXTERNAL
+      bcmp, fi_copy_bytes, memcmp, memcpy, memmove, memset
   ✓ Running verifyta: /opt/uppaal/bin/verifyta
   ✓ Query file: demo/datadiode/spec/datadiode.q
 

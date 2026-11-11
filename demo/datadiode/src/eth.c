@@ -47,7 +47,9 @@ static uint8_t cur[VIRTIO_NET_BUF_SIZE];
 static uint16_t cur_len;
 static int cur_kind;
 
+/* The reply being built, and its length: 0 when there is none. */
 static uint8_t scratch[VIRTIO_NET_BUF_SIZE];
+static uint16_t reply_len;
 
 static const uint8_t broadcast_mac[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
 
@@ -102,8 +104,9 @@ struct Frame eth_frame(uint8_t origin)
 /* The reply swaps the addresses of the current frame and answers it: an
  * ARP request with our MAC, an ICMP echo with an echo reply. Every length
  * the frame states is checked against what was received before it is used;
- * a frame that does not hold what it claims gets no reply. */
-uint16_t eth_make_reply(void)
+ * a frame that does not hold what it claims gets no reply. Returns the
+ * reply's length, 0 for none. */
+static uint16_t build_reply(void)
 {
     uint16_t len = cur_len;
     if (len < ETH_HDR_LEN || len > sizeof(scratch)) {
@@ -153,6 +156,17 @@ uint16_t eth_make_reply(void)
         }
     }
     return len;
+}
+
+int64_t eth_make_reply(void)
+{
+    reply_len = build_reply();
+    return reply_len != 0;
+}
+
+uint16_t eth_reply_len(void)
+{
+    return reply_len;
 }
 
 void eth_send_frame(uint16_t len)

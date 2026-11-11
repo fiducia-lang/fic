@@ -28,18 +28,20 @@ pub struct ChannelBuffer {
 ///
 /// Declares a communication channel between two protection domains. A
 /// *signalling* channel carries no value (`c!`, `c?`); a *message-passing*
-/// channel carries values of a type (`c!e`, `c?x`): today the buffered
-/// channel, later a synchronised one that passes a message (#602).
+/// channel carries values of a type (`c!e`, `c?x`): a buffered channel, or a
+/// `Sync Chan<T>`, whose call passes the value in the message registers.
 ///
 /// | Form | Syntax | Direction | Kind |
 /// |------|--------|-----------|------|
 /// | Async bidirectional | `[Async] Chan name = sender <-> receiver;` | both ways | signalling |
 /// | Async unidirectional | `[Async] Chan name = sender --> receiver;` | sender → receiver only | signalling |
-/// | Sync unidirectional | `Sync Chan name = sender --> receiver;` | sender → receiver only | signalling (call/reply planned, #602) |
+/// | Sync unidirectional | `Sync Chan name = sender --> receiver;` | sender → receiver only | a protected procedure call, signalling |
+/// | Sync with a value | `Sync Chan<T> name = sender --> receiver;` | sender → receiver only | a protected procedure call carrying a `T` |
 /// | Buffered | `[Async] Chan name = sender --> receiver via region<T>;` | sender → receiver only | message passing, a FIFO of `T` |
 ///
 /// The `Async` keyword is optional for async channels; `Chan` without `Sync` is always async.
-/// Only an async `-->` channel has a buffer (`via region<T>`); `<->` and `Sync` carry none.
+/// Only an async `-->` channel has a buffer (`via region<T>`); `<->` and `Sync` carry none,
+/// and only `Sync` takes `<T>`.
 /// The trailing `;` is optional.
 ///
 /// ```text

@@ -257,7 +257,12 @@ bool virtio_net_rx(uint8_t *dst, uint16_t *len)
 
     uint16_t frame_len = 0;
     if (total > NET_HDR_LEN) {
-        frame_len = (uint16_t)(total - NET_HDR_LEN);
+        /* The length is the device's word; the buffer it filled is ours. */
+        uint32_t n = total - NET_HDR_LEN;
+        if (n > VIRTIO_NET_FRAME_MAX) {
+            n = VIRTIO_NET_FRAME_MAX;
+        }
+        frame_len = (uint16_t)n;
         volatile const uint8_t *src = rxq.bufs + (uint32_t)id * VIRTIO_NET_BUF_SIZE + NET_HDR_LEN;
         for (uint16_t i = 0; i < frame_len; i++) {
             dst[i] = src[i];
@@ -278,6 +283,10 @@ void virtio_net_tx(const uint8_t *frame, uint16_t len)
 {
     uint16_t id = tx_next % Q;
     tx_next++;
+    /* Header and frame fit one buffer. */
+    if (len > VIRTIO_NET_FRAME_MAX) {
+        len = VIRTIO_NET_FRAME_MAX;
+    }
 
     volatile uint8_t *buf = txq.bufs + (uint32_t)id * VIRTIO_NET_BUF_SIZE;
     for (unsigned i = 0; i < NET_HDR_LEN; i++) {

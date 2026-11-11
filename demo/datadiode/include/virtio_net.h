@@ -14,6 +14,8 @@
 #define VIRTIO_NET_QUEUE_SIZE 128
 /* Per-frame buffer: 12-byte virtio-net header + frame, 2 KiB stride. */
 #define VIRTIO_NET_BUF_SIZE 2048
+/* Longest frame: a buffer less its virtio-net header. */
+#define VIRTIO_NET_FRAME_MAX (VIRTIO_NET_BUF_SIZE - 12)
 
 /* Number of virtio-mmio slots in one 4 KiB window page (0x200 stride). */
 #define VIRTIO_MMIO_SLOTS_PER_PAGE 8
@@ -26,10 +28,12 @@
 int virtio_net_up(uintptr_t window_vaddr, unsigned nth, uintptr_t dma_vaddr, uintptr_t dma_paddr);
 
 /* Pop one received frame, without its virtio-net header, into `dst`
- * (>= VIRTIO_NET_BUF_SIZE). False if nothing pending or the frame is empty. */
+ * (>= VIRTIO_NET_BUF_SIZE). `*len` is at most VIRTIO_NET_FRAME_MAX, whatever
+ * the device reports. False if nothing pending or the frame is empty. */
 bool virtio_net_rx(uint8_t *dst, uint16_t *len);
 
-/* Queue one frame for transmission; `frame` is copied. */
+/* Queue one frame for transmission; `frame` is copied, its first
+ * VIRTIO_NET_FRAME_MAX bytes if `len` is more. */
 void virtio_net_tx(const uint8_t *frame, uint16_t len);
 
 /* Read and acknowledge the device's interrupt status. */

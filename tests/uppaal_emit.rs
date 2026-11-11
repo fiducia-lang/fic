@@ -237,8 +237,8 @@ fn test_pingpong_rally_always_completes() {
     );
 }
 
-/// A protected procedure call is one handshake into the callee's
-/// `protected`: `tests/sync_call`'s model satisfies every query in its
+/// A protected procedure call enters the callee's `protected` and waits
+/// for its answer: `tests/sync_call`'s model satisfies every query in its
 /// `spec/sync_call.q`.
 #[test]
 fn test_sync_call_model_satisfies_its_queries() {

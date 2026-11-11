@@ -229,20 +229,27 @@ const CALLEE: &str = "
         proc Serve() { n?y -> Serve(); }
     ";
 
-/// A call is one handshake from a resume point (the head, or a location
-/// that can park) into `protected`, the value in `n_val`; `protected`'s
-/// head goes back to where the call came from.
+/// A call enters `protected` from a resume point (the head, or a location
+/// that can park), the value in `n_val`; the caller waits until
+/// `protected`'s head answers on `ret_server` and goes back to where the
+/// call came from.
 #[test]
 fn a_sync_call_enters_protected_at_each_resume_point() {
     let nta = model(CALL, &[("client", CALLER), ("server", CALLEE)]);
     let text = nta.to_string();
     assert!(text.contains("int n_val;"), "{text}");
     let client = template(&nta, "Client");
+    let call = client
+        .transitions
+        .iter()
+        .find(|t| t.sync.as_deref() == Some("n!"))
+        .expect("the call");
+    assert_eq!(call.update.as_deref(), Some("n_val = x"), "{text}");
     assert!(
         client
             .transitions
             .iter()
-            .any(|t| t.sync.as_deref() == Some("n!") && t.update.as_deref() == Some("n_val = x")),
+            .any(|t| t.source == call.target && t.sync.as_deref() == Some("ret_server?")),
         "{text}"
     );
     let server = template(&nta, "Server");
@@ -271,12 +278,44 @@ fn a_sync_call_enters_protected_at_each_resume_point() {
     assert_eq!(back.len(), 2, "{text}");
     for (call, ret) in calls.iter().zip(&back) {
         assert_eq!(call.source, ret.target, "{text}");
+        assert_eq!(ret.sync.as_deref(), Some("ret_server!"), "{text}");
     }
     let Some(verifyta) = verifyta() else {
         eprintln!("skipping: verifyta not found ($VERIFYTA or PATH)");
         return;
     };
     let report = verify_in_verifyta(&verifyta, &text, "A[] not deadlock\nE<> server.y == 7\n");
+    assert_eq!(
+        report.matches("Formula is satisfied").count(),
+        2,
+        "{report}"
+    );
+}
+
+/// A callee that binds no `protected` answers each call at once, as
+/// libmicrokit's default `protected()` does: the caller does not wait forever.
+#[test]
+fn a_callee_without_protected_answers_at_once() {
+    let callee = "
+        @bind(microkit.init)
+        proc Init() { Skip; }
+        @bind(microkit.notified)
+        proc Notified() { one? -> two? -> Notified(); }
+    ";
+    let nta = model(CALL, &[("client", CALLER), ("server", callee)]);
+    let text = nta.to_string();
+    let server = template(&nta, "Server");
+    let answers = server
+        .transitions
+        .iter()
+        .filter(|t| t.sync.as_deref() == Some("ret_server!"))
+        .count();
+    assert_eq!(answers, 2, "{text}");
+    let Some(verifyta) = verifyta() else {
+        eprintln!("skipping: verifyta not found ($VERIFYTA or PATH)");
+        return;
+    };
+    let report = verify_in_verifyta(&verifyta, &text, "A[] not deadlock\nE<> client.x == 7\n");
     assert_eq!(
         report.matches("Formula is satisfied").count(),
         2,

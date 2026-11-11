@@ -7,6 +7,7 @@ use anyhow::{bail, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 
 mod config;
+mod external;
 mod fic;
 mod framac;
 mod pan2viper;

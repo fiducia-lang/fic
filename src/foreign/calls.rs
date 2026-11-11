@@ -76,7 +76,6 @@ fn sites_in_expr(e: &Expr, usage: Usage, out: &mut Vec<Site>) {
         | ExprKind::Var(_)
         | ExprKind::Vaddr(_)
         | ExprKind::Paddr(_)
-        | ExprKind::Ready(_)
         | ExprKind::Sizeof { .. } => {}
     }
 }

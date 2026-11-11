@@ -11,7 +11,6 @@ use crate::foreign::contract::ContractTable;
 use crate::tast::{self, BodyVar, EventBody, ProgramView, Ty};
 
 use super::contract::{chosen, ffi_name, term_args, term_with, Choice};
-use super::queue;
 use super::types::var_decl;
 use super::xta::{
     AssignOp, BinOp, BlockLocalDecl, Expr, FnDecl, Param, Stmt, Type, TypeExpr, UnOp,
@@ -241,7 +240,6 @@ impl<'a> Func<'a> {
                 cx,
             ),
             tast::ExprKind::Sizeof { .. } => Expr::Verbatim("/* sizeof */ 0".to_string()),
-            tast::ExprKind::Ready(c) => Expr::Verbatim(queue::ready(&names.tenv.chans[*c].name)),
             // The model's integers are one unbounded int: a cast is its operand.
             tast::ExprKind::Cast { expr, .. } => sub(expr, Cx::Int),
             tast::ExprKind::Unary { op, operand } => match op {

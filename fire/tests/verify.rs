@@ -295,6 +295,67 @@ fn a_contract_with_no_body_in_the_project_is_reported() {
     );
 }
 
+/// fic's `gen/mem.h` edited by hand states contracts nobody proved: the run
+/// fails at the contracts, on a row naming the header, and the model checker
+/// never runs.
+#[test]
+fn an_edited_mem_h_fails_the_run() {
+    if !frama_c_available() {
+        eprintln!("skipping: frama-c with fic-acsl not found ($FRAMAC, $FIC_ACSL_PLUGIN)");
+        return;
+    }
+    let Some(fic) = fic() else {
+        eprintln!("skipping: no fic binary beside fire and $FIRE_FIC unset");
+        return;
+    };
+    let headers = [("gen/mem.h", None)];
+    let project = fresh_project(
+        "verify-false-ensures",
+        "edited",
+        &["keep_playing"],
+        &headers,
+        &fic,
+    );
+    // A weaker `requires`, under fic's marker still.
+    let header = project.join("include/gen/mem.h");
+    let written = fs::read_to_string(&header).unwrap();
+    fs::write(
+        &header,
+        written.replacen("requires", "requires \\true ||", 1),
+    )
+    .unwrap();
+
+    let report = project.join("report.txt");
+    let out = Command::new(env!("CARGO_BIN_EXE_fire"))
+        .env("FIRE_FIC", &fic)
+        .args(["verify", project.to_str().unwrap(), "-o"])
+        .arg(&report)
+        .output()
+        .expect("fire runs");
+    let text = fs::read_to_string(&report).unwrap_or_default();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let _ = fs::remove_dir_all(&project);
+    if plugin_is_older(&stderr) {
+        return;
+    }
+    assert!(!out.status.success(), "expected the run to fail:\n{stderr}");
+    assert!(
+        text.lines().any(
+            |l| l.contains("ACSL: include/gen/mem.h, not as fic wrote it") && l.ends_with("FAIL")
+        ),
+        "expected a FAIL row for the edited header:\n{text}\n{stderr}"
+    );
+    assert!(
+        text.lines()
+            .any(|l| l.starts_with("verify contracts") && l.contains("result: FAIL")),
+        "expected the contracts to FAIL in the report:\n{text}"
+    );
+    assert!(
+        !stderr.contains("Running verifyta"),
+        "verifyta must not run on contracts nobody proved:\n{stderr}"
+    );
+}
+
 /// `demo/datadiode`'s contracts are proved, whatever the model checker then
 /// does: `eth.c` and `util.c` pass, with the functions the demo assumes
 /// reported, `eth_make_reply` and the nine of the `virtio_net.c` driver. Needs the SMT prover the demo names, which why3 finds through

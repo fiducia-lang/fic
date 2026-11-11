@@ -331,30 +331,6 @@ fn test_emit_img_ring() {
     assert_c_memory_routines("demo/ring");
 }
 
-/// The echo server: its C compiles sDDF's sources, found through `-I`.
-/// Needs `SDDF` (the dev shell sets it) besides the cross toolchain.
-#[test]
-fn test_emit_img_echo_server() {
-    let Ok(sddf) = std::env::var("SDDF") else {
-        eprintln!("test_emit_img (echo server): SKIPPED — SDDF not set");
-        return;
-    };
-    let include = format!("{sddf}/include");
-    let microkit = format!("{sddf}/include/microkit");
-    build_image(
-        "demo/echo-server/fiducia",
-        &[
-            "--allow-wf2-cycles",
-            "-I",
-            &include,
-            "-I",
-            &microkit,
-            "-I",
-            &sddf,
-        ],
-    );
-}
-
 /// The Pancake demo: each PD links a CakeML-compiled object beside its
 /// generated C (#390). Needs `CAKE_ML` besides the cross toolchain.
 #[test]

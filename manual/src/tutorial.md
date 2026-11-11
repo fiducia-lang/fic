@@ -203,9 +203,9 @@ physical address of `outer_dma`.
 The PD's state is a few variables, among them the frame to send:
 
 ```text
-rx: int;
+rx: bool;
 kind: int;
-replied: int;
+replied: bool;
 reply_len: uint16;
 frame: Frame;
 nic: int;
@@ -272,15 +272,15 @@ proc HandleRx() {
 
 proc Drain() {
     poll -> Skip;
-        [rx == 1 && kind == 1] stage_forward -> o2d!frame -> Drain()
-     [] [rx == 1 && (kind == 2 || kind == 3)] handle_ping -> Reply()
-     [] [rx == 1 && kind == 0] Drain()
+        [rx && kind == 1] stage_forward -> o2d!frame -> Drain()
+     [] [rx && (kind == 2 || kind == 3)] handle_ping -> Reply()
+     [] [rx && kind == 0] Drain()
      default Skip;
 }
 
 proc Reply() {
-        [replied == 1] send_frame.reply_len -> Drain()
-     [] [replied != 1] Drain();
+        [replied] send_frame.reply_len -> Drain()
+     [] [!replied] Drain();
 }
 ```
 
@@ -402,7 +402,7 @@ function's ACSL contract, which for the diode is in `include/eth.h`:
 
 ```c
 /*@ ensures \result == 0 || \result == 1; */
-int64_t eth_poll(void);
+bool eth_poll(void);
 
 /*@ ensures 0 <= \result <= 3; */
 int64_t eth_pkt_kind(void);
@@ -411,7 +411,7 @@ int64_t eth_pkt_kind(void);
 struct Frame eth_frame(uint8_t origin);
 
 /*@ ensures \result == 0 || \result == 1; */
-int64_t eth_make_reply(void);
+bool eth_make_reply(void);
 ```
 
 The first two are the NIC's input as the model sees it: on each `poll` a

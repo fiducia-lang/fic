@@ -14,10 +14,10 @@ int64_t eth_setup(int nth, uintptr_t dma_paddr);
 /* Read-and-acknowledge the device interrupt (once per notification). */
 void eth_clear_irq(void);
 
-/* Read and classify the next received frame; 0 if none. The model reads
- * the contract as a choice: a frame may or may not have arrived. */
+/* Read and classify the next received frame; false if none. The model
+ * reads the contract as a choice: a frame may or may not have arrived. */
 /*@ ensures \result == 0 || \result == 1; */
-int64_t eth_poll(void);
+bool eth_poll(void);
 
 /* Class of the current frame: 0 none, 1 forward across the diode,
  * 2 ARP request for us, 3 ICMP echo request for us. */
@@ -28,11 +28,11 @@ int64_t eth_pkt_kind(void);
 /*@ ensures \result.origin == origin; */
 struct Frame eth_frame(uint8_t origin);
 
-/* Build the ARP/ping reply to the current frame. Returns 1 if a reply was
- * built, 0 if the frame is shorter than its headers state. The model reads
- * the contract as a choice: a request may or may not get a reply. */
+/* Build the ARP/ping reply to the current frame. Returns true if a reply
+ * was built, false if the frame is shorter than its headers state. The model
+ * reads the contract as a choice: a request may or may not get a reply. */
 /*@ ensures \result == 0 || \result == 1; */
-int64_t eth_make_reply(void);
+bool eth_make_reply(void);
 
 /* Length of the reply eth_make_reply built; 0 if it built none. */
 uint16_t eth_reply_len(void);

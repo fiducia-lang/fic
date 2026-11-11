@@ -5,11 +5,14 @@ const uint8_t fic_eth_ip[4] = {10, 141, 2, 80};
 
 uint16_t swap16(uint16_t v)
 {
-    return (uint16_t)(((v & 0xff) << 8) | (v >> 8));
+    return (uint16_t)(((v & 0xffu) << 8) | (v >> 8));
 }
 
 int mac_match(const uint8_t *a, const uint8_t *b)
 {
+    /*@ loop invariant 0 <= i <= 6;
+        loop assigns i;
+        loop variant 6 - i; */
     for (unsigned i = 0; i < 6; i++) {
         if (a[i] != b[i]) {
             return 0;
@@ -20,6 +23,9 @@ int mac_match(const uint8_t *a, const uint8_t *b)
 
 void set_mac(uint8_t *dst, const uint8_t *src)
 {
+    /*@ loop invariant 0 <= i <= 6;
+        loop assigns i, dst[0 .. 5];
+        loop variant 6 - i; */
     for (unsigned i = 0; i < 6; i++) {
         dst[i] = src[i];
     }
@@ -27,6 +33,9 @@ void set_mac(uint8_t *dst, const uint8_t *src)
 
 void set_ip(uint8_t *dst, const uint8_t *src)
 {
+    /*@ loop invariant 0 <= i <= 4;
+        loop assigns i, dst[0 .. 3];
+        loop variant 4 - i; */
     for (unsigned i = 0; i < 4; i++) {
         dst[i] = src[i];
     }
@@ -36,16 +45,23 @@ void set_ip(uint8_t *dst, const uint8_t *src)
 uint16_t cksum(const uint8_t *d, size_t len)
 {
     uint32_t sum = 0;
+    /*@ loop invariant len <= \at(len, Pre);
+        loop invariant d == \at(d, Pre) + (\at(len, Pre) - len);
+        loop assigns sum, d, len;
+        loop variant len; */
     while (len > 1) {
-        sum += (uint32_t)((d[0] << 8) | d[1]);
+        sum += ((uint32_t)d[0] << 8) | d[1];
         d += 2;
         len -= 2;
     }
     if (len) {
-        sum += (uint32_t)(d[0] << 8);
+        sum += (uint32_t)d[0] << 8;
     }
-    while (sum >> 16) {
-        sum = (sum & 0xffff) + (sum >> 16);
+    /* Fold the carries back in: each pass makes `sum` smaller. */
+    /*@ loop assigns sum;
+        loop variant sum; */
+    while (sum > 0xffff) {
+        sum = (sum % 0x10000) + (sum / 0x10000);
     }
     return swap16((uint16_t)~sum);
 }

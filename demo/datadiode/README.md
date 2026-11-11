@@ -43,6 +43,11 @@ be rejected at compile time.
 
 ## Design (what this fixture exercises)
 
+- **Contracts are proved, and what is not is named**: `fire verify` proves
+  `eth.h`'s contracts on `eth.c` and `util.h`'s on `util.c` with Frama-C's
+  WP and Z3, runtime errors included (why3 must know of Z3: `why3 config
+  detect`, or the Nix shell). `eth_make_reply` is assumed (`fire.toml`'s
+  `assume`); the `virtio_net.c` driver has no contracts yet (#646).
 - **Control flow lives in the `.fi` programs**; `eth.h` is a narrow driver
   helper with no `init()`/`notified()` of its own.
 - **Frames cross by copy, on fic's channels**: `Frame` in `datadiode.fis`

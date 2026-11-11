@@ -408,9 +408,16 @@ frame may or may not have arrived, of any of the four kinds, so the model
 explores every branch of `Drain`. The third says a frame carries the
 origin it was given. Frama-C's WP proves all three on `src/eth.c`.
 
-Only these three are proved. `util.c` and `virtio_net.c` carry no
-contracts, so the proof assumes what `eth.c` calls in them and checks no
-runtime errors
+`eth.c` calls helpers in `util.c`, whose contracts in `include/util.h`
+say what each reads and writes; WP proves those on `src/util.c`, and that
+neither file's proved functions have a runtime error. The loops need an SMT
+prover, Z3: `fire.toml` names it, and why3 must know where it is (`why3
+config detect`; the Nix shell is set up).
+
+Two things are taken on trust. `eth_make_reply`, the ping reply, is listed
+under `assume` in `fire.toml`, so the report names it. The `virtio_net.c`
+driver carries no contracts yet, so what `eth.c` calls in it is assumed
+without being named
 ([#646](https://github.com/fiducia-lang/fic/issues/646)).
 
 ### The queries
@@ -450,6 +457,9 @@ fire: verifying datadiode
   ✓ Running frama-c: /usr/bin/frama-c
 
   ACSL: src/eth.c                                          PASS
+  ACSL: src/eth.c, 1 function not proved                   ASSUMED
+      eth_make_reply
+  ACSL: src/util.c                                         PASS
   ✓ Running verifyta: /opt/uppaal/bin/verifyta
   ✓ Query file: demo/datadiode/spec/datadiode.q
 

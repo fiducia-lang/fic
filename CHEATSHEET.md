@@ -101,7 +101,7 @@ fire --version
 [project]
 name = "datadiode"     # used as the output stem: build/<name>.img / build/<name>.xta
 src  = "."             # dir with .fis/.fi files, relative to this file
-# include = ["$SDDF/include"]  # optional — header dirs for imported C, passed to fic as -I ($NAME from the env)
+# include = ["$VENDOR/include"]  # optional — header dirs for imported C, passed to fic as -I ($NAME from the env)
 
 [run]
 mode = "qemu"          # qemu | hardware (hardware not yet implemented)
@@ -280,7 +280,7 @@ fire verify demo/pingpong/
 fic path/to/project/ --board=qemu_virt_aarch64 --build-profile=debug -o output.img
 
 # Search another directory for the headers imported C includes (repeatable)
-fic path/to/project/ --check -I "$SDDF/include"
+fic path/to/project/ --check -I "$VENDOR/include"
 
 # Start the language server (separate binary; used by the editor extensions)
 fic-lsp

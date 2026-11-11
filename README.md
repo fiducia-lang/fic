@@ -153,7 +153,7 @@ fic path/to/project/ --check
 
 # Search another directory for the headers imported C includes (repeatable;
 # fire.toml's project.include does this for fire)
-fic path/to/project/ --check -I "$SDDF/include"
+fic path/to/project/ --check -I "$VENDOR/include"
 
 # Help
 fic --help

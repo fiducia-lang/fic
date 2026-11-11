@@ -59,6 +59,8 @@ static int cur_kind;
 
 static uint8_t scratch[VIRTIO_NET_BUF_SIZE];
 
+static const uint8_t broadcast_mac[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+
 int64_t eth_setup(int nth, uintptr_t dma_paddr)
 {
     return virtio_net_up(vwin_vaddr, (unsigned)nth, dma_vaddr, dma_paddr);
@@ -77,13 +79,15 @@ int64_t eth_poll(void)
     }
     cur_kind = 0;
     if (cur_len >= sizeof(struct eth_header)) {
-        struct eth_header *hdr = (struct eth_header *)cur;
-        if (!(mac_match(hdr->dest_mac, fic_eth_mac) ||
-              mac_match(hdr->dest_mac, (const uint8_t *)"\xff\xff\xff\xff\xff\xff"))) {
+        /* The header by its bytes, not through `struct eth_header`: the
+         * destination MAC is the first six, the ethertype bytes 12 and 13,
+         * big-endian. A cast of `cur` is what WP cannot follow. */
+        uint32_t ethertype = ((uint32_t)cur[12] << 8) | cur[13];
+        if (!(mac_match(cur, fic_eth_mac) || mac_match(cur, broadcast_mac))) {
             cur_kind = 1;
-        } else if (swap16(hdr->ethertype) == ETHERTYPE_ARP) {
+        } else if (ethertype == ETHERTYPE_ARP) {
             cur_kind = 2;
-        } else if (swap16(hdr->ethertype) == ETHERTYPE_IPV4) {
+        } else if (ethertype == ETHERTYPE_IPV4) {
             cur_kind = 3;
         }
     }

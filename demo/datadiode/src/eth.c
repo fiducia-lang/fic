@@ -102,9 +102,9 @@ int64_t eth_pkt_kind(void)
 struct Frame eth_frame(uint8_t origin)
 {
     struct Frame f;
-    f.len = cur_len;
+    f.len = cur_len <= sizeof(f.data) ? cur_len : (uint16_t)sizeof(f.data);
     f.origin = origin;
-    memcpy(f.data, cur, cur_len);
+    memcpy(f.data, cur, f.len);
     return f;
 }
 
@@ -143,10 +143,15 @@ uint16_t eth_make_reply(void)
 
 void eth_send_frame(uint16_t len)
 {
+    if (len > sizeof(scratch)) {
+        len = (uint16_t)sizeof(scratch);
+    }
     virtio_net_tx(scratch, len);
 }
 
 void eth_send_frame_value(struct Frame f)
 {
-    virtio_net_tx(f.data, f.len);
+    /* `f.len` is the sender's word, from the other side of the diode. */
+    uint16_t len = f.len <= sizeof(f.data) ? f.len : (uint16_t)sizeof(f.data);
+    virtio_net_tx(f.data, len);
 }

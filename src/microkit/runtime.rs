@@ -1,7 +1,13 @@
 //! filib in a PD's link, embedded in fic ([`FILIB`]). The unit is linked
 //! with filib first and the ring calls made local ([`core`]), so a driver or
-//! Pancake object that calls one fails to link; `fi_dbg_*` stays global, and
-//! so do C's memory routines ([`LIBC`]), which a PD has no libc for.
+//! Pancake object that calls one fails to link; `fi_dbg_*` stays global.
+//!
+//! A PD has no libc. C's memory routines are fic's own C ([`MEM_C`],
+//! `filib/c/`), byte loops whose contracts Frama-C proves
+//! (`tests/mem_proof.rs`), compiled at image build since that is when a
+//! cross compiler is there. They go into the same link, ahead of filib: the
+//! copies `compiler_builtins` carries are weak, so every caller — the ring,
+//! the generated unit, a driver — gets the proved ones.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,8 +17,9 @@ use anyhow::{bail, Context, Result};
 
 use crate::c_backend::HIDDEN;
 
-/// What a PD's C may call of libc: compiler-builtins' routines in filib.
-pub const LIBC: [&str; 5] = ["memcpy", "memmove", "memset", "memcmp", "bcmp"];
+/// The memory routines' bodies and the header they include.
+const MEM_C: &str = include_str!("../../filib/c/mem.c");
+const MEM_H: &str = include_str!("../../filib/c/mem.h");
 
 /// `filib` as `build.rs` built it.
 const FILIB: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libfilib.a"));
@@ -24,15 +31,27 @@ pub(super) fn write_filib(out_dir: &Path) -> Result<PathBuf> {
     Ok(lib)
 }
 
-/// `ld -r` of the unit and filib, keeping [`LIBC`], then `objcopy
+/// Write [`MEM_C`] and its header under `out_dir/runtime/`; returns the
+/// source to compile.
+pub(super) fn write_mem(out_dir: &Path) -> Result<PathBuf> {
+    let dir = out_dir.join("runtime");
+    fs::create_dir_all(&dir).with_context(|| format!("failed to create {}", dir.display()))?;
+    let source = dir.join("mem.c");
+    for (path, text) in [(&source, MEM_C), (&dir.join("mem.h"), MEM_H)] {
+        fs::write(path, text).with_context(|| format!("failed to write {}", path.display()))?;
+    }
+    Ok(source)
+}
+
+/// `ld -r` of the unit, the memory routines `mem` and filib, then `objcopy
 /// --localize-symbol` on the ring calls.
-pub(super) fn core(unit: &Path, filib: &Path, ld: &Path) -> Result<PathBuf> {
+pub(super) fn core(unit: &Path, mem: &Path, filib: &Path, ld: &Path) -> Result<PathBuf> {
     let core = unit.with_extension("core.o");
     let linked = Command::new(ld)
         .arg("-r")
         .args(["-u", HIDDEN[0]])
-        .args(LIBC.iter().flat_map(|f| ["-u", f]))
         .arg(unit)
+        .arg(mem)
         .arg(filib)
         .arg("-o")
         .arg(&core)

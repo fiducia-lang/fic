@@ -117,6 +117,8 @@ impl Image {
         // Every PD prints through it.
         let filib = runtime::write_filib(&build)?;
         let tools = Toolchain::from_env(&self.board, &self.profile)?;
+        // C's memory routines, which every PD links too.
+        let mem = tools.compile_runtime(&runtime::write_mem(&build)?)?;
         let links = tenv
             .pds
             .iter_enumerated()
@@ -157,6 +159,7 @@ impl Image {
                 &driver_sources,
                 &objects,
                 archive.as_deref(),
+                &mem,
                 &filib,
                 &mut compiled,
             )?;
@@ -456,6 +459,33 @@ impl Toolchain {
         })
     }
 
+    /// Compile fic's own runtime C, `source`, to an object beside it. At
+    /// `-O2`, whatever a project's C gets: every copy in a PD runs through
+    /// it. `-fno-tree-loop-distribute-patterns` keeps GCC from turning a
+    /// copying loop into a call to the routine it is the body of.
+    fn compile_runtime(&self, source: &Path) -> Result<PathBuf> {
+        let object = source.with_extension("o");
+        let status = Command::new(&self.cc)
+            .arg(format!("-mcpu={}", cpu_for(&self.board)))
+            .arg("-mstrict-align")
+            .arg("-nostdlib")
+            .arg("-ffreestanding")
+            .arg("-O2")
+            .arg("-fno-tree-loop-distribute-patterns")
+            .arg("-Wall")
+            .arg("-Werror")
+            .arg(source)
+            .arg("-c")
+            .arg("-o")
+            .arg(&object)
+            .status()
+            .with_context(|| format!("failed to run {}", self.cc.display()))?;
+        if !status.success() {
+            bail!("failed to compile {}", source.display());
+        }
+        Ok(object)
+    }
+
     /// Compile `source` to `object`, unless `compiled` has it already —
     /// driver TUs are commonly linked by several PDs. That holds only while
     /// per-PD compilation stays uniform (same flags, no per-PD defines).
@@ -573,6 +603,7 @@ fn compile_c_file(
     extra_sources: &[PathBuf],
     extra_objects: &[PathBuf],
     archive: Option<&Path>,
+    mem: &Path,
     filib: &Path,
     compiled: &mut HashSet<PathBuf>,
 ) -> Result<()> {
@@ -590,8 +621,8 @@ fn compile_c_file(
         drivers.push(object);
     }
 
-    // The unit with filib first, its ring calls hidden from the rest.
-    let core = runtime::core(&unit, filib, &tools.ld)?;
+    // The unit with the runtime first, its ring calls hidden from the rest.
+    let core = runtime::core(&unit, mem, filib, &tools.ld)?;
     let mut ld = Command::new(&tools.ld);
     ld.arg(format!("-L{}/lib", tools.board_path.display()))
         .arg(&core)

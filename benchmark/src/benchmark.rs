@@ -90,7 +90,7 @@ const DEMO: &str = "datadiode";
 /// The project directory of `demo`.
 fn demo_dir(demo: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("demo")
+        .join("../demo")
         .join(demo)
 }
 

@@ -16,7 +16,7 @@
 use core::ptr::copy_nonoverlapping;
 use core::sync::atomic::{fence, AtomicU32, Ordering};
 
-use crate::index::{advance, held, slot};
+use crate::arithmetic::{advance, len, slot_idx};
 
 /// Bytes before the first slot.
 pub const HEADER: usize = 16;
@@ -68,7 +68,7 @@ impl Ring {
     pub(crate) fn is_full(&self) -> bool {
         let tail = self.index(TAIL).load(Ordering::Relaxed);
         let head = self.index(HEAD).load(Ordering::Acquire);
-        held(self.capacity, tail, head) >= self.capacity
+        len(self.capacity, tail, head) >= self.capacity
     }
 
     /// Receiver: a receive would block.
@@ -76,7 +76,7 @@ impl Ring {
     pub(crate) fn is_empty(&self) -> bool {
         let head = self.index(HEAD).load(Ordering::Relaxed);
         let tail = self.index(TAIL).load(Ordering::Acquire);
-        held(self.capacity, tail, head) == 0
+        len(self.capacity, tail, head) == 0
     }
 
     /// Sender: enqueue `src`, cut to a slot; `false` if lost.
@@ -133,7 +133,7 @@ impl Ring {
 
     /// The slot of `index`, mod `N`.
     fn msg_at(&self, index: u32) -> *mut u8 {
-        let k = slot(self.capacity, index) as usize;
+        let k = slot_idx(self.capacity, index) as usize;
         // SAFETY: `k < capacity`, in the region (`new`).
         unsafe { self.base_address.add(HEADER + k * self.slot_size) }
     }

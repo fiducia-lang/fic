@@ -20,23 +20,35 @@
 /* Number of virtio-mmio slots in one 4 KiB window page (0x200 stride). */
 #define VIRTIO_MMIO_SLOTS_PER_PAGE 8
 
+/* The contracts are what a caller's proof may use, and are assumed, not
+ * proved: the driver's bodies reach the device through addresses and
+ * `volatile` rings that WP does not model. `assigns` leaves out the driver's
+ * own state and the device's, which no caller can name. */
+
 /* Bring up the `nth` virtio-net device (counting from slot 0) in the
  * window page at `window_vaddr`, with its virtqueues in
  * [dma_vaddr, +2 MiB), uncached and physically contiguous, seen by the
  * device at dma_paddr.
  * Returns the slot index (0..7), negative on failure. */
+/*@ assigns \nothing; */
 int virtio_net_up(uintptr_t window_vaddr, unsigned nth, uintptr_t dma_vaddr, uintptr_t dma_paddr);
 
 /* Pop one received frame, without its virtio-net header, into `dst`
  * (>= VIRTIO_NET_BUF_SIZE). `*len` is at most VIRTIO_NET_FRAME_MAX, whatever
  * the device reports. False if nothing pending or the frame is empty. */
+/*@ requires \valid(dst + (0 .. VIRTIO_NET_BUF_SIZE - 1)) && \valid(len);
+    assigns dst[0 .. VIRTIO_NET_BUF_SIZE - 1], *len;
+    ensures *len <= VIRTIO_NET_FRAME_MAX; */
 bool virtio_net_rx(uint8_t *dst, uint16_t *len);
 
 /* Queue one frame for transmission; `frame` is copied, its first
  * VIRTIO_NET_FRAME_MAX bytes if `len` is more. */
+/*@ requires \valid_read(frame + (0 .. len - 1));
+    assigns \nothing; */
 void virtio_net_tx(const uint8_t *frame, uint16_t len);
 
 /* Read and acknowledge the device's interrupt status. */
+/*@ assigns \nothing; */
 uint32_t virtio_net_ack(void);
 
 #endif /* VIRTIO_NET_H */

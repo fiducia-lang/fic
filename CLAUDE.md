@@ -25,7 +25,7 @@ Follow this workflow for every issue or task:
 - Update `README.md`, `CONTRIBUTING.md`, and `CHEATSHEET.md` for any new or changed CLI options, usage, or project structure
 
 ### Phase 5: Deliver
-- **Mandatory before every push to a PR**: run `nix flake check -L` locally and let it finish green — also for nix-only changes. The one exception: a push whose diff is comment or doc text only (no code, no new or renamed files, so `flake.nix`'s source filter can't be involved) skips this gate and the verifyta checks below. It is the exact "Test PR" job (`.github/workflows/firs.yml`): `cargo clippy -p fic -p fire --all-targets -- -D warnings` (tests and benches included), `treefmt`, `cargo doc`, full `cargo test`. `cargo test` passing is not a substitute: the nix build sees only what `flake.nix`'s source filter admits, so a new file extension can pass locally and fail CI
+- **Mandatory before every push to a PR**: run `nix flake check -L` locally and let it finish green — also for nix-only changes. The one exception: a push whose diff is comment or doc text only (no code, no new or renamed files, so `flake.nix`'s source filter can't be involved) skips this gate and the verifyta checks below. It is the exact "Test PR" job (`.github/workflows/firs.yml`): `cargo clippy -p fic -p fire -p benchmark --all-targets -- -D warnings` (tests and benches included), `treefmt`, `cargo doc`, full `cargo test`. `cargo test` passing is not a substitute: the nix build sees only what `flake.nix`'s source filter admits, so a new file extension can pass locally and fail CI
 - **Also before every push: the verifyta checks**, which CI cannot run (no UPPAAL licence, #389), so they run only here. With `VERIFYTA` set to the local verifyta: (1) host `cargo test` — without `VERIFYTA` the gated tests skip silently, and the nix sandbox never sees verifyta; (2) the benchmark's verification rows, `cargo build --release -p fic -p fire`, then `nix develop --command target/release/fire build --target=xta demo/pingpong` and `… fire verify demo/pingpong`, likewise for `demo/pingpongpan` and `demo/datadiode` (`fire verify` only verifies the model `fire build` wrote; delete `build/<name>.xta` first after changing fic, since `fire build` keeps a model newer than the sources) (built on the host: the dev shell's `CC` is the cross compiler). Every query passes in all three demos, and datadiode's eth.c contracts are proved
 - Summarise what was built and any decisions made
 - Send a PR (`gh pr create`) using `.github/PULL_REQUEST_TEMPLATE.md`; first body line: "Drafted by `<agent>`; reviewed and submitted by @yanliu18"
@@ -54,7 +54,7 @@ When asked to address PR review comments:
 
 ## Repository Layout
 - **Project root**: the git repo root (also the Cargo crate root)
-- **CI workflows**: `.github/workflows/`
+- **CI workflows**: `.github/workflows/`; `benchmark/`, the benchmark workflow's image timing, SLOC and reports
 - **Working directory**: repo root for both `cargo` and `git` commands
 - **Tests**: a module's unit tests stay inline (`#[cfg(test)] mod tests`); a test that runs the whole pipeline or an external tool (verifyta) is an integration test, `tests/*.rs`, sharing `tests/common/`
 

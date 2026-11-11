@@ -17,10 +17,12 @@ use crate::{sloc, DEMO, MAIN_IMAGE, MAIN_LOG, MAIN_VERIFY, PR_IMAGE, PR_LOG, PR_
 /// pancake2viper), which skip without Frama-C.
 const ROWS: [&str; 7] = ["ast", "load", "rast", "tast", "ccfg", "gen_img", "contract"];
 
-const VERIFY_ROWS: [(&str, &str, &str); 7] = [
+const VERIFY_ROWS: [(&str, &str, &str); 9] = [
     ("Contracts — result", "contracts", "result"),
-    ("Contracts — files", "contracts", "files"),
-    ("Contracts — WP goals proved", "contracts", "goals"),
+    ("Contracts — functions proved", "contracts", "functions"),
+    ("Contracts — functions assumed", "contracts", "assumed"),
+    ("Contracts — functions external", "contracts", "external"),
+    ("Proved goals", "contracts", "goals"),
     ("Deadlock — result", "model", "result"),
     ("Deadlock — states stored", "model", "states_stored"),
     ("Deadlock — states explored", "model", "states_explored"),
@@ -175,11 +177,17 @@ fn verification(out: &mut String) -> Result<()> {
         }
         writeln!(
             out,
-            "\nBoth parts report the tools' own figures — WP's proved-goal count, \
-             verifyta's state counts — never wall clock, which JVM startup makes \
-             swing ~78% run to run — from `fire verify -o`'s report. The deadlock \
-             rows are the `.q` file's first query, its deadlock property. \
-             `SKIPPED` means the tool is not provisioned on this runner."
+            "\nBoth parts report the tools' own figures — Frama-C's functions and WP's \
+             proved-goal count, verifyta's state counts — never wall clock, which \
+             JVM startup makes swing ~78% run to run — from `fire verify -o`'s \
+             report. A contract is the annotation on one function: *proved* \
+             counts the functions whose contract WP proves on their body, \
+             *assumed* those the project takes as given, *external* those fic \
+             proves (its memory routines); `—` is none, or a `fire` from before \
+             the count. A goal is one fact WP proves, and a contract takes \
+             several. The deadlock rows are the `.q` file's first query, its \
+             deadlock property. `SKIPPED` means the tool is not provisioned on \
+             this runner."
         )?;
     }
     Ok(())

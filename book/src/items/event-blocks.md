@@ -218,7 +218,5 @@ and have no top-level declaration:
 proc Notified() { irq?159 -> Handle_eth(); irq!159 -> Notified(); }
 ```
 
-> 🚧 *`self.IRQ` syntax is planned ([#164]) — `irq?self.IRQ` / `irq!self.IRQ`
+> 🚧 *`self.IRQ` syntax is planned — `irq?self.IRQ` / `irq!self.IRQ`
 > will resolve the protection domain's IRQ number without a magic literal.*
-
-[#164]: https://github.com/fiducia-lang/fic/issues/164

@@ -51,6 +51,25 @@ fire verify [PROJECT_DIR] [-q <QUERY_FILE>] [-o <OUTPUT_FILE>]
    non-zero if any check fails, or if `verifyta` answered fewer queries than a file holds
    (a refused licence, a crash).
 
+With `-o`, the report ends in one line per part with the tools' own
+figures. For C contracts:
+
+```text
+verify contracts  demo: datadiode  result: PASS  files: 3  functions: 9  goals: 110/110  assumed: 9  external: 6
+```
+
+- `functions`: the functions whose contract Frama-C proves on their body.
+  A contract is the annotation on one function.
+- `goals`: the facts WP proved, of those it had to. One contract takes
+  several goals, and `-wp-rte` adds one for each operation that could
+  fail at run time.
+- `assumed`: the functions that are not proved, named in `assume` or
+  declared by a header no proved file gives a body for.
+- `external`: the functions of `include/gen/mem.h`, which fic proves.
+
+`assumed` and `external` are left out when they are zero, and `functions`
+when the `fic-acsl` plugin is not installed.
+
 ## Writing queries
 
 Which properties matter depends on the application, so `fic` emits only

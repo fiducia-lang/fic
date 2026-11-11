@@ -72,7 +72,8 @@ fire verify demo/datadiode/
 fire verify demo/datadiode/ -q path/to/custom.q
 
 # Save the report (plain text, as on stderr) to a file, plus the tools' own
-# statistics: `verify contracts …` (exports, transpiled, Silicon's time) and
+# statistics: `verify contracts …` (C: files, functions proved, WP goals,
+# assumed, external; Pancake: exports, transpiled, Silicon's time) and
 # `verify model …` (the first query's verifyta -u state counts, CPU time)
 fire verify demo/datadiode/ -o results.txt
 ```

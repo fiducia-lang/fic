@@ -23,7 +23,8 @@ use crate::tast::{Comm, Event};
 use super::wellformed::Graph;
 
 /// What breaking a rule of this module costs, closing each finding.
-const VOIDS: &str = "a program that breaks this rule is outside the deadlock freedom fic guarantees";
+const VOIDS: &str =
+    "a program that breaks this rule is outside the deadlock freedom fic guarantees";
 
 /// What a receive takes from: a channel, or an IRQ.
 #[derive(Clone, Copy, PartialEq)]

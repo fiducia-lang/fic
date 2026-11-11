@@ -16,10 +16,11 @@
 //! whose contracts fic proves of their bodies (`tests/mem_proof.rs`). Its row
 //! reads `EXTERNAL`, proved elsewhere; any other header's reads `ASSUMED`.
 //!
-//! That proof is of one text ([`MEM_H`]). A project's copy that differs from
-//! it — edited by hand, or written by another version of fic — states
-//! contracts nobody proved, so it fails the run: everything proved against
-//! it, and the model that assumes those proofs, would rest on them.
+//! That proof is on the generated code ([`MEM_H`]) and is invalid once the
+//! generated code is changed. A project's copy that differs from it —
+//! edited by hand, or written by another version of fic — fails the run:
+//! everything proved against it, and the model that assumes those proofs,
+//! would rest on contracts nobody proved.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -71,7 +72,7 @@ struct Edited {
 
 impl CheckResult for Edited {
     fn label(&self) -> String {
-        format!("ACSL: {}, not as fic wrote it", self.header)
+        format!("ACSL: {}, generated code changed", self.header)
     }
 
     fn passed(&self) -> bool {
@@ -80,8 +81,8 @@ impl CheckResult for Edited {
 
     fn detail(&self) -> Vec<String> {
         [
-            "its contracts are proved only of the text fic writes, so nothing",
-            "proved against this one holds; `fire build` writes it again",
+            "its contracts are proved only on the generated code, so the proof is",
+            "invalid when the generated code is changed; `fire build` writes it again",
         ]
         .map(|l| format!("    {l}"))
         .to_vec()

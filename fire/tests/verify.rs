@@ -295,9 +295,9 @@ fn a_contract_with_no_body_in_the_project_is_reported() {
     );
 }
 
-/// fic's `gen/mem.h` edited by hand states contracts nobody proved: the run
-/// fails at the contracts, on a row naming the header, and the model checker
-/// never runs.
+/// The contracts of fic's `gen/mem.h` are proved on the generated code, so
+/// the proof is invalid once it is edited: the run fails at the contracts, on
+/// a row naming the header, and the model checker never runs.
 #[test]
 fn an_edited_mem_h_fails_the_run() {
     if !frama_c_available() {
@@ -341,7 +341,8 @@ fn an_edited_mem_h_fails_the_run() {
     assert!(!out.status.success(), "expected the run to fail:\n{stderr}");
     assert!(
         text.lines().any(
-            |l| l.contains("ACSL: include/gen/mem.h, not as fic wrote it") && l.ends_with("FAIL")
+            |l| l.contains("ACSL: include/gen/mem.h, generated code changed")
+                && l.ends_with("FAIL")
         ),
         "expected a FAIL row for the edited header:\n{text}\n{stderr}"
     );

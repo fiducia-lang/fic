@@ -15,6 +15,7 @@
 //! model prints itself as text; `emit::xta` writes it, or pretty-prints it as
 //! the GUI's XML.
 
+mod call;
 mod contract;
 mod irq;
 pub mod model;

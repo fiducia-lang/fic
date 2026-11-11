@@ -77,6 +77,12 @@ pub fn verifyta() -> Option<PathBuf> {
 /// verifyta's report on `model` against one trivial query, stdout and
 /// stderr together.
 pub fn load_in_verifyta(verifyta: &Path, model: &str) -> String {
+    verify_in_verifyta(verifyta, model, "E<> true\n")
+}
+
+/// verifyta's report on `model` against `queries` (a `.q` file's text),
+/// stdout and stderr together.
+pub fn verify_in_verifyta(verifyta: &Path, model: &str, queries: &str) -> String {
     // One directory per call: tests run in parallel within one process.
     static CALLS: AtomicUsize = AtomicUsize::new(0);
     let call = CALLS.fetch_add(1, Ordering::Relaxed);
@@ -89,7 +95,7 @@ pub fn load_in_verifyta(verifyta: &Path, model: &str) -> String {
         "m.xta"
     };
     fs::write(dir.join(name), model).unwrap();
-    fs::write(dir.join("m.q"), "E<> true\n").unwrap();
+    fs::write(dir.join("m.q"), queries).unwrap();
     let out = Command::new(verifyta)
         .arg(dir.join(name))
         .arg(dir.join("m.q"))

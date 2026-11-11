@@ -40,8 +40,6 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use anyhow::{bail, Result};
-
 use crate::ast::{ChannelKind, IrqKind, PrimitiveType, ProtectionDomainDecl};
 use crate::base::{BodyVarKind, ChanId, IdVec, PdId, StructId};
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
@@ -58,29 +56,7 @@ use super::xta::{
     Location, LocationKind, Nta, ProcLocalDecl, Template, Transition, Type, TypeDef, TypeExpr,
     VarDecl, KEYWORDS,
 };
-use super::{irq, queue};
-
-/// What the model leaves out, refused rather than verified away: a
-/// `protected` process, the receiving end of a `Sync` channel's call
-/// (#602).
-///
-/// # Errors
-///
-/// The first protection domain that binds `microkit.protected`.
-pub fn modelled(tast: &Tast, ccfg: &System) -> Result<()> {
-    match ccfg
-        .programs
-        .iter_enumerated()
-        .find(|(_, o)| o.protected.is_some())
-    {
-        Some((pd, _)) => bail!(
-            "protection domain `{}` binds `microkit.protected`, which the UPPAAL model does not \
-             cover yet (#602)",
-            tast.tenv.pds[pd].name
-        ),
-        None => Ok(()),
-    }
-}
+use super::{call, irq, queue};
 
 /// Transpile a typed Fiducia project and its graphs to a UPPAAL NTA.
 ///
@@ -104,6 +80,7 @@ pub fn transpile(tast: &Tast, ccfg: &System, contracts: &ContractTable) -> Nta {
     }
     nta.global_declarations
         .extend(queue::decls(tenv, &ccfg.rings));
+    nta.global_declarations.extend(call::value_decls(tenv));
     let irqs = irq::awaited(ccfg);
     nta.global_declarations.extend(irq::decls(&irqs));
 
@@ -296,10 +273,18 @@ fn transpile_pd(
         declarations.push(ProcLocalDecl::Fn(render.event_function(names, id)));
     }
 
+    // `protected` receives only at its head, on `Sync` channels.
     let buffered =
         queue::Buffered::of(names, [&orchestration.init, &orchestration.notified], rings);
     if !buffered.received.is_empty() {
         declarations.push(queue::awake_decl());
+    }
+    if orchestration.protected.is_some() {
+        declarations.push(ProcLocalDecl::Var(VarDecl::single(
+            TypeExpr::plain(Type::Int),
+            call::FROM,
+            Some(Expr::Int(0)),
+        )));
     }
     let automaton = handler(&pd.name, orchestration, names, &render, &buffered);
 
@@ -351,6 +336,7 @@ struct Automaton {
 enum Graph {
     Init,
     Notified,
+    Protected,
 }
 
 impl Graph {
@@ -358,6 +344,7 @@ impl Graph {
         match self {
             Graph::Init => "init",
             Graph::Notified => "notified",
+            Graph::Protected => "protected",
         }
     }
 }
@@ -413,6 +400,36 @@ fn handler(
         ));
     }
 
+    // `protected` (`call`): entered by a call at a resume point, its head
+    // the answer, which goes back there.
+    if let Some(protected) = &orchestration.protected {
+        let points: Vec<String> = call::resume_points(&orchestration.notified)
+            .into_iter()
+            .map(|l| location_id(pd, Graph::Notified, l))
+            .collect();
+        transpile_graph(
+            pd,
+            Graph::Protected,
+            protected,
+            (names, contracts, buffered),
+            &mut seen,
+            &mut automaton,
+        );
+        let head = location_id(pd, Graph::Protected, protected.init);
+        for exit in &protected.exits {
+            automaton.transitions.push(silent(
+                location_id(pd, Graph::Protected, *exit),
+                head.clone(),
+            ));
+        }
+        automaton
+            .transitions
+            .extend(call::calls(names, protected, &points, |l| {
+                location_id(pd, Graph::Protected, l)
+            }));
+        automaton.transitions.extend(call::returns(&head, &points));
+    }
+
     automaton
 }
 
@@ -450,6 +467,10 @@ fn transpile_graph(
         });
     }
     for e in &ccfg.edges {
+        // `protected`'s head receives are the calls (`call::calls`).
+        if graph == Graph::Protected && e.src == ccfg.init {
+            continue;
+        }
         out.transitions
             .extend(transpile_edge(pd, graph, e, (names, contracts, buffered)));
     }
@@ -481,10 +502,9 @@ fn location_name(
     is_head: bool,
     seen: &mut HashSet<String>,
 ) -> String {
-    let base = if !is_head && graph == Graph::Init {
-        format!("init_{raw}")
-    } else {
-        uppaal_safe_location(raw)
+    let base = match graph {
+        Graph::Init | Graph::Protected if !is_head => format!("{}_{raw}", graph.tag()),
+        _ => uppaal_safe_location(raw),
     };
     let name = if seen.contains(&base) {
         format!("{base}_{}", l.0)
@@ -542,6 +562,25 @@ fn transpile_edge(
                     vec![at(Some(g), None, Some(u))]
                 }
             };
+        }
+    }
+    // A `Sync Chan<T>` send: the call, its value in `<c>_val` (`call`).
+    if let Some(Label::Event(Event::Comm(Comm::Send {
+        chan,
+        expr: Some(expr),
+        ..
+    }))) = &edge.label
+    {
+        let ch = names.chan(*chan);
+        if ch.kind == ChannelKind::SyncUni
+            && ch
+                .payload
+                .as_ref()
+                .is_some_and(|t| !matches!(t, Ty::Array { .. }))
+        {
+            let value = contracts.value(names, edge.process, expr);
+            let update = format!("{} = {value}", call::value(&ch.name));
+            return vec![at(guard, Some(format!("{}!", ch.name)), Some(update))];
         }
     }
     // A computation event whose ranged calls the edge chooses (`Choice`).

@@ -396,6 +396,9 @@ fn datadiodes_contracts_are_proved() {
     let text = fs::read_to_string(&report).unwrap_or_default();
     let _ = fs::remove_file(&report);
     let stderr = String::from_utf8_lossy(&out.stderr);
+    if plugin_is_older(&stderr) {
+        return;
+    }
     assert!(
         text.lines().any(|l| l.starts_with("verify contracts")
             && l.contains("result: PASS")

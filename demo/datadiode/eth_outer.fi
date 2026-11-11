@@ -10,6 +10,8 @@ Low Mapping dma(outer_dma, 0x2_400_000, "rw", false);
 // 2 = ARP for us, 3 = IPv4 for us, 0 = drop.
 rx: int;
 kind: int;
+// Set by handle_ping: replied = 1 if a reply was built, of reply_len bytes.
+replied: int;
 reply_len: uint16;
 // What `o2d` sends: the frame, copied into the ring.
 frame: Frame;
@@ -36,8 +38,10 @@ evt stage_forward: {
     dbg("forward -> o2d");
 }
 
-evt handle_ping:
-    reply_len = eth.eth_make_reply();
+evt handle_ping: {
+    replied = eth.eth_make_reply();
+    reply_len = eth.eth_reply_len();
+}
 
 evt send_frame.|len: uint16|: {
     eth.eth_send_frame(len);
@@ -69,7 +73,13 @@ proc HandleRx() {
 proc Drain() {
     poll -> Skip;
         [rx == 1 && kind == 1] stage_forward -> o2d!frame -> Drain()
-     [] [rx == 1 && (kind == 2 || kind == 3)] handle_ping -> send_frame.reply_len -> Drain()
+     [] [rx == 1 && (kind == 2 || kind == 3)] handle_ping -> Reply()
      [] [rx == 1 && kind == 0] Drain()
      default Skip;
+}
+
+// A request too short for what it claims to hold gets no reply.
+proc Reply() {
+        [replied == 1] send_frame.reply_len -> Drain()
+     [] [replied == 0] Drain();
 }

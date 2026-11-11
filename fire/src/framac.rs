@@ -95,7 +95,8 @@ impl Verifier for FramaC<'_> {
 
 impl FramaC<'_> {
     /// Run Frama-C's WP plugin over each annotated file, with `include` on
-    /// the include path.
+    /// the include path. A row names its file by its path in the project,
+    /// `src`.
     ///
     /// # Errors
     ///
@@ -105,6 +106,7 @@ impl FramaC<'_> {
     pub(crate) fn verify(
         &self,
         files: &[PathBuf],
+        src: &Path,
         include: &Path,
         report: &mut Report,
     ) -> Result<()> {
@@ -117,7 +119,7 @@ impl FramaC<'_> {
                 ),
             );
         })?;
-        let assumed = self.assumed_by_file(files)?;
+        let assumed = self.assumed_by_file(files, src)?;
         report.note(format!("  ✓ Running frama-c: {}", tool.display()));
         report.note("");
 
@@ -155,7 +157,7 @@ impl FramaC<'_> {
             if !ok || total > 0 || assumed.is_empty() {
                 print_row(
                     &FramaCResult {
-                        file: file_label(file),
+                        file: file_label(file, src),
                         ok,
                         tail: if ok { Vec::new() } else { tail(&output) },
                     },
@@ -165,7 +167,7 @@ impl FramaC<'_> {
             if !assumed.is_empty() {
                 print_row(
                     &Assumed {
-                        file: file_label(file),
+                        file: file_label(file, src),
                         functions: assumed.clone(),
                     },
                     report,
@@ -210,7 +212,7 @@ impl FramaC<'_> {
     ///
     /// A name none of them defines: a misspelt name, or a function of a
     /// file with no contract, which WP is not run on.
-    fn assumed_by_file(&self, files: &[PathBuf]) -> Result<Vec<Vec<String>>> {
+    fn assumed_by_file(&self, files: &[PathBuf], src: &Path) -> Result<Vec<Vec<String>>> {
         let sources = files
             .iter()
             .map(|file| {
@@ -228,7 +230,7 @@ impl FramaC<'_> {
                 "`assume` names `{name}`, which no C file sent to frama-c defines ({})",
                 files
                     .iter()
-                    .map(|f| file_label(f))
+                    .map(|f| file_label(f, src))
                     .collect::<Vec<_>>()
                     .join(", ")
             );
@@ -299,11 +301,9 @@ fn goals_proved(stdout: &[u8]) -> (usize, usize) {
     (proved, total)
 }
 
-fn file_label(file: &Path) -> String {
-    file.file_name().map_or_else(
-        || file.display().to_string(),
-        |n| n.to_string_lossy().into(),
-    )
+/// `file` as a row names it: its path inside the project, `src/eth.c`.
+fn file_label(file: &Path, src: &Path) -> String {
+    file.strip_prefix(src).unwrap_or(file).display().to_string()
 }
 
 fn tail(output: &std::process::Output) -> Vec<String> {
@@ -337,6 +337,18 @@ mod tests {
             (4, 4)
         );
         assert_eq!(goals_proved(b"[kernel] Parsing x.c\n"), (0, 0));
+    }
+
+    #[test]
+    fn a_row_names_a_file_by_its_path_in_the_project() {
+        let src = Path::new("demo/datadiode");
+        assert_eq!(
+            file_label(Path::new("demo/datadiode/src/eth.c"), src),
+            "src/eth.c"
+        );
+        assert_eq!(file_label(Path::new("demo/datadiode/top.c"), src), "top.c");
+        // Outside the project: the path as given.
+        assert_eq!(file_label(Path::new("/opt/x.c"), src), "/opt/x.c");
     }
 
     #[test]

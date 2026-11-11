@@ -336,7 +336,7 @@ fn run_checks(
             }
             Language::C => {
                 let proved = proved_on(&annotated, &files)?;
-                FramaC(verifier).verify(&proved, &include, report)?;
+                FramaC(verifier).verify(&proved, &sources.src, &include, report)?;
             }
         }
     }

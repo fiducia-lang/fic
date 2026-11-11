@@ -23,6 +23,8 @@ pub use crate::verifyta::ModelChecker;
 pub struct CodeVerifier<'a> {
     pub path: Option<&'a str>,
     pub args: &'a [String],
+    /// The functions whose contracts are assumed, not proved.
+    pub assume: &'a [String],
 }
 
 /// A foreign language whose contracts reach the model, and so has a code
@@ -160,6 +162,7 @@ impl<'a> CodeVerifiers<'a> {
                     CodeVerifier {
                         path: section.path.as_deref(),
                         args: section.args.as_slice(),
+                        assume: section.assume.as_slice(),
                     },
                 ))
             })
@@ -192,10 +195,20 @@ pub(crate) trait CheckResult {
     fn label(&self) -> String;
     fn passed(&self) -> bool;
     fn detail(&self) -> Vec<String>;
+    /// The row's verdict and its colour: `PASS` or `FAIL`, unless the row
+    /// reports something that was neither.
+    fn badge(&self) -> (&'static str, &'static str) {
+        if self.passed() {
+            ("PASS", GREEN)
+        } else {
+            ("FAIL", RED)
+        }
+    }
 }
 
 pub(crate) const GREEN: &str = "\x1b[32m";
 pub(crate) const RED: &str = "\x1b[31m";
+pub(crate) const YELLOW: &str = "\x1b[33m";
 pub(crate) const RESET: &str = "\x1b[0m";
 pub(crate) const DIM: &str = "\x1b[2m";
 
@@ -228,11 +241,7 @@ pub(crate) fn print_row(r: &impl CheckResult, report: &mut Report) {
     let width = 55usize;
     let label = r.label();
     let padding = width.saturating_sub(label.len());
-    let (badge, colour) = if r.passed() {
-        ("PASS", GREEN)
-    } else {
-        ("FAIL", RED)
-    };
+    let (badge, colour) = r.badge();
     eprintln!("  {label}{:padding$}  {colour}{badge}{RESET}", "");
     report
         .lines
@@ -316,6 +325,12 @@ fn run_checks(
             // pancake2viper takes the whole program, annotated files or not:
             // an annotated export may call into an unannotated file.
             Language::Pancake => {
+                if !verifier.assume.is_empty() {
+                    bail!(
+                        "`assume` is not supported for language = \"pnk\": pancake2viper \
+                         proves the whole program"
+                    );
+                }
                 let source = pancake_source(sources, &include)?.expect("a .pnk file was found");
                 Pan2Viper(verifier).verify(&source, &include, &gen_dir, report)?;
             }

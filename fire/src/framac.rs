@@ -7,13 +7,21 @@
 //! `verify` sends only the files that carry an annotation (`verify.rs`'s
 //! gate): a project's other C is opaque in the model and has nothing to
 //! check.
+//!
+//! A function named in the entry's `assume` is not proved: WP skips it
+//! (`-wp-skip-fct`) and its callers use its contract as given. Each file's
+//! assumed functions get an `ASSUMED` row, so a run never reads as having
+//! proved what it took on trust; a name no file defines is an error, not an
+//! assumption. WP takes only names the file defines, so `defines` finds
+//! them, by the text of a definition.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 
-use crate::verify::{print_row, CheckResult, CodeVerifier, Report, Verifier};
+use crate::verify::{print_row, CheckResult, CodeVerifier, Report, Verifier, YELLOW};
 
 struct FramaCResult {
     file: String,
@@ -32,6 +40,35 @@ impl CheckResult for FramaCResult {
 
     fn detail(&self) -> Vec<String> {
         self.tail.iter().map(|l| format!("    {l}")).collect()
+    }
+}
+
+/// The functions of a file whose contracts were assumed.
+struct Assumed {
+    file: String,
+    functions: Vec<String>,
+}
+
+impl CheckResult for Assumed {
+    fn label(&self) -> String {
+        let n = self.functions.len();
+        format!(
+            "ACSL: {}, {n} function{} not proved",
+            self.file,
+            if n == 1 { "" } else { "s" }
+        )
+    }
+
+    fn passed(&self) -> bool {
+        true
+    }
+
+    fn badge(&self) -> (&'static str, &'static str) {
+        ("ASSUMED", YELLOW)
+    }
+
+    fn detail(&self) -> Vec<String> {
+        vec![format!("    {}", self.functions.join(", "))]
     }
 }
 
@@ -80,13 +117,17 @@ impl FramaC<'_> {
                 ),
             );
         })?;
+        let assumed = self.assumed_by_file(files)?;
         report.note(format!("  ✓ Running frama-c: {}", tool.display()));
         report.note("");
 
         let mut failed = 0usize;
         let mut goals = (0usize, 0usize);
-        for file in files {
+        for (file, assumed) in files.iter().zip(&assumed) {
             let mut cmd = Command::new(&tool);
+            if !assumed.is_empty() {
+                cmd.arg("-wp-skip-fct").arg(assumed.join(","));
+            }
             // `-wp-rte` and the prover are the project's call, through `args`.
             cmd.arg("-wp");
             if let Some(dir) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
@@ -109,25 +150,44 @@ impl FramaC<'_> {
             let (proved, total) = goals_proved(&output.stdout);
             goals.0 += proved;
             goals.1 += total;
-            print_row(
-                &FramaCResult {
-                    file: file_label(file),
-                    ok,
-                    tail: if ok { Vec::new() } else { tail(&output) },
-                },
-                report,
-            );
+            // A file with every goal assumed away proved nothing: its only
+            // row is the assumed one.
+            if !ok || total > 0 || assumed.is_empty() {
+                print_row(
+                    &FramaCResult {
+                        file: file_label(file),
+                        ok,
+                        tail: if ok { Vec::new() } else { tail(&output) },
+                    },
+                    report,
+                );
+            }
+            if !assumed.is_empty() {
+                print_row(
+                    &Assumed {
+                        file: file_label(file),
+                        functions: assumed.clone(),
+                    },
+                    report,
+                );
+            }
         }
+        let assumed = assumed.iter().map(Vec::len).sum::<usize>();
 
         // WP's own count, so a run that proved nothing reads as 0/0.
         report.stat(
             "contracts",
             &format!(
-                "result: {}  files: {}  goals: {}/{}",
+                "result: {}  files: {}  goals: {}/{}{}",
                 if failed == 0 { "PASS" } else { "FAIL" },
                 files.len(),
                 goals.0,
-                goals.1
+                goals.1,
+                if assumed == 0 {
+                    String::new()
+                } else {
+                    format!("  assumed: {assumed}")
+                }
             ),
         );
 
@@ -140,6 +200,73 @@ impl FramaC<'_> {
             )
         }
     }
+}
+
+impl FramaC<'_> {
+    /// The entry's `assume`d functions, by the file among `files` that
+    /// defines each.
+    ///
+    /// # Errors
+    ///
+    /// A name none of them defines: a misspelt name, or a function of a
+    /// file with no contract, which WP is not run on.
+    fn assumed_by_file(&self, files: &[PathBuf]) -> Result<Vec<Vec<String>>> {
+        let sources = files
+            .iter()
+            .map(|file| {
+                fs::read_to_string(file)
+                    .with_context(|| format!("failed to read C source {}", file.display()))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        if let Some(name) = self
+            .0
+            .assume
+            .iter()
+            .find(|name| !sources.iter().any(|source| defines(source, name)))
+        {
+            bail!(
+                "`assume` names `{name}`, which no C file sent to frama-c defines ({})",
+                files
+                    .iter()
+                    .map(|f| file_label(f))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+        Ok(sources
+            .iter()
+            .map(|source| {
+                self.0
+                    .assume
+                    .iter()
+                    .filter(|name| defines(source, name))
+                    .cloned()
+                    .collect()
+            })
+            .collect())
+    }
+}
+
+/// Whether `source` defines the C function `name`: the name, a parameter
+/// list with no parenthesis inside, then the body's `{`. A call is followed
+/// by `;` or sits in an expression, so only a definition matches; one with a
+/// function-pointer parameter is missed, and is then reported as undefined.
+fn defines(source: &str, name: &str) -> bool {
+    let is_ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    source.match_indices(name).any(|(at, _)| {
+        if source[..at].chars().next_back().is_some_and(is_ident) {
+            return false;
+        }
+        let Some(params) = source[at + name.len()..].trim_start().strip_prefix('(') else {
+            return false;
+        };
+        let Some(close) = params.find(['(', ')', ';', '{', '}']) else {
+            return false;
+        };
+        params[close..]
+            .strip_prefix(')')
+            .is_some_and(|rest| rest.trim_start().starts_with('{'))
+    })
 }
 
 /// Frama-C's WP plugin reports unproved goals on stdout and still exits 0,
@@ -210,6 +337,20 @@ mod tests {
             (4, 4)
         );
         assert_eq!(goals_proved(b"[kernel] Parsing x.c\n"), (0, 0));
+    }
+
+    #[test]
+    fn a_definition_is_told_from_a_call_and_a_declaration() {
+        let source = "int rx(int *dst);\n\
+                      static int scan(void)\n{\n    return 0;\n}\n\
+                      int poll(void) {\n    if (!rx(cur)) {\n        return scan();\n    }\n}\n";
+        assert!(defines(source, "scan"));
+        assert!(defines(source, "poll"));
+        // Declared and called, never defined.
+        assert!(!defines(source, "rx"));
+        // Part of a longer name.
+        assert!(!defines(source, "can"));
+        assert!(!defines(source, "pol"));
     }
 
     #[test]

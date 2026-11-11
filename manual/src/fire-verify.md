@@ -33,7 +33,9 @@ fire verify [PROJECT_DIR] [-q <QUERY_FILE>] [-o <OUTPUT_FILE>]
    function that none of those files defines is used as given, and gets a
    row under the header that declares it: `EXTERNAL` for
    `include/gen/mem.h`, the memory routines fic links into every PD and
-   proves itself, `ASSUMED` for any other. Rows name a file by its path in
+   proves itself, `ASSUMED` for any other. `gen/mem.h` has to be the text
+   fic wrote: edited, its contracts are nobody's, and the run fails on a
+   row naming it (`fire build` writes it again). Rows name a file by its path in
    the project.
 3. Reads `build/<name>.xta`. The `--pretty` XML is for the GUI only.
 4. Runs `verifyta` (`[verify.model_checker] path`, then `$VERIFYTA`, then

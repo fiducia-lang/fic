@@ -25,6 +25,13 @@ fn builds_pingpong() {
     build_demo("pingpong");
 }
 
+/// One PD on an IRQ, a `.h` import with two `.c` files behind it, one of
+/// them inline assembly.
+#[test]
+fn builds_timer() {
+    build_demo("timer");
+}
+
 /// The Pancake demo: each PD's ELF links a CakeML-compiled object, so this
 /// also needs `CAKE_ML`.
 #[test]

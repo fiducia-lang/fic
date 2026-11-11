@@ -140,6 +140,13 @@ fire verify demo/pingpongpan/
 # receives all five, in order, from filib's ring.
 fire run demo/ring/
 
+# Worked example — a device driver (demo/timer/), Microkit's example/timer on
+# QEMU's Arm generic timer. Prints the time once a second; fire verify proves
+# the tick/ns conversions free of overflow and lists the register accesses
+# as ASSUMED.
+fire run demo/timer/
+fire verify demo/timer/
+
 # Generate a bootable Microkit image (fic's default mode) — each PD's
 # event loop is C generated from its .fi; imported .h/.c files are linked
 # in, with whatever the project's other .c files supply (build/libproject.a),

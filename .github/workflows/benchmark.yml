@@ -47,18 +47,15 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
+    # The dev shell's `CC` is the AArch64 cross compiler, which cc-rs would
+    # build host dependencies (criterion's `alloca`) with.
+    env:
+      CC_x86_64_unknown_linux_gnu: cc
 
     steps:
       - name: Determine run mode
         id: mode
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_run" ]; then
-            echo "record=true" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.ref_name }}" = "main" ]; then
-            echo "record=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "record=false" >> "$GITHUB_OUTPUT"
-          fi
+        run: echo "record=${{ github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && github.ref_name == 'main') }}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v7
         with:
@@ -102,26 +99,24 @@ jobs:
           key: benchmark-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'flake.lock') }}
           restore-keys: benchmark-cargo-${{ runner.os }}-
 
-      # The dev shell carries the AArch64 cross compiler (as `GCC`/`LD`, the
-      # names fic reads), the Pancake toolchain and Frama-C with the fic-acsl
-      # plugin (nix/). verifyta is not provisioned: the deadlock rows read
-      # SKIPPED. The cross compiler is also
-      # `CC`, which cc-rs would build host dependencies (criterion's `alloca`)
-      # with, so cc-rs is pointed at the host's `cc`.
+      # benchmark/ times the image, counts SLOC and writes the reports;
+      # built once from the commit under test, it serves main's side too.
+      - name: Build benchmark
+        run: |
+          nix develop --command cargo build --release -p benchmark
+          cp target/release/benchmark /tmp/benchmark
+
+      # The dev shell carries the cross compiler (`GCC`/`LD`), the Pancake
+      # toolchain and Frama-C with fic-acsl; not verifyta, so the deadlock rows
+      # read SKIPPED. main's own dev shell may lack the Pancake toolchain and
+      # the `GCC` name, so the PR shell's paths are carried across.
       #
-      # main runs in main's own dev shell, which may lack both the `GCC` name
-      # and the Pancake toolchain: the PR shell's toolchain paths are carried
-      # across the checkout, and `GCC` falls back to `CC`.
-      #
-      # Both sides run criterion with the same settings, the PR's bench file
-      # (falling back to main's own) and the PR's image-timing script.
-      # `--bench compile`: without it cargo also runs the test harness, which
-      # rejects `--save-baseline`.
+      # Both sides run the PR's bench file (falling back to main's own).
+      # `--bench`: a test harness in the run would reject `--save-baseline`.
       - name: Save main baseline
         if: steps.mode.outputs.record != 'true'
         run: |
-          cp benches/compile.rs /tmp/bench_pr.rs
-          cp .github/scripts/time-fire-build.sh /tmp/time-fire-build.sh
+          cp benchmark/src/benchmark.rs /tmp/bench_pr.rs
           nix develop --command bash -c '
             for v in CAKE_ML PANCAKE2VIPER_CAKE PANCAKE2VIPER VIPER_HOME Z3_EXE; do
               echo "export $v=${!v}"
@@ -129,41 +124,37 @@ jobs:
           ' > /tmp/pancake-env.sh
           rm -rf target/criterion
           git checkout main
-          cp /tmp/bench_pr.rs benches/compile.rs
           nix develop --command cargo clean --release -p fic -p fire -p filib -p fic-lsp
-          # main's SLOC, by the "Compute SLOC" step's method.
-          tmp_dir="$(mktemp -d)"
-          i=0
-          while IFS= read -r -d '' f; do
-            i=$((i + 1))
-            sed '/#\[cfg(test)\]/,$d' "$f" > "$tmp_dir/${i}.rs"
-          done < <(find src -name '*.rs' -print0)
-          echo "MAIN_SLOC=$(nix develop --command scc "$tmp_dir" | awk '/^Rust/ { gsub(",", "", $6); print $6 }')" >> "$GITHUB_ENV"
-          rm -rf "$tmp_dir"
+          echo "MAIN_SLOC=$(nix develop --command /tmp/benchmark sloc)" >> "$GITHUB_ENV"
           # The PR's bench file need not build against main (a moved module,
           # a changed signature), so the exit code is captured past `tee`. A
           # run is unusable only if criterion timed nothing; a checkpoint
           # main lacks reads "—".
           bench_baseline() {
             set +e
-            nix develop --command bash -c '
-              export CC_x86_64_unknown_linux_gnu=cc
-              cargo bench --bench compile -- --save-baseline main \
-                --warm-up-time 1 --measurement-time 3
-            ' 2>&1 | tee bench_main.txt
+            nix develop --command cargo bench "$@" -- --save-baseline main \
+              --warm-up-time 1 --measurement-time 3 2>&1 | tee bench_main.txt
             BASELINE_STATUS=${PIPESTATUS[0]}
             set -e
           }
           baseline_usable() {
-            [ "$BASELINE_STATUS" -eq 0 ] || grep -q 'checkpoint: ast (' bench_main.txt
+            [ "${BASELINE_STATUS:-1}" -eq 0 ] || grep -qs 'checkpoint: ast (' bench_main.txt
           }
-          bench_baseline
+          if [ -d benchmark ]; then
+            cp /tmp/bench_pr.rs benchmark/src/benchmark.rs
+            bench_baseline -p benchmark --bench benchmark
+          fi
           if ! baseline_usable; then
             # Criterion matches baselines by checkpoint name, so main's own
-            # bench file still compares wherever the names agree.
-            echo "::notice::PR bench file incompatible with main's lib API — retrying baseline with main's own bench file"
-            git restore benches/compile.rs
-            bench_baseline
+            # bench still compares wherever the names agree; before the
+            # benchmark crate, it was fic's `compile`.
+            echo "::notice::PR bench file incompatible with main — retrying baseline with main's own bench"
+            git restore .
+            if [ -f benches/compile.rs ]; then
+              bench_baseline --bench compile
+            else
+              bench_baseline -p benchmark --bench benchmark
+            fi
           fi
           if baseline_usable; then
             echo "BASELINE_OK=true" >> "$GITHUB_ENV"
@@ -171,80 +162,66 @@ jobs:
             echo "::warning::main baseline build/run failed even with main's own bench file — skipping baseline comparison for this run"
             echo "BASELINE_OK=false" >> "$GITHUB_ENV"
           fi
-          # main's images and verification. A main whose `fire verify` writes
-          # no statistics lines leaves that column "—".
+          # main's image and verification, as the PR's below.
           nix develop --command bash -c '
             . /tmp/pancake-env.sh
             export GCC="${GCC:-$CC}"
-            export CC_x86_64_unknown_linux_gnu=cc
             cargo build --release -p fic -p fire &&
-              /tmp/time-fire-build.sh bench_images_main.txt datadiode
-            FIRE_FIC="$PWD/target/release/fic" \
-              target/release/fire build demo/pingpong --target=xta &&
-            FIRE_FIC="$PWD/target/release/fic" \
-              target/release/fire verify demo/pingpong -o bench_verify_main.txt || true
+              /tmp/benchmark image bench_image_main.json
+            target/release/fire build demo/datadiode --target=xta &&
+              target/release/fire verify demo/datadiode -o bench_verify_main.txt
           ' || true
           # cargo may rewrite Cargo.lock; `git checkout -` needs a clean tree.
-          git restore Cargo.lock benches/compile.rs
+          git restore .
           git checkout -
+
+      # Record mode only: METRICS.md's Build(s) column. Before the suite,
+      # whose results in target/ a clean would delete.
+      - name: Measure clean build time
+        if: steps.mode.outputs.record == 'true'
+        run: |
+          nix develop --command cargo clean
+          START=$(date +%s)
+          nix develop --command cargo build --release
+          echo "BUILD_SECS=$(( $(date +%s) - START ))" >> "$GITHUB_ENV"
 
       # A failing criterion run still leaves valid output for the checkpoints
       # that ran, so its exit code is reported, not fatal.
       - name: Run benchmark suite
         run: |
           nix develop --command cargo clean --release -p fic -p fire -p filib -p fic-lsp
-          set +e
+          # The cargo cache restores target/criterion; in PR review the
+          # baseline step has already emptied it.
+          if [ "${{ steps.mode.outputs.record }}" = 'true' ]; then rm -rf target/criterion; fi
           # `--baseline-lenient`: a checkpoint new in the PR has no main
           # baseline, which the strict `--baseline` aborts on. Record mode
           # saves no baseline, so BASELINE_OK is unset there.
+          baseline=()
           if [ "${BASELINE_OK:-false}" = "true" ]; then
-            nix develop --command bash -c '
-              export CC_x86_64_unknown_linux_gnu=cc
-              cargo bench --bench compile -- --baseline-lenient main \
-                --warm-up-time 1 --measurement-time 3
-            ' 2>&1 | tee bench_output.txt
-          else
-            if [ "${{ steps.mode.outputs.record }}" != 'true' ]; then
-              echo "::notice::no main baseline available — reporting PR-only numbers, no comparison"
-            fi
-            nix develop --command bash -c '
-              export CC_x86_64_unknown_linux_gnu=cc
-              cargo bench --bench compile -- \
-                --warm-up-time 1 --measurement-time 3
-            ' 2>&1 | tee bench_output.txt
+            baseline=(--baseline-lenient main)
+          elif [ "${{ steps.mode.outputs.record }}" != 'true' ]; then
+            echo "::notice::no main baseline available — reporting PR-only numbers, no comparison"
           fi
+          set +e
+          nix develop --command cargo bench -p benchmark --bench benchmark -- "${baseline[@]}" \
+            --warm-up-time 1 --measurement-time 3 2>&1 | tee bench_output.txt
           BENCH_STATUS=${PIPESTATUS[0]}
           set -e
           if [ "$BENCH_STATUS" -ne 0 ]; then
             echo "::warning::cargo bench exited non-zero — see job output above for the failing checkpoint"
           fi
-          # The image, then (PR review) `fire verify` on pingpong, the
-          # contract demo. The -o report ends in the tools' statistics
-          # lines. A failing query must not fail the job, hence `|| true`.
+          # The image, then (PR review) `fire verify` on the same demo; its -o
+          # report ends in the tools' statistics lines. A failing query must
+          # not fail the job.
           export RECORD="${{ steps.mode.outputs.record }}"
           nix develop --command bash -c '
-            export CC_x86_64_unknown_linux_gnu=cc
             cargo build --release -p fic -p fire &&
-              .github/scripts/time-fire-build.sh bench_images.txt datadiode
+              /tmp/benchmark image bench_image.json
             if [ "$RECORD" != true ]; then
-              FIRE_FIC="$PWD/target/release/fic" \
-                target/release/fire build demo/pingpong --target=xta &&
-              FIRE_FIC="$PWD/target/release/fic" \
-                target/release/fire verify demo/pingpong -o bench_verify.txt || true
+              target/release/fire build demo/datadiode --target=xta &&
+                target/release/fire verify demo/datadiode -o bench_verify.txt
             fi
           ' || true
-
-      # Record mode only: METRICS.md's Build(s) column.
-      - name: Measure clean build time
-        if: steps.mode.outputs.record == 'true'
-        run: |
-          nix develop --command cargo clean
-          START=$(date +%s)
-          nix develop --command bash -c '
-            export CC_x86_64_unknown_linux_gnu=cc
-            cargo build --release
-          '
-          echo "BUILD_SECS=$(( $(date +%s) - START ))" >> $GITHUB_ENV
 
       # GC roots for the cache save, which collects garbage down to its size
       # cap and keeps only what is rooted: the dev shell's profile (the
@@ -260,46 +237,6 @@ jobs:
           nix build -o .gcroots/deps \
             .#checks.x86_64-linux.tests.cargoArtifacts \
             .#checks.x86_64-linux.tests.cargoVendorDir
-
-      # Every file in src/ keeps its #[cfg(test)] modules at the end, so
-      # truncating at the first one drops all test code; scc (in the dev
-      # shell) then counts code lines without comments or blanks.
-      #
-      # The checked-out tree is main's tip in record mode and the PR in PR
-      # review. The per-IR buckets (ast, rast, tast, ccfg, gen_img) feed
-      # only METRICS.md.
-      - name: Compute SLOC
-        run: |
-          bucket_sloc() {
-            local tmp; tmp=$(mktemp -d)
-            local i=0 f
-            for p in "$@"; do
-              while IFS= read -r -d '' f; do
-                i=$((i + 1))
-                sed '/#\[cfg(test)\]/,$d' "$f" > "$tmp/${i}.rs"
-              done < <(find "$p" -name '*.rs' -print0 2>/dev/null)
-            done
-            local n
-            n=$(nix develop --command scc "$tmp" 2>/dev/null | awk '/^Rust/ { gsub(",", "", $6); print $6 }')
-            rm -rf "$tmp"
-            echo "${n:-0}"
-          }
-
-          tmp_dir="$(mktemp -d)"
-          i=0
-          while IFS= read -r -d '' f; do
-            i=$((i + 1))
-            sed '/#\[cfg(test)\]/,$d' "$f" > "$tmp_dir/${i}.rs"
-          done < <(find src -name '*.rs' -print0)
-          SLOC=$(nix develop --command scc "$tmp_dir" | awk '/^Rust/ { gsub(",", "", $6); print $6 }')
-          rm -rf "$tmp_dir"
-          echo "SLOC=$SLOC" >> "$GITHUB_ENV"
-
-          echo "SLOC_AST=$(bucket_sloc src/ast src/parser)" >> "$GITHUB_ENV"
-          echo "SLOC_RAST=$(bucket_sloc src/rast)" >> "$GITHUB_ENV"
-          echo "SLOC_TAST=$(bucket_sloc src/tast src/ty)" >> "$GITHUB_ENV"
-          echo "SLOC_CCFG=$(bucket_sloc src/ccfg src/wfcheck src/middle.rs)" >> "$GITHUB_ENV"
-          echo "SLOC_GEN_IMG=$(bucket_sloc src/c_backend src/microkit)" >> "$GITHUB_ENV"
 
       - name: Post PR comment
         if: steps.mode.outputs.record != 'true'
@@ -317,386 +254,16 @@ jobs:
               exit 0
             fi
           fi
-          cat > /tmp/parse.py << 'PYEOF'
-          import re, sys, os
-
-          pr_text   = open(sys.argv[1]).read()
-          main_text = open(sys.argv[2]).read()
-          pr_sloc   = int(sys.argv[3])
-          main_sloc = int(sys.argv[4])
-
-          # ---------------------------------------------------------------
-          # Parse one criterion-output blob.
-          # ---------------------------------------------------------------
-          def extract(text):
-              heap = {}
-              # Peak heap is printed by our println!() in the bench harness.
-              for m in re.finditer(
-                  r'checkpoint (\w+)\s+peak heap: (\d+) bytes \(([\d.]+) (\w+)\)',
-                  text,
-              ):
-                  heap[m.group(1)] = {
-                      "bytes":   int(m.group(2)),
-                      "pretty":  f"{m.group(3)} {m.group(4)}",
-                  }
-
-              timing = {}
-              # Median time from criterion's [low median high] line.
-              for m in re.finditer(
-                  r'checkpoint: (\w+) \(\w+\)\s+time:\s+\[\S+ \S+ ([\d.]+) ([µmn]?s)',
-                  text,
-              ):
-                  timing[m.group(1)] = f"{m.group(2)} {m.group(3)}"
-              return timing, heap
-
-          # The time Δ is criterion's own `change:` line, read within each
-          # checkpoint's block: a checkpoint without a main baseline prints
-          # none, and must not take the next one's. A Δ criterion reports as
-          # "No change in performance detected" (p > 0.05) is marked n.s.
-          change = {}
-          for block in re.split(r'(?=^checkpoint: \w+ \(\w+\)$)', pr_text, flags=re.M):
-              head = re.match(r'checkpoint: (\w+) \(\w+\)\n', block)
-              if not head:
-                  continue
-              body = block.split("\nBenchmarking ", 1)[0]
-              delta = re.search(r'change:\s+\[\S+ (\S+) \S+\]', body)
-              if not delta:
-                  continue
-              value = delta.group(1)
-              if "No change in performance detected" in body:
-                  value += " (n.s.)"
-              change[head.group(1)] = value
-
-          pr_timing,   pr_heap   = extract(pr_text)
-          main_timing, main_heap = extract(main_text)
-
-          # ---------------------------------------------------------------
-          # Pretty-print a heap delta as a signed percentage.
-          # ---------------------------------------------------------------
-          def heap_delta(key):
-              if key not in pr_heap or key not in main_heap:
-                  return "—"
-              before = main_heap[key]["bytes"]
-              after  = pr_heap[key]["bytes"]
-              if before == 0:
-                  return "—"
-              pct = (after - before) / before * 100
-              return f"{pct:+.2f}%"
-
-          def build_delta(before, after):
-              if before == 0:
-                  return "—"
-              pct = (after - before) / before * 100
-              return f"{pct:+.2f}%"
-
-          rows = [
-              ("ast",      "ast"),        # the parse: the AST
-              ("load",     "load"),       # the foreign readers (libclang, the Pancake scanner)
-              ("rast",     "rast"),       # resolution: the resolved AST
-              ("tast",     "tast"),       # typing: the typed AST
-              ("ccfg",     "ccfg"),       # the front end + flattening: the Ccfg
-              ("gen_img",  "gen_img"),    # `fire build demo/datadiode`: time; the image's size in the heap column
-              ("contract", "contract"),   # foreign::extract (Frama-C, pancake2viper); skipped without Frama-C
-          ]
-
-          run_url = os.environ.get("RUN_URL", "")
-
-          # The image: `image datadiode  build_s: <median | FAIL>  img_bytes:
-          # <size | FAIL>` from .github/scripts/time-fire-build.sh, one file
-          # per side. It is the `gen_img` row: the build's wall time, and the
-          # image's size where the others show peak heap.
-          def add_image(path, timing, heap):
-              try:
-                  text = open(path).read()
-              except OSError:
-                  return
-              m = re.search(r'^image datadiode\s+build_s: (\S+)\s+img_bytes: (\S+)$', text, re.M)
-              if not m:
-                  return
-              timing["gen_img"] = f"{m.group(1)} s" if m.group(1) != "FAIL" else "FAIL"
-              if m.group(2).isdigit():
-                  n = int(m.group(2))
-                  heap["gen_img"] = {"bytes": n, "pretty": f"{n / 1024 ** 2:.2f} MB"}
-
-          if len(sys.argv) > 8:
-              add_image(sys.argv[7], pr_timing, pr_heap)
-              add_image(sys.argv[8], main_timing, main_heap)
-          try:
-              change["gen_img"] = build_delta(
-                  float(main_timing["gen_img"].split()[0]),
-                  float(pr_timing["gen_img"].split()[0]),
-              )
-          except (KeyError, ValueError):
-              pass
-
-          # Side-by-side table covering time and peak heap.
-          tbl  = "| Checkpoint | Time (main → PR) | Time Δ | Peak heap, `gen_img`: image size (main → PR) | Heap Δ |\n"
-          tbl += "| ---------- | ---------------- | ------ | ------------------------------------------- | ------ |\n"
-          for label, key in rows:
-              t_main = main_timing.get(key, "—")
-              t_pr   = pr_timing.get(key,   "—")
-              t_delta = change.get(key, "—")
-              h_main = main_heap.get(key, {}).get("pretty", "—")
-              h_pr   = pr_heap.get(key,   {}).get("pretty", "—")
-              h_delta = heap_delta(key)
-              tbl += f"| {label} | {t_main} → {t_pr} | {t_delta} | {h_main} → {h_pr} | {h_delta} |\n"
-
-          build_tbl  = "| Metric | main | PR | Δ |\n"
-          build_tbl += "| ------ | ---- | -- | - |\n"
-          build_tbl += f"| SLOC (excl. tests/comments) | {main_sloc} | {pr_sloc} | {build_delta(main_sloc, pr_sloc)} |\n"
-
-          print("## Benchmark Results\n")
-          print(f"> `ubuntu-latest` (Linux x86-64) · [workflow run]({run_url})\n")
-          print(build_tbl)
-          print(tbl)
-          print(
-              "Time is criterion's *slope* estimate for each run; Time Δ is "
-              "criterion's change in the *mean* against the saved `main` "
-              "baseline — the two statistics can move in opposite "
-              "directions. *n.s.* marks a Δ criterion itself reports as no "
-              "significant change (p > 0.05). A `—` Δ is a checkpoint with "
-              "no `main` baseline yet. `gen_img` is the median wall time of "
-              "three `fire build demo/datadiode` runs — fic, the cross "
-              "compiler, cake for Pancake sources, the Microkit tool — and "
-              "the size of the image it writes, `datadiode.img`; `FAIL` is a "
-              "build that did not complete (the job log has its tail)."
-          )
-
-          # ---------------------------------------------------------------
-          # Verification table (`fire verify -o`). A side whose file is absent
-          # or holds no `verify` lines reads "—".
-          # ---------------------------------------------------------------
-          def verify_rows(path):
-              try:
-                  text = open(path).read()
-              except OSError:
-                  return {}
-              rows = {}
-              for m in re.finditer(r'^verify (contracts|model)\s+(.*)$', text, re.M):
-                  fields = dict(re.findall(r'(\w+): (\S+(?: \([^)]*\))?)', m.group(2)))
-                  rows[m.group(1)] = fields
-              return rows
-
-          deadlock_rows = [
-              ("Deadlock — result",            "model",     "result"),
-              ("Deadlock — states stored",     "model",     "states_stored"),
-              ("Deadlock — states explored",   "model",     "states_explored"),
-              ("Deadlock — CPU time (ms)",     "model",     "cpu_time_ms"),
-          ]
-          # (demo, PR report argv, main report argv, the contract rows the
-          # demo's verifier writes): Frama-C's WP counts goals.
-          demos = [
-              ("pingpong", 5, 6, [
-                  ("Contracts — result",           "contracts", "result"),
-                  ("Contracts — files",            "contracts", "files"),
-                  ("Contracts — WP goals proved",  "contracts", "goals"),
-              ]),
-          ]
-          tables = []
-          for demo, pr_i, main_i, contract_rows in demos:
-              pr_verify   = verify_rows(sys.argv[pr_i]) if len(sys.argv) > pr_i else {}
-              main_verify = verify_rows(sys.argv[main_i]) if len(sys.argv) > main_i else {}
-              if not (pr_verify or main_verify):
-                  continue
-              vt  = f"| Verification (`demo/{demo}`) | main | PR |\n"
-              vt += "| --------------------------------- | ---- | -- |\n"
-              for label, part, key in contract_rows + deadlock_rows:
-                  m_val = main_verify.get(part, {}).get(key, "—")
-                  p_val = pr_verify.get(part, {}).get(key, "—")
-                  vt += f"| {label} | {m_val} | {p_val} |\n"
-              tables.append(vt)
-          if tables:
-              print("\n### Verification\n")
-              for vt in tables:
-                  print(vt)
-              print(
-                  "Both parts report the tools' own figures — WP's "
-                  "proved-goal count, verifyta's state counts — never wall "
-                  "clock, which JVM startup makes swing ~78% run to run — "
-                  "from `fire verify -o`'s report. The "
-                  "deadlock rows are the `.q` file's first query, its deadlock "
-                  "property. `SKIPPED` means the tool is not provisioned on this "
-                  "runner; the function count (the source's exports) still "
-                  "reports. A demo with no contracts on either side has no table."
-              )
-          PYEOF
-
-          python3 /tmp/parse.py \
-              bench_output.txt bench_main.txt \
-              "$SLOC" "$MAIN_SLOC" \
-              bench_verify.txt bench_verify_main.txt \
-              bench_images.txt bench_images_main.txt \
-              > /tmp/comment.md
+          nix develop --command /tmp/benchmark comment ${MAIN_SLOC:+--main-sloc "$MAIN_SLOC"} --run-url "$RUN_URL" > /tmp/comment.md
           gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md --edit-last 2>/dev/null || \
           gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md
 
       # --- Everything below is record mode only ---
 
-      - name: Determine version
-        if: steps.mode.outputs.record == 'true'
-        id: version
-        run: |
-          if [ -n "${{ inputs.version }}" ]; then
-            echo "value=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
-          else
-            # main's tip already has the version-bump commit by the time
-            # this runs, so read the version straight from Cargo.toml.
-            VERSION=$(nix develop --command bash -c \
-              "cargo metadata --no-deps --format-version 1" \
-              | jq -r '.packages[] | select(.name == "fic") | .version')
-            echo "value=$VERSION" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Append METRICS.md row
         if: steps.mode.outputs.record == 'true'
-        env:
-          VERSION: ${{ steps.version.outputs.value }}
         run: |
-          cat > /tmp/record_metrics.py << 'PYEOF'
-          import os
-          import re
-          from datetime import date
-
-          # One column per IR (ast -> AST, rast -> resolved AST, tast ->
-          # typed AST, ccfg -> the Ccfg) and the image (gen_img). The `load`
-          # checkpoint (the foreign readers) folds into `ast`, time and heap
-          # summed; `contract` (the verifiers) is not recorded.
-          # `gen_img`'s time is the median `fire build demo/datadiode` wall
-          # time (bench_images.txt) and its last cell the size of
-          # `datadiode.img`.
-          CHECKPOINTS = ["ast", "rast", "tast", "ccfg", "gen_img"]
-          TIMED_CHECKPOINTS = ["ast", "rast", "tast", "ccfg", "gen_img"]
-          FOLD_INTO = {"load": "ast"}
-
-          UNIT = {"ns": 1e-9, "µs": 1e-6, "ms": 1e-3, "s": 1.0,
-                  "bytes": 1.0, "B": 1.0, "KB": 1024.0, "MB": 1024.0 ** 2}
-
-
-          def to_base(cell):
-              value, unit = cell.split()
-              return float(value) * UNIT[unit]
-
-
-          def fmt_time(seconds):
-              for unit in ("s", "ms", "µs", "ns"):
-                  if seconds >= UNIT[unit] or unit == "ns":
-                      return f"{seconds / UNIT[unit]:.2f} {unit}"
-
-
-          def fmt_heap(nbytes):
-              for unit in ("MB", "KB"):
-                  if nbytes >= UNIT[unit]:
-                      return f"{nbytes / UNIT[unit]:.1f} {unit}"
-              return f"{nbytes:.0f} bytes"
-
-
-          def fold(timing, heap):
-              for extra, into in FOLD_INTO.items():
-                  if extra in timing and into in timing:
-                      timing[into] = fmt_time(to_base(timing[into]) + to_base(timing[extra]))
-                  if extra in heap and into in heap:
-                      heap[into] = fmt_heap(to_base(heap[into]) + to_base(heap[extra]))
-
-
-          def extract(text):
-              heap = {}
-              for m in re.finditer(
-                  r"checkpoint (\w+)\s+peak heap: (\d+) bytes \(([\d.]+) (\w+)\)", text
-              ):
-                  heap[m.group(1)] = f"{m.group(3)} {m.group(4)}"
-
-              timing = {}
-              for m in re.finditer(
-                  r"checkpoint: (\w+) \(\w+\)\s+time:\s+\[\S+ \S+ ([\d.]+) ([µmn]?s)",
-                  text,
-              ):
-                  timing[m.group(1)] = f"{m.group(2)} {m.group(3)}"
-
-              return timing, heap
-
-
-          text = open("bench_output.txt").read()
-          timing, heap = extract(text)
-          fold(timing, heap)
-          try:
-              images = open("bench_images.txt").read()
-          except OSError:
-              images = ""
-          m = re.search(r"^image datadiode\s+build_s: ([\d.]+)\s+img_bytes: (\d+)$", images, re.M)
-          if m:
-              timing["gen_img"] = fmt_time(float(m.group(1)))
-              heap["gen_img"] = fmt_heap(int(m.group(2)))
-          sloc = {
-              "ast": os.environ["SLOC_AST"],
-              "rast": os.environ["SLOC_RAST"],
-              "tast": os.environ["SLOC_TAST"],
-              "ccfg": os.environ["SLOC_CCFG"],
-              "gen_img": os.environ["SLOC_GEN_IMG"],
-          }
-
-          out_path = "METRICS.md"
-          if not os.path.exists(out_path):
-              cols = ["Version", "Date", "Build(s)/SLOC"]
-              cols += [f"{c} (SLOC/time/{'size' if c == 'gen_img' else 'heap'})" for c in CHECKPOINTS]
-              header = "| " + " | ".join(cols) + " |\n" + "|" + "---|" * len(cols) + "\n"
-              intro = (
-                  "# fic metrics history\n\n"
-                  "One row per released minor series (x.y) — a patch release "
-                  "(x.y.z, z > 0) updates that series' row in place rather "
-                  "than adding a new one — recorded automatically by "
-                  "`.github/workflows/benchmark.yml` (record mode) right after "
-                  "each version-bump tag push. Timings are "
-                  "`qemu_virt_aarch64`/debug on the `datadiode` fixture, on "
-                  "`ubuntu-latest` GitHub-hosted runners — expect noise (clean "
-                  "release build alone has been observed to swing several "
-                  "seconds run-to-run on shared runners with no code changes). "
-                  "SLOC excludes comments, blank lines, and `#[cfg(test)]` "
-                  "modules — see the bucket_sloc() step in this workflow. "
-                  "Each checkpoint column is SLOC/time/peak heap for one IR "
-                  "(ast -> AST, rast -> resolved AST, tast -> typed AST, "
-                  "ccfg -> the Ccfg) and the image (gen_img); the alternate "
-                  "emit targets (emit_dot/emit_xta) aren't broken out. "
-                  "From v2.28, `gen_img`'s time is the median wall time of "
-                  "`fire build demo/datadiode`; its last cell is, from the "
-                  "release after v2.42, the size of `datadiode.img`, not a "
-                  "heap peak (`—` before).\n\n"
-              )
-              with open(out_path, "w") as f:
-                  f.write(intro + header)
-
-          version = os.environ["VERSION"]
-          series = ".".join(version.split(".")[:2])
-          build_sloc = f"{os.environ['BUILD_SECS']} / {os.environ['SLOC']}"
-          checkpoint_cells = " | ".join(
-              f"{sloc[c]} / {timing.get(c, '—') if c in TIMED_CHECKPOINTS else '—'} / "
-              f"{heap.get(c, '—') if c in TIMED_CHECKPOINTS else '—'}"
-              for c in CHECKPOINTS
-          )
-          row = f"| v{version} | {date.today().isoformat()} | {build_sloc} | {checkpoint_cells} |\n"
-
-          with open(out_path) as f:
-              lines = f.readlines()
-
-          # A patch release (v2.5.2 after v2.5.1) replaces its series' row
-          # in place; a new minor/major series appends. Only the table's
-          # last data row is ever a candidate — METRICS.md has one row per
-          # series in chronological order, so an older row can't share a
-          # series with a version being recorded now.
-          row_re = re.compile(r"^\|\s*v(\d+\.\d+)\.\d+\s*\|")
-          last_idx = next(
-              (i for i in range(len(lines) - 1, -1, -1) if lines[i].startswith("|")),
-              None,
-          )
-          m = row_re.match(lines[last_idx]) if last_idx is not None else None
-          if m and m.group(1) == series:
-              lines[last_idx] = row
-              with open(out_path, "w") as f:
-                  f.writelines(lines)
-          else:
-              with open(out_path, "a") as f:
-                  f.write(row)
-          PYEOF
-          python3 /tmp/record_metrics.py
+          VERSION=$(nix develop --command /tmp/benchmark record --build-secs "$BUILD_SECS" --date "$(date -u +%F)")
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add METRICS.md

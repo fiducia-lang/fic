@@ -10,7 +10,7 @@ use fic::tast::{build as build_tast, build_data as type_data};
 use fic::xta_backend::model::transpile;
 use fic::xta_backend::xta::{Nta, Template};
 
-use common::{accepted, decl_text, load_in_verifyta, project, verifyta};
+use common::{accepted, decl_text, load_in_verifyta, project, verify_in_verifyta, verifyta};
 
 const FIS: &str = "
         const ROUNDS: int = 5;
@@ -198,4 +198,88 @@ fn a_struct_or_template_name_clash_is_renamed() {
     assert!(text.contains("} Pd;"), "{text}");
     assert!(nta.templates.iter().any(|t| t.name == "PdPd"), "{text}");
     assert!(text.contains("pd = PdPd();"), "{text}");
+}
+
+/// `client` calls `server` with a value on `n`; `server` waits on `one`
+/// then `two`, so it can take the call at either resume point.
+const CALL: &str = "
+        ProtectionDomain client(100);
+        ProtectionDomain server(200);
+        Chan one = client --> server;
+        Chan two = client --> server;
+        Sync Chan<int32> n = client --> server;
+        System = client ||| server;
+    ";
+
+const CALLER: &str = "
+        x: int32;
+        evt inc: x = x + 7;
+        @bind(microkit.init)
+        proc Init() { Skip; }
+        @bind(microkit.notified)
+        proc Notified() { [x == 0] inc -> n!x -> one! -> two! -> Skip default Skip; }
+    ";
+
+const CALLEE: &str = "
+        @bind(microkit.init)
+        proc Init() { Skip; }
+        @bind(microkit.notified)
+        proc Notified() { one? -> two? -> Notified(); }
+        @bind(microkit.protected)
+        proc Serve() { n?y -> Serve(); }
+    ";
+
+/// A call is one handshake from a resume point (the head, or a location
+/// that can park) into `protected`, the value in `n_val`; `protected`'s
+/// head goes back to where the call came from.
+#[test]
+fn a_sync_call_enters_protected_at_each_resume_point() {
+    let nta = model(CALL, &[("client", CALLER), ("server", CALLEE)]);
+    let text = nta.to_string();
+    assert!(text.contains("int n_val;"), "{text}");
+    let client = template(&nta, "Client");
+    assert!(
+        client
+            .transitions
+            .iter()
+            .any(|t| t.sync.as_deref() == Some("n!") && t.update.as_deref() == Some("n_val = x")),
+        "{text}"
+    );
+    let server = template(&nta, "Server");
+    let calls: Vec<_> = server
+        .transitions
+        .iter()
+        .filter(|t| t.sync.as_deref() == Some("n?"))
+        .collect();
+    assert_eq!(calls.len(), 2, "{text}");
+    for (k, t) in calls.iter().enumerate() {
+        assert_eq!(
+            t.update.as_deref(),
+            Some(format!("y = n_val, prot_from = {k}").as_str()),
+            "{text}"
+        );
+    }
+    let back: Vec<_> = server
+        .transitions
+        .iter()
+        .filter(|t| {
+            t.guard
+                .as_deref()
+                .is_some_and(|g| g.starts_with("prot_from == "))
+        })
+        .collect();
+    assert_eq!(back.len(), 2, "{text}");
+    for (call, ret) in calls.iter().zip(&back) {
+        assert_eq!(call.source, ret.target, "{text}");
+    }
+    let Some(verifyta) = verifyta() else {
+        eprintln!("skipping: verifyta not found ($VERIFYTA or PATH)");
+        return;
+    };
+    let report = verify_in_verifyta(&verifyta, &text, "A[] not deadlock\nE<> server.y == 7\n");
+    assert_eq!(
+        report.matches("Formula is satisfied").count(),
+        2,
+        "{report}"
+    );
 }

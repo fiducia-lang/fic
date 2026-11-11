@@ -18,7 +18,7 @@ use fic::middle::middle;
 use fic::tast::infoflow::infoflow;
 use fic::tast::TyEnv;
 use fic::wfcheck::check_wf2;
-use fic::xta_backend::model::{modelled, transpile};
+use fic::xta_backend::model::transpile;
 
 #[derive(ClapParser)]
 #[command(name = "fic")]
@@ -222,7 +222,6 @@ fn main() -> Result<()> {
             let contracts = contracts(&front, &foreign)?;
             run_infoflow(&front.tenv)?;
             let ccfg = middle(&front)?;
-            modelled(&front, &ccfg)?;
             let nta = transpile(&front, &ccfg, &contracts);
             let ext = if cli.pretty { "xml" } else { "xta" };
             let out = output_path(input, ext, cli.output.as_ref());

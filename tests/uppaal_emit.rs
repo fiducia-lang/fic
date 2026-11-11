@@ -26,7 +26,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use common::{fic_bin, manifest_dir, verifyta};
+use common::{fic_bin, manifest_dir, verify_in_verifyta, verifyta};
 
 /// The demo the XTA tests run against.
 const DEMO: &str = "pingpong";
@@ -235,4 +235,27 @@ fn test_pingpong_rally_always_completes() {
         out.contains("Formula is satisfied") && !out.contains("NOT satisfied"),
         "expected the rally to complete on every path; got:\n{out}"
     );
+}
+
+/// A protected procedure call is one handshake into the callee's
+/// `protected`: `tests/sync_call`'s model satisfies every query in its
+/// `spec/sync_call.q`.
+#[test]
+fn test_sync_call_model_satisfies_its_queries() {
+    let dir = manifest_dir().join("tests").join("sync_call");
+    let out = env::temp_dir().join("fic-xta-sync-call.xta");
+    run_emit_xta(&dir, &out, false);
+    let Some(verifyta) = verifyta() else {
+        eprintln!("verifyta not found ($VERIFYTA or PATH) — skipping the sync_call queries");
+        return;
+    };
+    let model = fs::read_to_string(&out).expect("the model");
+    let queries = fs::read_to_string(dir.join("spec").join("sync_call.q")).expect("the queries");
+    let report = verify_in_verifyta(&verifyta, &model, &queries);
+    assert_eq!(
+        report.matches("Formula is satisfied").count(),
+        4,
+        "{report}"
+    );
+    assert!(!report.contains("NOT satisfied"), "{report}");
 }

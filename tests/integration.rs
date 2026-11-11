@@ -444,27 +444,6 @@ fn test_emit_img_sync_call() {
     build_image("tests/sync_call", &[]);
 }
 
-/// The UPPAAL model does not cover a `protected` process yet, so
-/// `--emit=xta` refuses it rather than leave it out.
-#[test]
-fn test_emit_xta_refuses_protected() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sync_call");
-    let out = std::env::temp_dir().join("fic_test_sync_call.xta");
-    let output = Command::new(env!("CARGO_BIN_EXE_fic"))
-        .args([dir.to_str().unwrap(), "--emit", "xta", "--output"])
-        .arg(&out)
-        .output()
-        .expect("Failed to run fic");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success(), "{stderr}");
-    assert!(
-        stderr.contains(
-            "`server` binds `microkit.protected`, which the UPPAAL model does not cover yet (#602)"
-        ),
-        "{stderr}"
-    );
-}
-
 /// A PD's memory routines are fic's C ones (`filib/c/mem.c`), not the weak
 /// copies `compiler_builtins` puts in filib: each is a strong definition in
 /// the PD's ELF, with `fi_memcpy_u8`, which only the C has, and none of

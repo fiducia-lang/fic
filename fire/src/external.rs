@@ -131,10 +131,14 @@ impl CheckResult for External {
     }
 }
 
-/// The external contracts a run used: how many fic proved, how many are
+/// What the plugin says of a run's contracts: how many functions WP was
+/// given to prove, how many external contracts fic proved, how many are
 /// assumed, and whether `gen/mem.h` was changed (which fails the run).
 #[derive(Default, Clone, Copy)]
 pub(crate) struct Counts {
+    /// Functions with a contract and a body in `files`, less the assumed
+    /// ones. `None` when the plugin could not be read.
+    pub(crate) proved: Option<usize>,
     pub(crate) by_fic: usize,
     pub(crate) assumed: usize,
     pub(crate) edited: bool,
@@ -142,10 +146,11 @@ pub(crate) struct Counts {
 
 /// Print one row per header that declares a contract for a function none
 /// of `files` defines. `src` is the project directory, `include` its include
-/// directory.
+/// directory, and `assumed` the functions the project does not prove.
 pub(crate) fn report(
     tool: &Path,
     files: &[PathBuf],
+    assumed: &[Vec<String>],
     src: &Path,
     include: &Path,
     report: &mut Report,
@@ -177,7 +182,11 @@ pub(crate) fn report(
             by_header.entry(header).or_default().push(name);
         }
     }
-    let mut counts = Counts::default();
+    let assumed: BTreeSet<&String> = assumed.iter().flatten().collect();
+    let mut counts = Counts {
+        proved: Some(defined.iter().filter(|f| !assumed.contains(f)).count()),
+        ..Counts::default()
+    };
     for (header, functions) in by_header {
         let by_fic = match origin(&header) {
             Origin::Fic => true,

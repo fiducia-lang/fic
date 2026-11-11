@@ -33,7 +33,12 @@ function, the linker takes the first it needs, without an error.
 
 A protection domain has no C library. Its C may call `memcpy`, `memmove`,
 `memset`, `memcmp` and `bcmp`, which fic's runtime supplies; anything else
-it calls, it brings.
+it calls, it brings. The five are C byte loops, linked into every PD, and
+`include/gen/mem.h` declares them with ACSL contracts that Frama-C has
+proved of those bodies, so a driver's proof may call them. The header also
+declares `fi_copy_bytes(uint8_t *dst, const uint8_t *src, size_t n)`: the
+five take `void *`, which Frama-C's WP follows only for `char` data, so a
+proof about `uint8_t` buffers copies with this one.
 
 ## From a foreign signature to a Fiducia one
 

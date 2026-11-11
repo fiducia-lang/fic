@@ -165,6 +165,11 @@ under `__FRAMAC__` (a `#define` would reach the model as its value). See
 code includes them as `"gen/types.h"` / `"gen/types.pnk"`, and every tool
 gets `<project>/include` on its include path. `include/gen/` is fic's —
 ignore it in git; the rest of `include/` is yours.
+
+A project that imports C also gets `include/gen/mem.h`: `memcpy`, `memmove`,
+`memset`, `memcmp`, `bcmp` and `fi_copy_bytes` (a `uint8_t *` copy), which
+fic links into every PD, each with an ACSL contract Frama-C has proved of
+its body.
 Build and install the plugin once:
 
 ```bash

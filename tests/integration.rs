@@ -467,8 +467,9 @@ fn test_emit_xta_refuses_protected() {
 
 /// A PD's memory routines are fic's C ones (`filib/c/mem.c`), not the weak
 /// copies `compiler_builtins` puts in filib: each is a strong definition in
-/// the PD's ELF, with `fi_copy_bytes`, which only the C has. `project` has
-/// been built; skips with the toolchain, as the build did.
+/// the PD's ELF, with `fi_copy_bytes`, which only the C has, and none of
+/// `compiler_builtins`' is linked beside it. `project` has been built; skips
+/// with the toolchain, as the build did.
 fn assert_c_memory_routines(project: &str) {
     let Ok(ld) = std::env::var("LD") else { return };
     if std::env::var("GCC").is_err() {
@@ -500,7 +501,27 @@ fn assert_c_memory_routines(project: &str) {
             "{routine} is not a strong definition in {}:\n{symbols}",
             elf.display()
         );
+        assert_eq!(
+            symbols
+                .lines()
+                .filter(|l| l.split_whitespace().last() == Some(routine))
+                .count(),
+            1,
+            "{routine} is defined more than once in {}:\n{symbols}",
+            elf.display()
+        );
     }
+    // Its routines live in its `mem` module, whatever the mangling.
+    let builtins: Vec<&str> = symbols
+        .lines()
+        .filter(|l| l.contains("compiler_builtins") && l.contains("3mem"))
+        .collect();
+    assert!(
+        builtins.is_empty(),
+        "compiler_builtins' memory routines are linked into {}:\n{}",
+        elf.display(),
+        builtins.join("\n")
+    );
 }
 
 /// Build the project at `project` (relative to the crate) into an image with

@@ -87,7 +87,7 @@ fn leaves(tenv: &TyEnv, ty: &Ty, src: &str, at: &Offset, depth: usize, out: &mut
 
 /// Whether `ty`'s bytes include padding: a struct's beyond its fields', or
 /// any element's or field's.
-fn padded(tenv: &TyEnv, ty: &Ty) -> bool {
+pub(super) fn padded(tenv: &TyEnv, ty: &Ty) -> bool {
     match ty {
         Ty::Prim(_) | Ty::Addr(_) => false,
         Ty::Array { elem, .. } => padded(tenv, elem),

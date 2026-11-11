@@ -1,7 +1,8 @@
 //! A buffered channel in the unit: filib's calls by channel id, declared
 //! after the unit's imports; the unit only supplies filib's hooks, among
 //! them its rings by channel id, from the middle end's [`Ring`]s.
-//! - `c!e` goes through `fi_send`, which notifies only if it was enqueued.
+//! - `c!e` goes through `fi_send`, which notifies only if it was enqueued;
+//!   a value with padding is first copied field by field (`copy`).
 //! - `c?x` is enabled when `fi_recv` takes a value, whatever notification
 //!   woke the PD; `machine.rs` loops, so the PD drains the ring.
 //! - Beside a `default`, `c?x` is guarded by `fi_ready`, and the `default`
@@ -10,10 +11,12 @@
 use std::fmt::Write as _;
 
 use crate::base::{ChanId, Endpoint};
+use crate::ccfg::ring::bytes;
 use crate::ccfg::Ring;
 use crate::foreign::c::header::c_decl;
 use crate::tast::Ty;
 
+use super::copy;
 use super::names::CView;
 
 /// What filib needs from a unit and the calls it makes: the image build
@@ -91,8 +94,39 @@ pub(super) fn send(
     scalar: bool,
 ) -> String {
     let channel = names.c_chan(chan);
+    let tenv = names.view.tenv;
+    let array = matches!(payload, Ty::Array { .. });
+    // A value with padding goes through a zeroed buffer, field by field, so
+    // none of this PD's stack reaches the shared ring (see `copy`). The
+    // buffer is static: a second copy of a large value beside `fic_v` would
+    // overflow the PD's stack, and a PD runs one handler at a time.
+    if copy::padded(tenv, payload) {
+        let (hold, src, seen) = if array {
+            (String::new(), format!("({val})"), "0")
+        } else {
+            (
+                format!("    {} = {val};\n", c_decl(tenv, payload, "fic_v")),
+                "fic_v".to_string(),
+                if scalar { "(uint64_t)fic_v" } else { "0" },
+            )
+        };
+        let mut out = format!(
+            "{{\n{hold}    fic_trace(FIC_EV_SEND, {channel}, {seen});\n    \
+             static char fic_b[{}];\n    \
+             __builtin_memset(fic_b, 0, sizeof fic_b);\n",
+            bytes(tenv, payload)
+        );
+        for line in copy::fields(tenv, payload, &src, "fic_b").lines() {
+            let _ = writeln!(out, "    {line}");
+        }
+        let _ = write!(
+            out,
+            "    (void)fi_send({channel}, fic_b, sizeof fic_b);\n}}\n"
+        );
+        return out;
+    }
     // An array is its own address, and has no value to hold.
-    if matches!(payload, Ty::Array { .. }) {
+    if array {
         return format!(
             "fic_trace(FIC_EV_SEND, {channel}, 0);\n\
              (void)fi_send({channel}, &({val}), sizeof({val}));\n"
@@ -102,7 +136,7 @@ pub(super) fn send(
     format!(
         "{{\n    {} = {val};\n    fic_trace(FIC_EV_SEND, {channel}, {seen});\n    \
          (void)fi_send({channel}, &fic_v, sizeof fic_v);\n}}\n",
-        c_decl(names.view.tenv, payload, "fic_v")
+        c_decl(tenv, payload, "fic_v")
     )
 }
 

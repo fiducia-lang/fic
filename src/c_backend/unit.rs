@@ -1007,7 +1007,19 @@ mod tests {
         assert!(!c.contains("pkt = 0;"));
         assert!(c.contains("if (fi_recv(o2d, &pkt, sizeof pkt)) {"));
         assert!(c.contains("struct Slot fic_v = pkt;"));
-        assert!(c.contains("(void)fi_send(d2i, &fic_v, sizeof fic_v);"));
+        // Slot has padding (after `flags`, and after `msg.length`), so it
+        // goes field by field into a zeroed buffer: none of dd's stack
+        // reaches the ring.
+        for line in [
+            "static char fic_b[12];",
+            "__builtin_memset(fic_b, 0, sizeof fic_b);",
+            "__builtin_memcpy(fic_b + 0, &(fic_v.flags), 2);",
+            "__builtin_memcpy(fic_b + 4, &(fic_v.msg.length), 2);",
+            "__builtin_memcpy(fic_b + 8, &(fic_v.msg.offset), 4);",
+            "(void)fi_send(d2i, fic_b, sizeof fic_b);",
+        ] {
+            assert!(c.contains(line), "missing {line:?} in\n{c}");
+        }
         // 0x1000 bytes: the 16-byte header, then 340 slots of the 12-byte
         // Slot (msg at 4), in the rings table at o2d's id (0).
         assert!(c.contains("const struct fi_ring fic_rings[64] = {\n    [0] = { (void *)0x"));

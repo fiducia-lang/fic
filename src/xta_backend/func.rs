@@ -19,7 +19,7 @@ use super::xta::{
 
 /// Expression context. UPPAAL wants booleans in guards and as operands of
 /// `&&`/`||`/`!`, and integers elsewhere; a call in boolean position
-/// becomes `(call) != 0` (see [`Contracts::call`]), the declared function
+/// becomes `(call) != 0` (see [`Func::call`]), the declared function
 /// returning `int`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Cx {
@@ -29,14 +29,14 @@ enum Cx {
 
 /// Renders expressions and event bodies, calling the declared function
 /// (see `contract::pancake_function`) for every call into a contracted import.
-pub(super) struct Contracts<'a> {
+pub(super) struct Func<'a> {
     pub(super) contracts: &'a ContractTable,
     /// While an event's function is printed: the ranged calls met so far,
     /// each a parameter the firing edge chooses.
     chosen: RefCell<Option<Vec<FfnId>>>,
 }
 
-impl<'a> Contracts<'a> {
+impl<'a> Func<'a> {
     pub(super) fn new(contracts: &'a ContractTable) -> Self {
         Self {
             contracts,
@@ -334,7 +334,7 @@ impl From<BinaryOp> for BinOp {
 
 #[cfg(test)]
 mod tests {
-    use super::Contracts;
+    use super::Func;
     use crate::base::{EventId, Idx, PdId};
     use crate::foreign::contract::ContractTable;
     use crate::tast::env::built;
@@ -351,8 +351,8 @@ mod tests {
         let (tast, _) = built(fis, &[("pd", fi)]).expect("builds");
         let names = ProgramView::new(&tast, PdId::new(0));
         let no_contracts = ContractTable::default();
-        let contracts = Contracts::new(&no_contracts);
-        let body = contracts.event_function(names, EventId::new(0)).to_string();
+        let func = Func::new(&no_contracts);
+        let body = func.event_function(names, EventId::new(0)).to_string();
         let vaddr = tast.tenv.mappings.iter().next().expect("one mapping").vaddr;
         assert!(body.contains(&format!("x = {vaddr};")), "{body}");
         assert!(!body.contains(".vaddr"), "{body}");
@@ -367,8 +367,8 @@ mod tests {
         let (tast, _) = built(fis, &[("pd", fi)]).expect("builds");
         let names = ProgramView::new(&tast, PdId::new(0));
         let no_contracts = ContractTable::default();
-        let contracts = Contracts::new(&no_contracts);
-        let body = contracts.event_function(names, EventId::new(0)).to_string();
+        let func = Func::new(&no_contracts);
+        let body = func.event_function(names, EventId::new(0)).to_string();
         assert!(body.contains("x = /* m.paddr */ 0;"), "{body}");
     }
 }

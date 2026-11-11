@@ -10,8 +10,8 @@ use crate::ccfg::graph::{Ccfg, Location as LocationId};
 use crate::ccfg::system::Orchestration;
 use crate::tast::ProgramView;
 
-use super::code::Contracts;
 use super::edge::{silent, transpile_edge};
+use super::func::Func;
 use super::model::upper_camel;
 use super::xta::{Location, LocationKind, Transition, KEYWORDS};
 use super::{call, queue};
@@ -52,7 +52,7 @@ pub(super) fn handler(
     pd: &str,
     orchestration: &Orchestration,
     names: ProgramView<'_>,
-    contracts: &Contracts<'_>,
+    func: &Func<'_>,
     buffered: &queue::Buffered,
 ) -> Automaton {
     let mut seen = HashSet::new();
@@ -67,7 +67,7 @@ pub(super) fn handler(
         pd,
         Graph::Init,
         &orchestration.init,
-        (names, contracts, buffered),
+        (names, func, buffered),
         &mut seen,
         &mut automaton,
     );
@@ -82,7 +82,7 @@ pub(super) fn handler(
         pd,
         Graph::Notified,
         &orchestration.notified,
-        (names, contracts, buffered),
+        (names, func, buffered),
         &mut seen,
         &mut automaton,
     );
@@ -105,7 +105,7 @@ pub(super) fn handler(
             pd,
             Graph::Protected,
             protected,
-            (names, contracts, buffered),
+            (names, func, buffered),
             &mut seen,
             &mut automaton,
         );
@@ -157,7 +157,7 @@ fn transpile_graph(
     pd: &str,
     graph: Graph,
     ccfg: &Ccfg,
-    (names, contracts, buffered): (ProgramView<'_>, &Contracts<'_>, &queue::Buffered),
+    (names, func, buffered): (ProgramView<'_>, &Func<'_>, &queue::Buffered),
     seen: &mut HashSet<String>,
     out: &mut Automaton,
 ) {
@@ -190,7 +190,7 @@ fn transpile_graph(
             continue;
         }
         // A `Sync` send: the call, then a wait for the callee's return.
-        if let Some(c) = call::send(names, contracts, e) {
+        if let Some(c) = call::send(names, func, e) {
             let wait = format!("{}_call{i}", location_id(pd, graph, e.src));
             out.locations.push(Location {
                 id: wait.clone(),
@@ -202,10 +202,7 @@ fn transpile_graph(
                 source: location_id(pd, graph, e.src),
                 target: wait.clone(),
                 select: None,
-                guard: e
-                    .guard
-                    .as_ref()
-                    .map(|g| contracts.guard(names, e.process, g)),
+                guard: e.guard.as_ref().map(|g| func.guard(names, e.process, g)),
                 sync: Some(format!("{}!", c.chan)),
                 update: c.update,
             });
@@ -220,7 +217,7 @@ fn transpile_graph(
             continue;
         }
         out.transitions
-            .extend(transpile_edge(pd, graph, e, (names, contracts, buffered)));
+            .extend(transpile_edge(pd, graph, e, (names, func, buffered)));
     }
     let received = &buffered.received;
     if graph == Graph::Notified && !received.is_empty() {
@@ -229,7 +226,7 @@ fn transpile_graph(
             if !arms.is_empty() {
                 let id = location_id(pd, graph, l);
                 out.transitions
-                    .extend(queue::park_and_wake(&id, &arms, names, contracts, received));
+                    .extend(queue::park_and_wake(&id, &arms, names, func, received));
             }
         }
     }
@@ -277,7 +274,7 @@ fn uppaal_safe_location(name: &str) -> String {
 mod tests {
     use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-    use super::{handler, queue, Automaton, Contracts};
+    use super::{handler, queue, Automaton, Func};
 
     use crate::base::{Idx, PdId};
     use crate::ccfg::build as build_ccfg;
@@ -301,12 +298,12 @@ mod tests {
         let ccfg = build_ccfg(&tast).expect("builds the ccfg");
         let orchestration = &ccfg.programs[PdId::new(0)];
         let no_contracts = ContractTable::default();
-        let contracts = Contracts::new(&no_contracts);
+        let func = Func::new(&no_contracts);
         let none = queue::Buffered {
             received: BTreeSet::new(),
             capacity: BTreeMap::new(),
         };
-        handler("pd", orchestration, names, &contracts, &none)
+        handler("pd", orchestration, names, &func, &none)
     }
 
     fn is_silent(t: &Transition) -> bool {

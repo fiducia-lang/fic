@@ -10,11 +10,11 @@ use crate::tast::{Comm, Event, ProgramView};
 
 use super::automaton::{location_id, Graph};
 use super::channel::toward;
-use super::code::Contracts;
+use super::func::Func;
 use super::xta::Transition;
 use super::{irq, queue};
 
-/// One Ccfg edge as its transitions: guard via [`Contracts::guard`]; `hang`
+/// One Ccfg edge as its transitions: guard via [`Func::guard`]; `hang`
 /// and silent edges unlabelled. A buffered send is two, Send and Loss
 /// ([`queue::send`]). In a PD that receives on a buffered channel, any other
 /// receive or IRQ is a notification, so it wakes the PD.
@@ -22,12 +22,12 @@ pub(super) fn transpile_edge(
     pd: &str,
     graph: Graph,
     edge: &Edge,
-    (names, contracts, buffered): (ProgramView<'_>, &Contracts<'_>, &queue::Buffered),
+    (names, func, buffered): (ProgramView<'_>, &Func<'_>, &queue::Buffered),
 ) -> Vec<Transition> {
     let guard = edge
         .guard
         .as_ref()
-        .map(|g| contracts.guard(names, edge.process, g));
+        .map(|g| func.guard(names, edge.process, g));
     let at = |guard, sync, update| Transition {
         source: location_id(pd, graph, edge.src),
         target: location_id(pd, graph, edge.target),
@@ -44,8 +44,7 @@ pub(super) fn transpile_edge(
                 Comm::Send { expr, .. } => queue::send(
                     &ch.name,
                     guard,
-                    expr.as_ref()
-                        .map(|e| contracts.value(names, edge.process, e)),
+                    expr.as_ref().map(|e| func.value(names, edge.process, e)),
                 )
                 .into_iter()
                 .map(|(g, u)| at(Some(g), None, u))
@@ -68,7 +67,7 @@ pub(super) fn transpile_edge(
         event, carriers, ..
     })) = &edge.label
     {
-        let choices = contracts.choices(names, *event);
+        let choices = func.choices(names, *event);
         if !choices.is_empty() {
             let select = choices
                 .iter()

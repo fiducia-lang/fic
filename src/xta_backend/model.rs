@@ -53,8 +53,8 @@ use crate::tast::{ProgramView, Tast, TyEnv};
 
 use super::automaton::handler;
 use super::channel::{transpile_channel, transpile_channel_template};
-use super::code::Contracts;
 use super::contract::pancake_function;
+use super::func::Func;
 use super::types::{const_decl, struct_order, struct_typedef, typedef_name, var_decl};
 use super::xta::{
     Expr, Instantiation, Nta, ProcLocalDecl, Template, Type, TypeExpr, VarDecl, KEYWORDS,
@@ -137,7 +137,7 @@ fn transpile_pd(
 ) -> Template {
     let name = template_name(names.tenv, &pd.name);
     let mut declarations = Vec::new();
-    let render = Contracts::new(contracts);
+    let func = Func::new(contracts);
 
     // Locals, then process `x: T;` declarations hoisted for the guards to read;
     // the first declaration of a name wins.
@@ -181,7 +181,7 @@ fn transpile_pd(
     // Computation events as template-local functions, called from the
     // update labels `transpile_event` writes.
     for (id, _) in names.body().events.iter_enumerated() {
-        declarations.push(ProcLocalDecl::Fn(render.event_function(names, id)));
+        declarations.push(ProcLocalDecl::Fn(func.event_function(names, id)));
     }
 
     // `protected` receives only at its head, on `Sync` channels.
@@ -197,7 +197,7 @@ fn transpile_pd(
             Some(Expr::Int(0)),
         )));
     }
-    let automaton = handler(&pd.name, orchestration, names, &render, &buffered);
+    let automaton = handler(&pd.name, orchestration, names, &func, &buffered);
 
     Template {
         name,

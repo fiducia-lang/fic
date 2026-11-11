@@ -15,7 +15,7 @@ use crate::ccfg::graph::{Ccfg, Edge, Label, Location};
 use crate::ccfg::Ring;
 use crate::tast::{Comm, Event, ProgramView, Ty, TyEnv};
 
-use super::code::Contracts;
+use super::func::Func;
 use super::types::uppaal_type;
 use super::xta::{
     ArrayDim, DeclId, Declarator, Expr, Field, FieldInit, GlobalDecl, Initializer, ProcLocalDecl,
@@ -239,7 +239,7 @@ pub(super) fn park_and_wake(
     id: &str,
     arms: &[&Edge],
     names: ProgramView<'_>,
-    contracts: &Contracts<'_>,
+    func: &Func<'_>,
     received: &BTreeSet<ChanId>,
 ) -> [Transition; 2] {
     let mut enabled = Vec::new();
@@ -252,7 +252,7 @@ pub(super) fn park_and_wake(
         let guard = edge
             .guard
             .as_ref()
-            .map(|g| contracts.guard(names, edge.process, g));
+            .map(|g| func.guard(names, edge.process, g));
         enabled.push(format!("!({})", and(guard, &ready(c))));
         ask.insert(format!("{}.signalled = false", queue(c)));
     }

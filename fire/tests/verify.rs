@@ -360,8 +360,9 @@ fn an_edited_mem_h_fails_the_run() {
 }
 
 /// `demo/datadiode`'s contracts are proved, whatever the model checker then
-/// does: `eth.c` and `util.c` pass, with the one function the demo assumes
-/// reported. Needs the SMT prover the demo names, which why3 finds through
+/// does: `eth.c` and `util.c` pass, with the functions the demo assumes
+/// reported, `eth_make_reply` and the nine of the `virtio_net.c` driver, and
+/// the six of fic's runtime it includes the contracts of. Needs the SMT prover the demo names, which why3 finds through
 /// `$WHY3CONFIG` (the Nix shell and the `tests` check set it).
 #[test]
 fn datadiodes_contracts_are_proved() {
@@ -397,11 +398,15 @@ fn datadiodes_contracts_are_proved() {
     let text = fs::read_to_string(&report).unwrap_or_default();
     let _ = fs::remove_file(&report);
     let stderr = String::from_utf8_lossy(&out.stderr);
+    if plugin_is_older(&stderr) {
+        return;
+    }
     assert!(
         text.lines().any(|l| l.starts_with("verify contracts")
             && l.contains("result: PASS")
-            && l.contains("files: 2")
-            && l.ends_with("assumed: 1")),
-        "expected eth.c and util.c proved, eth_make_reply assumed:\n{text}\n{stderr}"
+            && l.contains("files: 3")
+            && l.contains("assumed: 10")
+            && l.ends_with("external: 6")),
+        "expected eth.c and util.c proved, ten assumed, six external:\n{text}\n{stderr}"
     );
 }

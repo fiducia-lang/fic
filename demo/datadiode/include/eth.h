@@ -28,10 +28,11 @@ int64_t eth_pkt_kind(void);
 /*@ ensures \result.origin == origin; */
 struct Frame eth_frame(uint8_t origin);
 
-/* Build the ARP/ping reply for the current frame; returns its length. */
+/* Build the ARP/ping reply for the current frame; returns its length, or 0
+ * for a frame too short for what it claims to hold. */
 uint16_t eth_make_reply(void);
 
-/* Transmit the reply built by eth_make_reply. */
+/* Transmit the reply built by eth_make_reply, if there is one. */
 void eth_send_frame(uint16_t len);
 
 /* Transmit a frame received on d2i. */

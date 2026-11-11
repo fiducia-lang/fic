@@ -12,12 +12,14 @@ contract IR is `src/foreign/c/acsl.rs`'s.
 frama-c -quiet -no-unicode -fic-acsl-json -cpp-extra-args=-I<dir> file.c
 ```
 
-prints one line of JSON as its last output. Each function also carries
-`defined`, whether its body is in the file, and `file`, where its
-declaration is: `fire verify` runs the plugin too, to list the contracts no
-file it proves gives a body for. Without `-fic-acsl-json` the
+prints one line of JSON as its last output. Without `-fic-acsl-json` the
 plugin does nothing, so an installed plugin is inert in `fire verify`'s
 `frama-c -wp` run.
+
+Each function in the JSON has two fields that `fire verify` reads:
+`defined`, true when the function's body is in the file, and `file`, the
+file that declares it. `fire verify` uses them to list the contracts on
+functions that have no body in the project.
 
 ## Build and install
 

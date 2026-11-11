@@ -60,11 +60,11 @@ error: process `Notified` is referenced in non-tail position inside
 ## A `default` branch and receives
 
 The `default` arm of a choice runs when no branch's guard holds. A receive
-beside a `default` is a receive outside the head (see the next section),
-and a warning.
+beside a `default` is a receive outside the head (see the next section) and
+a branch with no guard, so the `default` never runs: two warnings.
 
 ```text
-proc Pick() { c? -> Skip default Skip; }     // warning: a receive outside the head
+proc Pick() { c? -> Skip default Skip; }     // warnings: outside the head; no guard
 ```
 
 ## The `notified` handler is receive-headed

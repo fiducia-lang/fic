@@ -118,7 +118,7 @@ the head and then waits for a free client buffer this way.
 A send on a `Sync` channel is a protected procedure call, which the kernel
 answers by invoking the receiver's `protected` and makes the caller wait on
 until it returns. So these are errors, not warnings: the C has no lowering
-for any of them.
+for the first three, and the model none for the last.
 
 - The process bound to `microkit.protected` begins, on every path, with an
   unguarded receive on a `Sync` channel (`c?`), one branch per channel.
@@ -126,6 +126,9 @@ for any of them.
   end without waiting.
 - `init` and `notified` never receive a `Sync` channel, since its call
   does not notify.
+- `init` never sends on a `Sync` channel: it runs before anything else,
+  and the UPPAAL model runs it without interruption, so the callee could
+  not answer.
 
 ```text
 @bind(microkit.protected)
@@ -134,6 +137,8 @@ proc Serve() { req? -> serve -> Serve(); }    // accepted
 proc Serve() { req? -> done? -> Skip; }       // rejected: waits after the head
 @bind(microkit.notified)
 proc Notified() { req? -> Notified(); }       // rejected: `req` is Sync
+@bind(microkit.init)
+proc Init() { req! -> Skip; }                 // rejected: a call from init
 ```
 
 ## Where the checks run

@@ -153,8 +153,18 @@
           # `gcc` only on Linux.
           frama-c = pkgs.frama-c;
           fic-acsl = pkgs.callPackage ./nix/fic-acsl.nix { inherit frama-c; };
+          # WP's SMT prover, for the goals its own simplifier (Qed) leaves, a
+          # loop invariant say: `-wp-prover z3`. WP reaches a prover through
+          # why3, which reads where it is from this file.
+          why3-conf = pkgs.runCommand "why3.conf" {
+            nativeBuildInputs = [
+              pkgs.why3
+              pkgs.z3
+            ];
+          } "HOME=$TMPDIR why3 config detect -C $out";
           framacEnv = {
             FRAMAC = lib.getExe frama-c;
+            WHY3CONFIG = "${why3-conf}";
             # Where buildDunePackage installs the module fic loads with
             # `-load-module`.
             FIC_ACSL_PLUGIN = "${fic-acsl}/lib/ocaml/${pkgs.ocamlPackages.ocaml.version}/site-lib/frama-c-fic-acsl/core/fic_acsl.cmxs";

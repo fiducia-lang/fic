@@ -36,7 +36,7 @@ A protection domain has no C library. Its C may call `memcpy`, `memmove`,
 it calls, it brings. The five are C byte loops, linked into every PD, and
 `include/gen/mem.h` declares them with ACSL contracts that Frama-C has
 proved of those bodies, so a driver's proof may call them. The header also
-declares `fi_copy_bytes(uint8_t *dst, const uint8_t *src, size_t n)`: the
+declares `fi_memcpy_u8(uint8_t *dst, const uint8_t *src, size_t n)`: the
 five take `void *`, which Frama-C's WP follows only for `char` data, so a
 proof about `uint8_t` buffers copies with this one.
 

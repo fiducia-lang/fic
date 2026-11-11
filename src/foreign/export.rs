@@ -203,7 +203,7 @@ mod tests {
         export(&dir, &rawast, &tenv).unwrap();
         let h = fs::read_to_string(dir.join("include/gen/mem.h")).unwrap();
         assert!(h.starts_with(MARKER));
-        assert!(h.contains("void *memcpy(") && h.contains("void fi_copy_bytes("));
+        assert!(h.contains("void *memcpy(") && h.contains("void fi_memcpy_u8("));
         assert!(!dir.join("include/gen/types.h").exists(), "no data layer");
     }
 

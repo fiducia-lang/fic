@@ -80,7 +80,7 @@ int bcmp(const void *a, const void *b, size_t n)
     return memcmp(a, b, n);
 }
 
-void fi_copy_bytes(uint8_t *dst, const uint8_t *src, size_t n)
+void fi_memcpy_u8(uint8_t *dst, const uint8_t *src, size_t n)
 {
     /*@ loop invariant 0 <= i <= n;
         loop invariant \forall integer k; 0 <= k < i ==> dst[k] == \at(src[k], Pre);

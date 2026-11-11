@@ -847,7 +847,10 @@ mod tests {
         for line in [
             "struct Pair fic_v = p;",
             "uint64_t fic_mr[2] = {0};",
-            "__builtin_memcpy(fic_mr, &fic_v, 16);",
+            "char *fic_p = (char *)fic_mr;",
+            // `a`, then `b` past `a`'s 4 bytes of padding, which stay zero.
+            "__builtin_memcpy(fic_p + 0, &(fic_v.a), 4);",
+            "__builtin_memcpy(fic_p + 8, &(fic_v.b), 8);",
             "microkit_mr_set(0, fic_mr[0]);",
             "microkit_mr_set(1, fic_mr[1]);",
             "(void)microkit_ppcall((microkit_channel)ask, microkit_msginfo_new(0, 2));",
@@ -868,6 +871,53 @@ mod tests {
         ] {
             assert!(entry.contains(line), "missing {line:?} in\n{entry}");
         }
+    }
+
+    /// An array of padded structs is copied in a loop, field by field; a
+    /// value with no padding is one copy.
+    #[test]
+    fn a_sync_value_skips_its_padding() {
+        let send = |payload: &str, decl: &str| {
+            let files = emit(&project(
+                &format!(
+                    "struct Pair {{ a: int32; b: int64; }}\n\
+                     ProtectionDomain client(10);\n\
+                     ProtectionDomain server(20);\n\
+                     Sync Chan<{payload}> ask = client --> server;"
+                ),
+                &[
+                    (
+                        "client",
+                        &format!(
+                            "{decl}\n\
+                             @bind(microkit.init) proc Init() {{ ask!p -> Skip; }}\n\
+                             @bind(microkit.notified) proc Notified() {{ Skip; }}"
+                        ),
+                    ),
+                    (
+                        "server",
+                        "@bind(microkit.init) proc Init() { Skip; }\n\
+                         @bind(microkit.notified) proc Notified() { Skip; }\n\
+                         @bind(microkit.protected) proc Serve() { ask?q -> Serve(); }",
+                    ),
+                ],
+            ))
+            .unwrap();
+            unit(&files, "client.c").to_string()
+        };
+        let pairs = send("Pair[2]", "p: Pair[2];");
+        for line in [
+            "for (size_t fic_i0 = 0; fic_i0 < 2; fic_i0++) {",
+            "__builtin_memcpy(fic_p + fic_i0 * 16 + 0, &((p)[fic_i0].a), 4);",
+            "__builtin_memcpy(fic_p + fic_i0 * 16 + 8, &((p)[fic_i0].b), 8);",
+        ] {
+            assert!(pairs.contains(line), "missing {line:?} in\n{pairs}");
+        }
+        let word = send("int64", "p: int64;");
+        assert!(
+            word.contains("__builtin_memcpy(fic_p + 0, &(fic_v), 8);"),
+            "{word}"
+        );
     }
 
     #[test]

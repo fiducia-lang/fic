@@ -128,7 +128,7 @@ pub(super) fn named(tenv: &TyEnv, ty: &Ty) -> String {
 }
 
 /// A value's bytes, as the C backend lays it out.
-pub(super) fn bytes(tenv: &TyEnv, ty: &Ty) -> u64 {
+pub fn bytes(tenv: &TyEnv, ty: &Ty) -> u64 {
     match ty {
         Ty::Prim(p) => p.size_bytes().map_or(0, |n| n as u64),
         Ty::Addr(_) => ADDRESS_BYTES,

@@ -20,10 +20,10 @@
 /* Number of virtio-mmio slots in one 4 KiB window page (0x200 stride). */
 #define VIRTIO_MMIO_SLOTS_PER_PAGE 8
 
-/* The contracts are what a caller's proof may use, and are assumed, not
- * proved: the driver's bodies reach the device through addresses and
- * `volatile` rings that WP does not model. `assigns` leaves out the driver's
- * own state and the device's, which no caller can name. */
+/* These contracts are assumed, not proved: the driver reaches the device
+ * through raw addresses and `volatile` rings, which WP does not model. A
+ * caller's proof uses them as given. `assigns` lists only what a caller can
+ * name; it leaves out the driver's own state and the device's. */
 
 /* Bring up the `nth` virtio-net device (counting from slot 0) in the
  * window page at `window_vaddr`, with its virtqueues in

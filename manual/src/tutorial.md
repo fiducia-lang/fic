@@ -411,22 +411,24 @@ origin it was given. Frama-C's WP proves all three on `src/eth.c`.
 `eth.c` calls helpers in `util.c`, whose contracts in `include/util.h`
 say what each reads and writes; WP proves those on `src/util.c`, and that
 neither file's proved functions have a runtime error. So a frame's bytes
-stay inside its buffer on the way across: in `eth_poll`, `eth_frame` and
-`eth_send_frame_value`, whatever length the device or the other side of
+stay inside its buffer on the forward path (`eth_poll`, `eth_frame` and
+`eth_send_frame_value`), whatever length the device or the other side of
 the diode gives. The loops need an SMT prover, Z3: `fire.toml` names it,
 and why3 must know where it is (`why3 config detect`; the Nix shell is set
 up).
 
-What is taken on trust is listed under `assume` in `fire.toml`, and the
-report names it: `eth_make_reply`, the ping reply, which is off the
-diode's path, and the `virtio_net.c` driver, whose code reaches the device
-in ways WP does not model. The driver's contracts in
-`include/virtio_net.h` are what `eth.c`'s proof uses of it.
+Two things are assumed. `fire.toml` lists them under `assume`, and the
+report names them:
+
+- `eth_make_reply`, the ping reply, which is off the diode's path.
+- The `virtio_net.c` driver, which reaches the device in ways WP does not
+  model. `eth.c`'s proof uses the driver's contracts in
+  `include/virtio_net.h` as given.
 
 `eth.c` copies a frame with `fi_memcpy_u8`, one of the memory routines fic
-links into every PD. Their contracts are in `include/gen/mem.h`, which fic
-writes; fic proves them of their bodies itself, so the report lists them
-as `EXTERNAL`, not assumed.
+links into every PD. fic generates their contracts in `include/gen/mem.h`
+and proves them itself, so the report lists them as `EXTERNAL`, not
+`ASSUMED`.
 
 ### The queries
 

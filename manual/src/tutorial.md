@@ -55,14 +55,20 @@ exists, and how the PDs are connected. It holds no behaviour.
 ```text
 struct Frame {
     len: uint16;
+    origin: uint8;
     data: uint8[2048];
 }
+
+const ORIGIN_OUTER: uint8 = 1;
+const ORIGIN_INNER: uint8 = 2;
 ```
 
-`Frame` is the value that crosses the diode. A struct declared in the
-`.fis` is shared by every PD and by the C code: the build writes it to
-`include/gen/types.h`, which `include/eth.h` includes, so C sees the same
-`struct Frame`. See
+`Frame` is the value that crosses the diode. `origin` is the network the
+frame came in on, one of the two constants; the model tracks it, which is
+what [Verify](#8-verify) states secrecy over. A struct or constant declared
+in the `.fis` is shared by every PD and by the C code: the build writes it
+to `include/gen/types.h`, which `include/eth.h` includes, so C sees the
+same `struct Frame`. See
 [Data Layer](https://fiducia-lang.github.io/docs/lang-spec/system/data-layer.html).
 
 ### Memory regions
@@ -123,7 +129,7 @@ The queue is a ring, Lamport's single-producer single-consumer FIFO:
 
 - **Capacity from the region.** A 16-byte header holds the two indices
   and a signal word, then the slots, packed. `o2d`'s 2 MiB region of
-  2050-byte `Frame`s holds ⌊(0x200000 − 16) / 2050⌋ = 1022 frames.
+  2052-byte `Frame`s holds ⌊(0x200000 − 16) / 2052⌋ = 1021 frames.
 - **First in, first out.** The receiver takes frames in the order they
   were sent.
 - **A send never waits.** A send copies the value into the next slot and
@@ -137,7 +143,7 @@ The queue is a ring, Lamport's single-producer single-consumer FIFO:
 A diode wants exactly this. The `Low` side must never wait on the `High`
 side, and with a lossy ring it cannot: when `eth_inner` falls behind, `d2i`
 fills and `dd` drops frames, and `eth_outer` and `dd` carry on. The queue
-holds up to 1022 frames in flight on each hop, so a burst from the network
+holds up to 1021 frames in flight on each hop, so a burst from the network
 does not drop frames as long as the PDs downstream keep up.
 
 `System` lists the PDs, interleaved. The
@@ -217,7 +223,7 @@ evt poll: {
 }
 
 evt stage_forward: {
-    frame = eth.eth_frame();
+    frame = eth.eth_frame(ORIGIN_OUTER);
     dbg("forward -> o2d");
 }
 
@@ -227,7 +233,9 @@ evt send_frame.|len: uint16|: {
 }
 ```
 
-`eth_frame` returns a `struct Frame`, the type the `.fis` declared.
+`eth_frame` returns a `struct Frame`, the type the `.fis` declared, with
+its `origin` set to the argument: every frame `eth_outer` sends is tagged
+with the outer network.
 `send_frame` carries a value: `send_frame.reply_len` performs it with
 `len` bound to `reply_len`.
 
@@ -306,16 +314,16 @@ dropped. No branch sends anything towards `dd`.
 $ fire build demo/datadiode/
 fire: building datadiode for qemu_virt_aarch64 (debug)
   ✓ Wrote the data-layer headers to demo/datadiode/include/gen
-  ✓ Parsed 1 system + 3 program files + 3 foreign module(s)
+  ✓ Parsed 1 system + 3 program files + 1 foreign module(s)
   ✓ Resolved names
   ...
   ✓ Type-checked information flow
   ✓ Checked channel dependency acyclicity (WF2)
   ✓ Built the graphs and checked the notified ones (receive-headed, receives at the head only, guarded choices)
   ✓ Generated 3 C file(s) in demo/datadiode/build/gen
-MICROKIT|CAPDL SPEC: number of root objects = 88, spec footprint = 13.05 KiB
-MICROKIT|INITIAL TASK: memory size = 432 KiB
-MICROKIT|LOADER: image file size = 2.68 MiB
+MICROKIT|CAPDL SPEC: number of root objects = 90, spec footprint = 13.32 KiB
+MICROKIT|INITIAL TASK: memory size = 440 KiB
+MICROKIT|LOADER: image file size = 2.69 MiB
   ✓ image: demo/datadiode/build/datadiode.img
   ...
   ✓ UPPAAL model written to demo/datadiode/build/datadiode.xta
@@ -375,34 +383,85 @@ Exit QEMU with `Ctrl-A x`.
 
 ## 8. Verify
 
-`fire verify` checks the UPPAAL model `fire build` wrote against the
-queries in `spec/`. The diode's are:
+`fire verify` does two things: it proves the contracts on the project's C
+with Frama-C, then checks the UPPAAL model `fire build` wrote against the
+queries in `spec/`.
+
+### The contracts
+
+The model does not look inside C. What it knows of a call is the
+function's ACSL contract, which for the diode is in `include/eth.h`:
+
+```c
+/*@ ensures \result == 0 || \result == 1; */
+int64_t eth_poll(void);
+
+/*@ ensures 0 <= \result <= 3; */
+int64_t eth_pkt_kind(void);
+
+/*@ ensures \result.origin == origin; */
+struct Frame eth_frame(uint8_t origin);
+```
+
+The first two are the NIC's input as the model sees it: on each `poll` a
+frame may or may not have arrived, of any of the four kinds, so the model
+explores every branch of `Drain`. The third says a frame carries the
+origin it was given. Frama-C's WP proves all three on `src/eth.c`.
+
+Only these three are proved. `util.c` and `virtio_net.c` carry no
+contracts, so the proof assumes what `eth.c` calls in them and checks no
+runtime errors
+([#646](https://github.com/fiducia-lang/fic/issues/646)).
+
+### The queries
+
+`spec/datadiode.q` holds seven:
 
 ```text
 A[] not deadlock
 
 E<> dd.L2
+E<> eth_inner.Deliver
+
+A[] not (!dd.awake && q_o2d.length > 0 && !pend_o2d)
+A[] not (!eth_inner.awake && q_d2i.length > 0 && !pend_d2i)
+
+A[] not (eth_outer.frame.origin == ORIGIN_INNER || dd.f.origin == ORIGIN_INNER || (exists (i : int[0, 2]) q_o2d_val[i].origin == ORIGIN_INNER))
+
+E<> dd.f.origin == ORIGIN_OUTER
 ```
 
-The first says the system never deadlocks; the second, that `dd` can
-reach the location after its receive on `o2d`, so a forward can start.
-
-The model does not translate buffered channels yet, so `verifyta` rejects
-the diode's model:
+- **No deadlock.** The environment raises each NIC's interrupt for ever, as
+  `inject.py` keeps sending, so a deadlock would be a driver that never
+  takes or never acknowledges its interrupt.
+- **A frame crosses each hop.** `dd` can reach the location after its
+  receive on `o2d`, and `eth_inner` can reach `Deliver`.
+- **No lost wake-up.** A receiver that is waiting while its queue holds a
+  value always has a notification pending. In the model a queue holds at
+  most 3 values.
+- **Secrecy.** No `Low` PD, and no slot of `o2d`, ever holds a frame that
+  came in on the inner network.
+- **The origin travels.** `dd` does receive a frame tagged with the outer
+  network, so the secrecy query is not true for want of frames.
 
 ```console
 $ fire verify demo/datadiode/
 fire: verifying datadiode
-  ✓ no contracts in the project's C files; nothing to prove
+  ✓ Running frama-c: /usr/bin/frama-c
+
+  ACSL: eth.c                                              PASS
+  ✓ Running verifyta: /opt/uppaal/bin/verifyta
+  ✓ Query file: demo/datadiode/spec/datadiode.q
+
+  Q1  A[] not deadlock                                     PASS
+  Q2  E<> dd.L2                                            PASS
+  Q3  E<> eth_inner.Deliver                                PASS
   ...
-  demo/datadiode/build/datadiode.xta::50: [error] Unknown identifier: o2d_c.
-  ...
-  ✗ verifyta answered 0 of 2 queries
-Error: one or more queries failed
+  Q7  E<> dd.f.origin == ORIGIN_OUTER                      PASS
 ```
 
-[Verifying: `fire verify`](fire-verify.md) runs the same steps to a pass
-on `demo/pingpong/`, whose channels are signalling channels.
+[Verifying: `fire verify`](fire-verify.md) has the options, and how a
+contract becomes the model's view of a call.
 
 ## Where to go next
 

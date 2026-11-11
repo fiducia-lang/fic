@@ -38,8 +38,7 @@ mod tests {
     use crate::ring::MAX_CAPACITY;
 
     /// The indices of counters `H <= T <= H + N` give the counters' count,
-    /// successor and slot: `Index.lean`'s `held_mod`, `advance_mod`, `slot_mod`
-    /// (there `len` is `held` and `slot_idx` is `slot`).
+    /// successor and slot: `Index.lean`'s `len_mod`, `advance_mod`, `slotIdx_mod`.
     #[test]
     fn indices_mod_2n_track_unbounded_counters() {
         for n in 1..=6_u32 {

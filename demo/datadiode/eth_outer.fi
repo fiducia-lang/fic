@@ -10,7 +10,8 @@ Low Mapping dma(outer_dma, 0x2_400_000, "rw", false);
 // 2 = ARP for us, 3 = IPv4 for us, 0 = drop.
 rx: int;
 kind: int;
-// Set by handle_ping: replied = 1 if a reply was built, of reply_len bytes.
+// Set by handle_ping: replied is 1 if a reply was built, and reply_len is
+// its length.
 replied: int;
 reply_len: uint16;
 // What `o2d` sends: the frame, copied into the ring.
@@ -78,7 +79,8 @@ proc Drain() {
      default Skip;
 }
 
-// A request too short for what it claims to hold gets no reply.
+// Send the reply, if one was built: a request shorter than its headers
+// state gets none.
 proc Reply() {
         [replied == 1] send_frame.reply_len -> Drain()
      [] [replied == 0] Drain();

@@ -28,13 +28,13 @@ int64_t eth_pkt_kind(void);
 /*@ ensures \result.origin == origin; */
 struct Frame eth_frame(uint8_t origin);
 
-/* Build the ARP/ping reply for the current frame: 1 if there is one, 0 for
- * a frame too short for what it claims to hold. The model reads the contract
- * as a choice: a request may or may not get a reply. */
+/* Build the ARP/ping reply to the current frame. Returns 1 if a reply was
+ * built, 0 if the frame is shorter than its headers state. The model reads
+ * the contract as a choice: a request may or may not get a reply. */
 /*@ ensures \result == 0 || \result == 1; */
 int64_t eth_make_reply(void);
 
-/* The length of the reply eth_make_reply built; 0 if it built none. */
+/* Length of the reply eth_make_reply built; 0 if it built none. */
 uint16_t eth_reply_len(void);
 
 /* Transmit the reply built by eth_make_reply, if there is one. */

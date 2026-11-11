@@ -71,10 +71,8 @@ the receiver's `@bind(microkit.protected)` process handles `c?` and runs
 to its end (see [Entry Points](../semantics/entry-points.md)). The
 sender's end is marked `pp` in the SDF. A `Sync Chan<T>` carries a value
 with the call (see [Synchronised channels](#synchronised-channels)); the
-reply is empty (a reply value is
-[#625](https://github.com/fiducia-lang/fic/issues/625)). The UPPAAL model
-does not cover it yet: `--emit=xta` refuses a PD that binds `protected`
-([#355](https://github.com/fiducia-lang/fic/issues/355)).
+reply is empty. The UPPAAL model does not cover it yet: `--emit=xta`
+refuses a PD that binds `protected`.
 
 ## Examples
 

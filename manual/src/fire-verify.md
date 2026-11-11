@@ -29,15 +29,21 @@ fire verify [PROJECT_DIR] [-q <QUERY_FILE>] [-o <OUTPUT_FILE>]
    includes it (`include/eth.h` on `src/eth.c`); an annotated header with no
    such source is an error. A C function named in the entry's
    [`assume`](fire-toml.md#verifycode_verifier--code-verifiers) is not
-   proved: its file gets an `ASSUMED` row naming it. A contract on a
-   function that none of those files defines is used as given, and gets a
-   row under the header that declares it: `EXTERNAL` for
-   `include/gen/mem.h`, the memory routines fic links into every PD and
-   proves itself, `ASSUMED` for any other. Its contracts are proved only
-   on the generated code, so the proof is invalid when `gen/mem.h` is
-   changed: the run then fails on a row naming it (`fire build` writes it
-   again). Rows name a file by its path in
-   the project.
+   proved: its file gets an `ASSUMED` row naming it. Rows name a file by
+   its path in the project.
+
+   A contract can also be on a function that none of those files defines,
+   such as a library routine. Frama-C uses such a contract at each call but
+   cannot prove it. `fire verify` lists these functions in a row for the
+   header that declares them:
+
+   - `EXTERNAL` for `include/gen/mem.h`, the memory routines fic links
+     into every PD. fic proves their contracts itself.
+   - `ASSUMED` for any other header. Nobody proved these contracts.
+
+   fic's proof holds only for the `gen/mem.h` that fic generates. If the
+   file has been changed, the run fails on a row naming it; `fire build`
+   writes the file again.
 3. Reads `build/<name>.xta`. The `--pretty` XML is for the GUI only.
 4. Runs `verifyta` (`[verify.model_checker] path`, then `$VERIFYTA`, then
    `PATH`) on the model and each query file, asking for a trace.

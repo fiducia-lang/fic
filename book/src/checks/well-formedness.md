@@ -59,20 +59,13 @@ error: process `Notified` is referenced in non-tail position inside
 
 ## A `default` branch and receives
 
-The `default` arm of a choice runs when no branch's guard holds. Beside a
-`default`, a branch that begins with a receive on a **buffered** channel
-fires when its ring holds a value, and the `default` only when the ring is
-empty: fic guards the receive with the ring's state. That is a receive
-that gives up, as sDDF's copier drops a frame when its client has no free
-buffer.
-
-A signal receive or an IRQ await has no such state, so beside a `default`
-it is a branch with no guard, and a warning.
+The `default` arm of a choice runs when no branch's guard holds. A receive
+does not belong beside one: the head of `notified` has no `default`, and
+no receive sits anywhere else (see the next section), so a receive beside a
+`default` is a warning wherever it is written.
 
 ```text
-// d buffered, c a signal channel
-proc Copy() { d?v -> Use(v) default drop -> Skip; }     // the default on an empty ring
-proc Pick() { c? -> Skip default Skip; }                // warning: a branch with no guard
+proc Pick() { c? -> Skip default Skip; }     // warning: a receive outside the head
 ```
 
 ## The `notified` handler is receive-headed
@@ -85,10 +78,9 @@ the left of `;` and a helper process's body, and with no guard and no
 message that woke it and never return to the kernel. A `notified` that never
 receives (a PD that only sends) needs no head.
 
-A receive on a buffered channel may be guarded at the head: its ring is
-tested on every pass, guard first, so while the guard is false its values
-stay queued. A driver holds back this way while its device's queue is full:
-`[eth.rx_room()] free?b -> …`.
+No receive carries a guard, on a buffered channel or a signal one. While a
+guard is false the message stays queued and the PD sleeps; if every branch
+of its head is closed, nothing can wake it again.
 
 ```text
 @bind(microkit.notified)
@@ -101,17 +93,20 @@ proc Notified() { ball? -> ball! -> Notified(); }   // accepted
 
 ```text
 error: process `Notified` bound to `microkit.notified` is not receive-headed:
-each path at its head must begin with a receive (`c?x`) or an IRQ await
-(`irq?N`) — the kernel invokes it for a message
+each path at its head must begin with an unguarded receive (`c?x`) or IRQ
+await (`irq?N`) — the kernel invokes it for a message; a program that
+breaks this rule is outside the deadlock freedom fic guarantees
 ```
 
-A signal receive (`c?` on an unbuffered channel) or an IRQ await anywhere
-but the head is a warning: no notification arrives inside the invocation,
+A receive or an IRQ await anywhere but the head is a warning, on a buffered
+channel as on a signal one: no notification arrives inside the invocation,
 so the handler would wait there for the next one, and any other
-notification meanwhile is dropped. A receive on a buffered channel may sit
-anywhere: it tests its ring, which the generated `notified` does on every
-pass, whichever channel notified. The echo server's copier takes a frame at
-the head and then waits for a free client buffer this way.
+notification meanwhile is dropped.
+
+These are warnings and the program still builds, but each says what it
+costs: fic's deadlock freedom is proved of programs whose PDs wait only at
+a head of unguarded receives, so a program that breaks one of these rules
+is outside that guarantee.
 
 ## A `Sync` channel is received in `protected`
 

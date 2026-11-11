@@ -9,6 +9,10 @@
 //! language's [`Header`] supplies its spelling (`c/header.rs` → `types.h`,
 //! `pnk/header.rs` → `types.pnk`); this module owns the file's skeleton, the
 //! folded constants, and the writing.
+//!
+//! A project that imports C also gets `gen/mem.h` ([`c::MEM_H`]): the
+//! contracts of the memory routines fic links into every PD, for its C to
+//! include. That one is the same for every project.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -18,7 +22,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{bail, Context, Result};
 
-use super::{c, pnk};
+use super::{c, pnk, ForeignKind};
 use crate::ast::RawAst;
 use crate::tast::{Const, Struct, TyEnv};
 
@@ -61,14 +65,36 @@ const HEADERS: [&dyn Header; 2] = [&c::C, &pnk::Pancake];
 pub fn export(project: &Path, rawast: &RawAst, tenv: &TyEnv) -> Result<PathBuf> {
     let include = project.join(DIR);
     let needed: Vec<&dyn Header> = HEADERS.into_iter().filter(|h| h.needed(rawast)).collect();
-    if !needed.is_empty() {
+    let imports_c = rawast.programs.iter().flat_map(|p| &p.imports).any(|i| {
+        matches!(
+            ForeignKind::of(&i.path),
+            Some(ForeignKind::CHeader | ForeignKind::CSource)
+        )
+    });
+    if !needed.is_empty() || imports_c {
         let gen = include.join("gen");
         fs::create_dir_all(&gen).with_context(|| format!("failed to create {}", gen.display()))?;
         for header in needed {
             write_generated(&gen.join(header.file()), &render(header, tenv))?;
         }
+        if imports_c {
+            write_generated(&gen.join(MEM_FILE), &mem_h())?;
+        }
     }
     Ok(include)
+}
+
+/// The memory routines' header, under `include/gen/`.
+pub const MEM_FILE: &str = "mem.h";
+
+/// [`c::MEM_H`] as fic writes it: under [`MARKER`], inside an include guard.
+fn mem_h() -> String {
+    let guard = "FIC_GEN_MEM_H";
+    format!(
+        "{MARKER}: the memory routines of a PD's runtime. Do not edit. */\n\
+         #ifndef {guard}\n#define {guard}\n\n{}\n#endif /* {guard} */\n",
+        c::MEM_H
+    )
 }
 
 /// `header`'s file for the typed `.fis`.
@@ -130,7 +156,7 @@ fn write_generated(path: &Path, content: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::parse_system;
+    use crate::parser::{parse_program, parse_system};
     use crate::{rast, tast};
 
     /// [`export`] of the `.fis` `fis` into `dir`, from its data layer.
@@ -163,6 +189,22 @@ mod tests {
             !dir.join("include/gen/types.pnk").exists(),
             "no Pancake import"
         );
+    }
+
+    #[test]
+    fn writes_mem_h_for_a_project_that_imports_c() {
+        let dir = temp_project("mem");
+        let rawast = RawAst {
+            system: parse_system("ProtectionDomain a(1);").unwrap(),
+            programs: vec![parse_program("import \"include/eth.h\" as eth;").unwrap()],
+        };
+        let (env, _) = rast::build_data(&rawast).unwrap();
+        let (tenv, _) = tast::build_data(&env).unwrap();
+        export(&dir, &rawast, &tenv).unwrap();
+        let h = fs::read_to_string(dir.join("include/gen/mem.h")).unwrap();
+        assert!(h.starts_with(MARKER));
+        assert!(h.contains("void *memcpy(") && h.contains("void fi_copy_bytes("));
+        assert!(!dir.join("include/gen/types.h").exists(), "no data layer");
     }
 
     #[test]

@@ -205,6 +205,7 @@ The PD's state is a few variables, among them the frame to send:
 ```text
 rx: int;
 kind: int;
+replied: int;
 reply_len: uint16;
 frame: Frame;
 nic: int;
@@ -272,17 +273,23 @@ proc HandleRx() {
 proc Drain() {
     poll -> Skip;
         [rx == 1 && kind == 1] stage_forward -> o2d!frame -> Drain()
-     [] [rx == 1 && (kind == 2 || kind == 3)] handle_ping -> send_frame.reply_len -> Drain()
+     [] [rx == 1 && (kind == 2 || kind == 3)] handle_ping -> Reply()
      [] [rx == 1 && kind == 0] Drain()
      default Skip;
+}
+
+proc Reply() {
+        [replied == 1] send_frame.reply_len -> Drain()
+     [] [replied == 0] Drain();
 }
 ```
 
 `irq?79` waits for the NIC's interrupt and `irq!79` acknowledges it;
 `P; Q` runs `P`, then `Q`. `Drain` reads frames until there are none: a
 frame for another host is copied into `frame` and sent on `o2d`, an ARP
-request or ping for this PD is answered on the outer network, anything
-else is dropped, and `default` ends the loop once no guard holds. The send
+request or ping for this PD is answered on the outer network (`Reply`
+sends only if `handle_ping` built a reply: a request too short for what it
+claims to hold gets none), anything else is dropped, and `default` ends the loop once no guard holds. The send
 `o2d!frame` never waits, so a slow `dd` never stalls the outer NIC.
 
 ## 5. The High NIC: `eth_inner.fi`
@@ -401,12 +408,17 @@ int64_t eth_pkt_kind(void);
 
 /*@ ensures \result.origin == origin; */
 struct Frame eth_frame(uint8_t origin);
+
+/*@ ensures \result == 0 || \result == 1; */
+int64_t eth_make_reply(void);
 ```
 
 The first two are the NIC's input as the model sees it: on each `poll` a
 frame may or may not have arrived, of any of the four kinds, so the model
 explores every branch of `Drain`. The third says a frame carries the
-origin it was given. Frama-C's WP proves all three on `src/eth.c`.
+origin it was given, and the fourth that a request may or may not get a
+reply, so the model explores both branches of `Reply`. Frama-C's WP proves
+all four on `src/eth.c`.
 
 `eth.c` calls helpers in `util.c`, whose contracts in `include/util.h`
 say what each reads and writes; WP proves those on `src/util.c`, and that

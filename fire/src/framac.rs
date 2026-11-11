@@ -178,19 +178,23 @@ impl FramaC<'_> {
                 );
             }
         }
-        let external = external::report(&tool, files, src, include, report);
+        let external = external::report(&tool, files, &assumed, src, include, report);
         if external.edited {
             failed += 1;
         }
         let assumed = assumed.iter().map(Vec::len).sum::<usize>() + external.assumed;
 
-        // WP's own count, so a run that proved nothing reads as 0/0.
+        // `functions`: the contracts WP was given to prove, from the plugin.
+        // `goals`: WP's own count, so a run that proved nothing reads as 0/0.
         report.stat(
             "contracts",
             &format!(
-                "result: {}  files: {}  goals: {}/{}{}{}",
+                "result: {}  files: {}{}  goals: {}/{}{}{}",
                 if failed == 0 { "PASS" } else { "FAIL" },
                 files.len(),
+                external
+                    .proved
+                    .map_or_else(String::new, |n| format!("  functions: {n}")),
                 goals.0,
                 goals.1,
                 if assumed == 0 {

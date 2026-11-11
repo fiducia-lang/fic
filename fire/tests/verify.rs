@@ -291,9 +291,10 @@ fn a_contract_with_no_body_in_the_project_is_reported() {
     assert!(
         text.lines().any(|l| l.starts_with("verify contracts")
             && l.contains("result: PASS")
+            && l.contains("functions: 1")
             && l.contains("assumed: 2")
             && l.ends_with("external: 6")),
-        "expected keep_playing and vendor_read assumed, six external:\n{text}\n{stderr}"
+        "expected one function proved, keep_playing and vendor_read assumed, six external:\n{text}\n{stderr}"
     );
 }
 
@@ -360,9 +361,9 @@ fn an_edited_mem_h_fails_the_run() {
 }
 
 /// `demo/datadiode`'s contracts are proved, whatever the model checker then
-/// does. `eth.c` and `util.c` pass. The report counts nine assumed functions
-/// (the `virtio_net.c` driver) and the six external ones of fic's memory
-/// routines. Needs the SMT prover the demo names, which why3 finds through
+/// does. `eth.c` and `util.c` pass. The report counts the nine functions
+/// whose contracts are proved, nine assumed functions (the `virtio_net.c`
+/// driver) and the six external ones of fic's memory routines. Needs the SMT prover the demo names, which why3 finds through
 /// `$WHY3CONFIG` (the Nix shell and the `tests` check set it).
 #[test]
 fn datadiodes_contracts_are_proved() {
@@ -405,8 +406,9 @@ fn datadiodes_contracts_are_proved() {
         text.lines().any(|l| l.starts_with("verify contracts")
             && l.contains("result: PASS")
             && l.contains("files: 3")
+            && l.contains("functions: 9")
             && l.contains("assumed: 9")
             && l.ends_with("external: 6")),
-        "expected eth.c and util.c proved, nine assumed, six external:\n{text}\n{stderr}"
+        "expected eth.c and util.c proved, nine functions, nine assumed, six external:\n{text}\n{stderr}"
     );
 }

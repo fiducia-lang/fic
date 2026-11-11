@@ -39,9 +39,14 @@ mode = "verifyta"
 # path = "/path/to/verifyta"      # optional — falls back to $VERIFYTA / PATH
 # args = []                       # optional extra flags
 
-# eth.h's contracts (eth_poll, eth_pkt_kind), which the model reads as the
-# NIC's choices, proved on src/eth.c. qed: WP's own simplifier, no external
-# prover; no -wp-rte, the driver's bodies are not RTE-checked here.
+# eth.h's contracts, which the model reads as the NIC's choices and a frame's
+# origin, proved on src/eth.c; util.h's, which eth.c's proof calls, on
+# src/util.c. -wp-rte: no runtime errors in those bodies either. z3: the loop
+# invariants need an SMT prover, which why3 must know of (`why3 config
+# detect`; the Nix shell sets $WHY3CONFIG).
+# Assumed: eth_make_reply, the ping reply, which is off the diode's path and
+# reads the frame through struct casts WP cannot follow.
 [[verify.code_verifier]]
 language = "c"
-args = ["-wp-prover", "qed"]
+args = ["-wp-rte", "-wp-prover", "z3", "-wp-timeout", "10"]
+assume = ["eth_make_reply"]

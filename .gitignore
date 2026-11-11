@@ -56,6 +56,8 @@ env.sh
 **/build/
 # fic's generated headers; the rest of include/ is the user's
 **/include/gen/
+# Frama-C's WP cache, left where `fire verify` ran with an SMT prover
+**/.frama-c/
 **/*.o
 **/*.elf
 **/*.img

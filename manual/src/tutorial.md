@@ -280,7 +280,7 @@ proc Drain() {
 
 proc Reply() {
         [replied == 1] send_frame.reply_len -> Drain()
-     [] [replied == 0] Drain();
+     [] [replied != 1] Drain();
 }
 ```
 

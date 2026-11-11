@@ -8,9 +8,9 @@
 #define ETHERTYPE_IPV4 0x0800
 #define ETHERTYPE_ARP 0x0806
 
-/* Where a frame's fields are, by byte: the frame is read and written
- * through these, not through structs laid over the buffer, which is what
- * lets Frama-C follow every access. Multi-byte fields are big-endian. */
+/* Byte offsets of a frame's fields. The frame is read and written through
+ * these offsets, not through structs laid over the buffer, so that Frama-C
+ * can follow every access. Multi-byte fields are big-endian. */
 
 /* Ethernet: destination MAC, source MAC, ethertype. */
 #define ETH_DST 0
@@ -47,7 +47,7 @@ static uint8_t cur[VIRTIO_NET_BUF_SIZE];
 static uint16_t cur_len;
 static int cur_kind;
 
-/* The reply being built, and its length: 0 when there is none. */
+/* The reply, and its length (0 when there is none). */
 static uint8_t scratch[VIRTIO_NET_BUF_SIZE];
 static uint16_t reply_len;
 
@@ -101,11 +101,11 @@ struct Frame eth_frame(uint8_t origin)
     return f;
 }
 
-/* The reply swaps the addresses of the current frame and answers it: an
- * ARP request with our MAC, an ICMP echo with an echo reply. Every length
- * the frame states is checked against what was received before it is used;
- * a frame that does not hold what it claims gets no reply. Returns the
- * reply's length, 0 for none. */
+/* Build the reply to the current frame in `scratch`: swap the addresses,
+ * then answer an ARP request with our MAC, or an ICMP echo with an echo
+ * reply. Every length the frame states is checked against the received
+ * length before it is used; a frame shorter than its headers state gets no
+ * reply. Returns the reply's length, 0 for none. */
 static uint16_t build_reply(void)
 {
     uint16_t len = cur_len;
@@ -132,13 +132,13 @@ static uint16_t build_reply(void)
             return 0;
         }
         if (scratch[IP_PROTOCOL] == IP_PROTOCOL_ICMP) {
-            /* The header length is the low four bits, in 32-bit words; both
-             * by arithmetic, which the prover bounds where it cannot a mask
-             * or a shift. */
+            /* The IP header length is the low four bits of this byte, in
+             * 32-bit words. `%` and `*` stand in for `&` and `<<`: the
+             * prover bounds the arithmetic, but not the bit operations. */
             uint32_t header_len = (scratch[IP_VER_IHL] % 16u) * 4;
             uint32_t total = scratch[IP_TOTAL_LEN] * 256u + scratch[IP_TOTAL_LEN + 1];
-            /* The ICMP message is inside the IP datagram, and the datagram
-             * inside the frame. */
+            /* The ICMP header must fit in the IP datagram, and the datagram
+             * in the frame. */
             if (header_len < IP_MIN_HDR || total < header_len + ICMP_HDR_LEN ||
                 ETH_HDR_LEN + total > len) {
                 return 0;
@@ -149,7 +149,7 @@ static uint16_t build_reply(void)
             scratch[icmp + ICMP_TYPE] = 0; /* echo reply */
             scratch[icmp + ICMP_CKSUM] = 0;
             scratch[icmp + ICMP_CKSUM + 1] = 0;
-            /* `cksum` gives the sum as the two bytes lie in memory. */
+            /* The checksum's first byte is in `cksum`'s low 8 bits. */
             uint16_t sum = cksum(&scratch[icmp], total - header_len);
             scratch[icmp + ICMP_CKSUM] = (uint8_t)(sum & 0xffu);
             scratch[icmp + ICMP_CKSUM + 1] = (uint8_t)(sum >> 8);

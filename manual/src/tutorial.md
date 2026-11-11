@@ -287,10 +287,11 @@ proc Reply() {
 `irq?79` waits for the NIC's interrupt and `irq!79` acknowledges it;
 `P; Q` runs `P`, then `Q`. `Drain` reads frames until there are none: a
 frame for another host is copied into `frame` and sent on `o2d`, an ARP
-request or ping for this PD is answered on the outer network (`Reply`
-sends only if `handle_ping` built a reply: a request too short for what it
-claims to hold gets none), anything else is dropped, and `default` ends the loop once no guard holds. The send
-`o2d!frame` never waits, so a slow `dd` never stalls the outer NIC.
+request or ping for this PD is answered on the outer network, anything
+else is dropped, and `default` ends the loop once no guard holds. `Reply`
+sends only if `handle_ping` built a reply: a request shorter than its
+headers state gets none. The send `o2d!frame` never waits, so a slow `dd`
+never stalls the outer NIC.
 
 ## 5. The High NIC: `eth_inner.fi`
 

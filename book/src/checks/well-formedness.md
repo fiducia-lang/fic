@@ -60,9 +60,8 @@ error: process `Notified` is referenced in non-tail position inside
 ## A `default` branch and receives
 
 The `default` arm of a choice runs when no branch's guard holds. A receive
-does not belong beside one: the head of `notified` has no `default`, and
-no receive sits anywhere else (see the next section), so a receive beside a
-`default` is a warning wherever it is written.
+beside a `default` is a receive outside the head (see the next section),
+and a warning.
 
 ```text
 proc Pick() { c? -> Skip default Skip; }     // warning: a receive outside the head
@@ -78,9 +77,9 @@ the left of `;` and a helper process's body, and with no guard and no
 message that woke it and never return to the kernel. A `notified` that never
 receives (a PD that only sends) needs no head.
 
-No receive carries a guard, on a buffered channel or a signal one. While a
-guard is false the message stays queued and the PD sleeps; if every branch
-of its head is closed, nothing can wake it again.
+No receive carries a guard. While a guard is false the message stays
+queued and the PD sleeps; if every branch of its head is closed, nothing
+wakes it.
 
 ```text
 @bind(microkit.notified)
@@ -98,15 +97,13 @@ await (`irq?N`) — the kernel invokes it for a message; a program that
 breaks this rule is outside the deadlock freedom fic guarantees
 ```
 
-A receive or an IRQ await anywhere but the head is a warning, on a buffered
-channel as on a signal one: no notification arrives inside the invocation,
-so the handler would wait there for the next one, and any other
-notification meanwhile is dropped.
+A receive or an IRQ await anywhere but the head is a warning: no
+notification arrives inside the invocation, so the handler would wait there
+for the next one, and any other notification meanwhile is dropped.
 
-These are warnings and the program still builds, but each says what it
-costs: fic's deadlock freedom is proved of programs whose PDs wait only at
-a head of unguarded receives, so a program that breaks one of these rules
-is outside that guarantee.
+These are warnings, and the program still builds. Deadlock freedom is
+proved of programs whose PDs wait only at a head of unguarded receives, so
+a program with one of these findings is outside that guarantee.
 
 ## A `Sync` channel is received in `protected`
 

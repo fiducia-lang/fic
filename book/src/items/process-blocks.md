@@ -145,8 +145,8 @@ error: it is always enabled, so it discriminates nothing. A branch that is
 a sequence is judged by its first item.
 
 The optional `default` arm is taken when no branch's guard succeeds. It
-needs no discriminator of its own. A receive does not belong beside a
-`default`: it is a receive outside the head, and a warning (see
+needs no discriminator of its own. A receive beside a `default` is a
+receive outside the head, and a warning (see
 [Well-Formedness](../checks/well-formedness.md#a-default-branch-and-receives)).
 
 ### Examples

@@ -334,8 +334,7 @@ fn a_receive_outside_the_head_is_found() {
     );
 }
 
-/// A receive off the head is a finding on a buffered channel as on a signal
-/// one, and the finding says what it costs.
+/// A buffered receive off the head is a finding, and says what it costs.
 #[test]
 fn a_buffered_receive_off_the_head_is_found() {
     let pd = "struct V { n: uint32; }\nMemoryRegion r(0x1000);\n\
@@ -358,8 +357,8 @@ fn a_buffered_receive_off_the_head_is_found() {
     assert!(found[0].0.contains("(`c?…`)"), "{found:?}");
 }
 
-/// No receive at the head carries a guard, on a buffered channel or a signal
-/// one: a guard that is false leaves the PD asleep with a message queued.
+/// No receive at the head carries a guard: a false guard leaves the PD
+/// asleep with a message queued.
 #[test]
 fn no_receive_is_guarded_at_the_head() {
     let pd = "struct V { n: uint32; }\nMemoryRegion r(0x1000);\n\
@@ -383,9 +382,8 @@ fn no_receive_is_guarded_at_the_head() {
     assert!(found.is_empty(), "{found:?}");
 }
 
-/// Beside a `default`, a buffered receive fires on its ring holding a value,
-/// so the choice is decided, where a signal receive is a branch with no
-/// guard. Either way the receive is off the head.
+/// A receive beside a `default` is off the head; a signal receive there is
+/// a branch with no guard as well.
 #[test]
 fn a_receive_beside_a_default_is_off_the_head() {
     let pd = "struct V { n: uint32; }\nMemoryRegion r(0x1000);\n\

@@ -463,6 +463,47 @@ fn test_emit_xta_refuses_protected() {
     );
 }
 
+/// A PD's memory routines are fic's C ones (`filib/c/mem.c`), not the weak
+/// copies `compiler_builtins` puts in filib: each is a strong definition in
+/// the PD's ELF, with `fi_copy_bytes`, which only the C has.
+#[test]
+fn a_pd_links_the_c_memory_routines() {
+    let Ok(ld) = std::env::var("LD") else {
+        eprintln!("a_pd_links_the_c_memory_routines: SKIPPED — LD not set");
+        return;
+    };
+    if std::env::var("GCC").is_err() {
+        eprintln!("a_pd_links_the_c_memory_routines: SKIPPED — GCC not set");
+        return;
+    }
+    build_image("demo/ring", &[]);
+    let nm = ld.strip_suffix("ld").expect("$LD is `…ld`").to_string() + "nm";
+    let build = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/ring/build");
+    let elf = std::fs::read_dir(&build)
+        .unwrap()
+        .filter_map(|e| Some(e.ok()?.path()))
+        .find(|p| p.extension().is_some_and(|e| e == "elf"))
+        .expect("a PD's ELF");
+    let out = Command::new(&nm).arg(&elf).output().expect("nm runs");
+    let symbols = String::from_utf8_lossy(&out.stdout);
+    for routine in [
+        "memcpy",
+        "memmove",
+        "memset",
+        "memcmp",
+        "bcmp",
+        "fi_copy_bytes",
+    ] {
+        assert!(
+            symbols
+                .lines()
+                .any(|l| l.ends_with(&format!(" T {routine}"))),
+            "{routine} is not a strong definition in {}:\n{symbols}",
+            elf.display()
+        );
+    }
+}
+
 /// Build the project at `project` (relative to the crate) into an image with
 /// the cross toolchain, or skip loudly when `GCC`/`LD` are unset.
 fn build_image(project: &str, extra_args: &[&str]) {

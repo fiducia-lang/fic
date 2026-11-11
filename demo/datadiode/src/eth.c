@@ -3,9 +3,6 @@
 #include "util.h"
 #include "virtio_net.h"
 
-/* fic's runtime supplies it: a PD has no libc. */
-void *memcpy(void *dst, const void *src, size_t n);
-
 #define ETHERTYPE_IPV4 0x0800
 #define ETHERTYPE_ARP 0x0806
 
@@ -108,7 +105,7 @@ struct Frame eth_frame(uint8_t origin)
     struct Frame f;
     f.len = cur_len <= sizeof(f.data) ? cur_len : (uint16_t)sizeof(f.data);
     f.origin = origin;
-    memcpy(f.data, cur, f.len);
+    copy_bytes(f.data, cur, f.len);
     return f;
 }
 
@@ -116,7 +113,7 @@ uint16_t eth_make_reply(void)
 {
     uint16_t len = cur_len;
     struct eth_header *hdr = (struct eth_header *)cur;
-    memcpy(scratch, cur, len);
+    copy_bytes(scratch, cur, len);
 
     struct eth_header *reply = (struct eth_header *)scratch;
     set_mac(reply->dest_mac, hdr->src_mac);

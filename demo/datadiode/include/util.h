@@ -30,4 +30,10 @@ void set_ip(uint8_t *dst, const uint8_t *src);
     assigns \nothing; */
 uint16_t cksum(const uint8_t *data, size_t len);
 
+/* Copy `n` bytes. In place of `memcpy`, whose `void *` WP cannot follow
+ * back to the bytes it was given. */
+/*@ requires \valid(dst + (0 .. n - 1)) && \valid_read(src + (0 .. n - 1));
+    assigns dst[0 .. n - 1]; */
+void copy_bytes(uint8_t *dst, const uint8_t *src, size_t n);
+
 #endif /* UTIL_H */

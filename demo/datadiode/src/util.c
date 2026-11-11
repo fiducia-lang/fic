@@ -65,3 +65,13 @@ uint16_t cksum(const uint8_t *d, size_t len)
     }
     return swap16((uint16_t)~sum);
 }
+
+void copy_bytes(uint8_t *dst, const uint8_t *src, size_t n)
+{
+    /*@ loop invariant 0 <= i <= n;
+        loop assigns i, dst[0 .. n - 1];
+        loop variant n - i; */
+    for (size_t i = 0; i < n; i++) {
+        dst[i] = src[i];
+    }
+}

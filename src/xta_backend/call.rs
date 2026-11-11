@@ -23,7 +23,7 @@ use crate::base::PdId;
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location};
 use crate::tast::{Comm, Event, ProgramView, Ty, TyEnv};
 
-use super::code::Contracts;
+use super::func::Func;
 use super::types::uppaal_type;
 use super::xta::{GlobalDecl, Transition, Type, TypeExpr, VarDecl};
 
@@ -83,7 +83,7 @@ pub(super) struct Call {
 }
 
 /// `edge`'s call, if it sends on a `Sync` channel.
-pub(super) fn send(names: ProgramView<'_>, contracts: &Contracts<'_>, edge: &Edge) -> Option<Call> {
+pub(super) fn send(names: ProgramView<'_>, func: &Func<'_>, edge: &Edge) -> Option<Call> {
     let Some(Label::Event(Event::Comm(Comm::Send { chan, expr, .. }))) = &edge.label else {
         return None;
     };
@@ -96,7 +96,7 @@ pub(super) fn send(names: ProgramView<'_>, contracts: &Contracts<'_>, edge: &Edg
         .as_ref()
         .is_some_and(|t| !matches!(t, Ty::Array { .. }));
     let update = expr.as_ref().filter(|_| typed).map(|e| {
-        let v = contracts.value(names, edge.process, e);
+        let v = func.value(names, edge.process, e);
         format!("{} = {v}", value(&ch.name))
     });
     Some(Call {

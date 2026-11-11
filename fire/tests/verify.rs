@@ -360,11 +360,10 @@ fn an_edited_mem_h_fails_the_run() {
 }
 
 /// `demo/datadiode`'s contracts are proved, whatever the model checker then
-/// does. `eth.c` and `util.c` pass. The report counts ten assumed functions
-/// (`eth_make_reply` and nine of the `virtio_net.c` driver) and the six
-/// external ones of fic's memory routines. Needs the SMT prover the demo
-/// names, which why3 finds through `$WHY3CONFIG` (the Nix shell and the
-/// `tests` check set it).
+/// does. `eth.c` and `util.c` pass. The report counts nine assumed functions
+/// (the `virtio_net.c` driver) and the six external ones of fic's memory
+/// routines. Needs the SMT prover the demo names, which why3 finds through
+/// `$WHY3CONFIG` (the Nix shell and the `tests` check set it).
 #[test]
 fn datadiodes_contracts_are_proved() {
     if !frama_c_available() || env::var("WHY3CONFIG").is_err() {
@@ -406,8 +405,8 @@ fn datadiodes_contracts_are_proved() {
         text.lines().any(|l| l.starts_with("verify contracts")
             && l.contains("result: PASS")
             && l.contains("files: 3")
-            && l.contains("assumed: 10")
+            && l.contains("assumed: 9")
             && l.ends_with("external: 6")),
-        "expected eth.c and util.c proved, ten assumed, six external:\n{text}\n{stderr}"
+        "expected eth.c and util.c proved, nine assumed, six external:\n{text}\n{stderr}"
     );
 }

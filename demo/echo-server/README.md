@@ -215,12 +215,3 @@ All signal decisions in the C code funnel through
 queue library) — exactly the condition every model checks before
 transitioning on a notify channel. This is the piece of logic every model
 in this directory exists to verify is deadlock-free.
-
-## Fiducia encoding
-
-There is none in this repository now. A fic port of the network subsystem
-lived in `fiducia/` until fic's receive rule was tightened: sDDF's pairs of
-free and active queues need a receive that a condition can hold back, and
-receives in the middle of a handler, and fic allows neither. The design
-choices are recorded on
-[Lean4Corefi#64](https://github.com/fiducia-lang/Lean4Corefi/issues/64).

@@ -7,12 +7,9 @@
 //!   one IRQ, since which one takes the message is undecided.
 //! - **Only at the head**: no other edge receives or awaits an IRQ.
 //!
-//! A buffered channel is no exception. A PD then waits only at its head,
-//! where every branch is a receive that nothing but a message enables. The
-//! deadlock freedom the language guarantees is proved of such programs: a
-//! receive that a guard can close, or one inside the invocation, lets a PD
-//! sleep with a message queued and nothing to wake it. So each finding here
-//! says the guarantee is lost ([`VOIDS`]).
+//! A PD then waits only at its head, where nothing but a message enables a
+//! branch. Deadlock freedom is proved of such programs, so each finding ends
+//! with [`VOIDS`].
 
 use crate::ast::IrqKind;
 use crate::base::{ChanId, ProcId};
@@ -22,7 +19,7 @@ use crate::tast::{Comm, Event};
 
 use super::wellformed::Graph;
 
-/// What breaking a rule of this module costs, closing each finding.
+/// What a finding costs: the end of each message.
 const VOIDS: &str =
     "a program that breaks this rule is outside the deadlock freedom fic guarantees";
 

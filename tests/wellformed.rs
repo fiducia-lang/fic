@@ -334,10 +334,10 @@ fn a_receive_outside_the_head_is_found() {
     );
 }
 
-/// A buffered receive off the head tests its ring, which the generated
-/// `notified` does on every pass: not a finding, where a signal is.
+/// A receive off the head is a finding on a buffered channel as on a signal
+/// one, and the finding says what it costs.
 #[test]
-fn a_buffered_receive_off_the_head_is_not_found() {
+fn a_buffered_receive_off_the_head_is_found() {
     let pd = "struct V { n: uint32; }\nMemoryRegion r(0x1000);\n\
         ProtectionDomain p(100);\nProtectionDomain q(101);\n\
         Chan c = q --> p;\nChan d = q --> p via r<V>;";
@@ -345,32 +345,49 @@ fn a_buffered_receive_off_the_head_is_not_found() {
         format!("{INIT}@bind(microkit.notified) proc Notified() {{ {body} }}\n{DECLS}")
     };
     let found = graph_findings_in(pd, &fi("c? -> d?v -> Notified();"));
-    assert!(found.is_empty(), "{found:?}");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].0.contains("(`d?…`)"), "{found:?}");
+    assert!(
+        found[0]
+            .0
+            .contains("outside the deadlock freedom fic guarantees"),
+        "{found:?}"
+    );
     let found = graph_findings_in(pd, &fi("d?v -> c? -> Notified();"));
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].0.contains("(`c?…`)"), "{found:?}");
 }
 
-/// A guard on a buffered receive at the head holds the value in its ring;
-/// on a signal receive it would leave the waking notification unconsumed.
+/// No receive at the head carries a guard, on a buffered channel or a signal
+/// one: a guard that is false leaves the PD asleep with a message queued.
 #[test]
-fn only_a_buffered_receive_may_be_guarded_at_the_head() {
+fn no_receive_is_guarded_at_the_head() {
     let pd = "struct V { n: uint32; }\nMemoryRegion r(0x1000);\n\
         ProtectionDomain p(100);\nProtectionDomain q(101);\n\
         Chan c = q --> p;\nChan d = q --> p via r<V>;";
     let fi = |body: &str| {
         format!("{INIT}@bind(microkit.notified) proc Notified() {{ {body} }}\n{DECLS}")
     };
-    let found = graph_findings_in(pd, &fi("[g] d?v -> Notified() [] c? -> Notified();"));
+    for body in [
+        "[g] d?v -> Notified() [] c? -> Notified();",
+        "d?v -> Notified() [] [g] c? -> Notified();",
+    ] {
+        let found = graph_findings_in(pd, &fi(body));
+        assert_eq!(found.len(), 1, "{body}: {found:?}");
+        assert!(
+            found[0].0.contains("is not receive-headed"),
+            "{body}: {found:?}"
+        );
+    }
+    let found = graph_findings_in(pd, &fi("d?v -> Notified() [] c? -> Notified();"));
     assert!(found.is_empty(), "{found:?}");
-    let found = graph_findings_in(pd, &fi("d?v -> Notified() [] [g] c? -> Notified();"));
-    assert!(found[0].0.contains("is not receive-headed"), "{found:?}");
 }
 
 /// Beside a `default`, a buffered receive fires on its ring holding a value,
-/// so the choice is decided; a signal receive there is a branch with no guard.
+/// so the choice is decided, where a signal receive is a branch with no
+/// guard. Either way the receive is off the head.
 #[test]
-fn a_buffered_receive_may_sit_beside_a_default() {
+fn a_receive_beside_a_default_is_off_the_head() {
     let pd = "struct V { n: uint32; }\nMemoryRegion r(0x1000);\n\
         ProtectionDomain p(100);\nProtectionDomain q(101);\n\
         Chan c = q --> p;\nChan d = q --> p via r<V>;";
@@ -380,15 +397,23 @@ fn a_buffered_receive_may_sit_beside_a_default() {
              proc T() {{ {body} }}\n{DECLS}"
         )
     };
-    let found = graph_findings_in(pd, &fi("d?v -> Notified() default a -> Notified();"));
-    assert!(found.is_empty(), "{found:?}");
-    let found = graph_findings_in(pd, &fi("[g] d?v -> Notified() default a -> Notified();"));
-    assert!(found.is_empty(), "{found:?}");
+    for body in [
+        "d?v -> Notified() default a -> Notified();",
+        "[g] d?v -> Notified() default a -> Notified();",
+    ] {
+        let found = graph_findings_in(pd, &fi(body));
+        assert_eq!(found.len(), 1, "{body}: {found:?}");
+        assert!(found[0].0.contains("outside the head"), "{body}: {found:?}");
+    }
     let found = graph_findings_in(pd, &fi("c? -> Notified() default a -> Notified();"));
     assert!(
         found
             .iter()
             .any(|(m, _)| m.contains("a branch with no guard")),
+        "{found:?}"
+    );
+    assert!(
+        found.iter().any(|(m, _)| m.contains("outside the head")),
         "{found:?}"
     );
 }

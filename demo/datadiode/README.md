@@ -49,7 +49,10 @@ be rejected at compile time.
   detect`, or the Nix shell), so a frame's bytes stay inside its buffer on
   the forward path. Assumed, and named in the report (`fire.toml`'s
   `assume`): `eth_make_reply`, and the `virtio_net.c` driver, whose contracts
-  in `virtio_net.h` are what `eth.c`'s proof uses of it.
+  in `virtio_net.h` are what `eth.c`'s proof uses of it. Assumed and not yet
+  on a row: filib's `memcpy`, by the contract on its declaration in `eth.c`
+  (#658); WP runs with `-wp-model Typed+cast` so a `uint8_t *` can pass
+  through its `void *`.
 - **Control flow lives in the `.fi` programs**; `eth.h` is a narrow driver
   helper with no `init()`/`notified()` of its own.
 - **Frames cross by copy, on fic's channels**: `Frame` in `datadiode.fis`

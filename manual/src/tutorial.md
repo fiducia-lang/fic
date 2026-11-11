@@ -423,6 +423,13 @@ diode's path, and the `virtio_net.c` driver, whose code reaches the device
 in ways WP does not model. The driver's contracts in
 `include/virtio_net.h` are what `eth.c`'s proof uses of it.
 
+One assumption is not on a row yet: `memcpy`, which a PD gets from fic's
+runtime, has its contract on its declaration in `eth.c`, and WP uses it as
+given ([#658](https://github.com/fiducia-lang/fic/issues/658)). For a
+`uint8_t *` to pass through `memcpy`'s `void *`, `fire.toml` asks for WP's
+`Typed+cast` memory model, which accepts pointer casts without checking
+them.
+
 ### The queries
 
 `spec/datadiode.q` holds seven:

@@ -12,7 +12,7 @@ evt back: {
 evt fill: r = mk.req_make();
 
 @bind(microkit.init)
-proc Init() { req! -> back -> req! -> back -> fill -> ask!r -> back -> Skip; }
+proc Init() { Skip; }
 
 @bind(microkit.notified)
-proc Notified() { Skip; }
+proc Notified() { go? -> req! -> back -> req! -> back -> fill -> ask!r -> back -> Skip; }

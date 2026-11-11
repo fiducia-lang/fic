@@ -529,6 +529,30 @@ fn a_sync_channel_is_received_only_in_protected() {
     );
 }
 
+/// `init` makes no protected call, as Lean's `Boot` (`syncFree`).
+#[test]
+fn init_does_not_call_on_a_sync_channel() {
+    let p = format!(
+        "{INIT}@bind(microkit.notified) proc Notified() {{ c? -> Notified(); }}\n\
+         @bind(microkit.protected) proc Serve() {{ s? -> Skip [] t? -> Skip; }}\n"
+    );
+    let q = "@bind(microkit.init) proc Init() { s! -> Skip; }\n\
+             @bind(microkit.notified) proc Notified() { t! -> c! -> Skip; }\n";
+    let rawast = project(SYNC, &[("p", &p), ("q", q)]);
+    let (env, tenv) = data_layer(&rawast).expect("data layer");
+    let tast = front_end(&rawast, &mut ForeignModules::new(), env, tenv).expect("front end");
+    let system = build(&tast).expect("graphs");
+    let found: Vec<String> = match check_protected(&tast, &system) {
+        Ok(()) => Vec::new(),
+        Err(found) => found.0.iter().map(|d| d.message().to_owned()).collect(),
+    };
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("`s!` calls on a `Sync` channel from `microkit.init`"),
+        "{found:?}"
+    );
+}
+
 // ── The channel dependency graph (Wf2) ──────────────────────────────
 
 /// A linear A→B→C chain is acyclic and compiles cleanly.

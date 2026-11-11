@@ -627,8 +627,8 @@ mod tests {
             "proc P() { ask? -> Skip; }",
             "channel 'ask' carries a 'int32': write `ask?x`",
         );
-        let src = "@bind(microkit.init) proc Init() { ask!7 -> Skip; }
-                   @bind(microkit.notified) proc Notified() { Skip; }";
+        let src = "@bind(microkit.init) proc Init() { Skip; }
+                   @bind(microkit.notified) proc Notified() { ask!7 -> Skip; }";
         built(FIS, &[("a", src)]).expect("a typed sync send");
     }
 

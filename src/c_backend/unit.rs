@@ -773,8 +773,8 @@ mod tests {
             &[
                 (
                     "client",
-                    "@bind(microkit.init) proc Init() { req! -> Skip; }\n\
-                     @bind(microkit.notified) proc Notified() { Skip; }",
+                    "@bind(microkit.init) proc Init() { Skip; }\n\
+                     @bind(microkit.notified) proc Notified() { req! -> Skip; }",
                 ),
                 (
                     "server",
@@ -831,8 +831,8 @@ mod tests {
                 (
                     "client",
                     "p: Pair;\n\
-                     @bind(microkit.init) proc Init() { ask!p -> Skip; }\n\
-                     @bind(microkit.notified) proc Notified() { Skip; }",
+                     @bind(microkit.init) proc Init() { Skip; }\n\
+                     @bind(microkit.notified) proc Notified() { ask!p -> Skip; }",
                 ),
                 (
                     "server",
@@ -890,8 +890,8 @@ mod tests {
                         "client",
                         &format!(
                             "{decl}\n\
-                             @bind(microkit.init) proc Init() {{ ask!p -> Skip; }}\n\
-                             @bind(microkit.notified) proc Notified() {{ Skip; }}"
+                             @bind(microkit.init) proc Init() {{ Skip; }}\n\
+                             @bind(microkit.notified) proc Notified() {{ ask!p -> Skip; }}"
                         ),
                     ),
                     (

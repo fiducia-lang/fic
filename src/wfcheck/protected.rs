@@ -8,6 +8,9 @@
 //!   since the caller waits while it runs.
 //! - **Only there**: `init` and `notified` never receive a `Sync` channel,
 //!   since its call does not notify.
+//! - **Not from `init`**: `init` never sends on one, as Lean's `Boot`
+//!   (`syncFree`): the model runs `init` committed, so a call from it would
+//!   block the callee.
 //!
 //! Errors, unlike [`super::wellformed`]'s: the C backend has no lowering
 //! for any of them.
@@ -39,6 +42,9 @@ pub fn check_protected(tast: &Tast, system: &System) -> Result<(), Diagnostics> 
             for edge in &ccfg.edges {
                 graph.sync_outside_protected(edge);
             }
+        }
+        for edge in &orchestration.init.edges {
+            graph.sync_in_init(edge);
         }
         if let Some(ccfg) = &orchestration.protected {
             graph.protected(ccfg);
@@ -72,6 +78,25 @@ impl Graph<'_> {
                 &format!(
                     "`{name}?` receives a `Sync` channel outside `microkit.protected`: its send is a \
                      protected-procedure call, which only the `protected` process answers"
+                ),
+            );
+        }
+    }
+
+    /// A `Sync` send in `init`.
+    fn sync_in_init(&mut self, edge: &Edge) {
+        let Some(Label::Event(Event::Comm(Comm::Send { chan, .. }))) = &edge.label else {
+            return;
+        };
+        let ch = self.view.chan(*chan);
+        if ch.kind == ChannelKind::SyncUni {
+            let name = &ch.name;
+            self.report(
+                edge.process,
+                self.event_span(edge),
+                &format!(
+                    "`{name}!` calls on a `Sync` channel from `microkit.init`: `init` runs before \
+                     anything else and calls nothing; call from `notified` or `protected`"
                 ),
             );
         }

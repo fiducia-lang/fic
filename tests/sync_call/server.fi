@@ -11,7 +11,7 @@ evt show.|q: Req|: {
 }
 
 @bind(microkit.init)
-proc Init() { Skip; }
+proc Init() { go! -> Skip; }
 
 @bind(microkit.notified)
 proc Notified() { Skip; }

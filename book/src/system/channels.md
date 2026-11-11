@@ -71,8 +71,11 @@ the receiver's `@bind(microkit.protected)` process handles `c?` and runs
 to its end (see [Entry Points](../semantics/entry-points.md)). The
 sender's end is marked `pp` in the SDF. A `Sync Chan<T>` carries a value
 with the call (see [Synchronised channels](#synchronised-channels)); the
-reply is empty. The UPPAAL model does not cover it yet: `--emit=xta`
-refuses a PD that binds `protected`.
+reply is empty. `init` makes no such call. In the UPPAAL model a call is
+one handshake: the receiver enters `protected` from where its `notified`
+waits, and goes back there at the end, while the sender goes on at once.
+So the model has more runs than the platform, and a property it verifies
+holds of the system.
 
 ## Examples
 

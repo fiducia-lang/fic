@@ -1,4 +1,4 @@
-//! A buffered channel in the model (#355), at #601's abstraction: the ring as
+//! A buffered channel in the model, at #601's abstraction: the ring as
 //! a `queue`, its length in place of the two indices, the signal word, and
 //! Microkit's pending notification; its values beside it, `q_c_val`, slot 0
 //! the head, shifted down on a receive (no indices). A send that goes in claims the

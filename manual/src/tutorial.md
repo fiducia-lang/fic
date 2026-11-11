@@ -449,7 +449,7 @@ $ fire verify demo/datadiode/
 fire: verifying datadiode
   ✓ Running frama-c: /usr/bin/frama-c
 
-  ACSL: eth.c                                              PASS
+  ACSL: src/eth.c                                          PASS
   ✓ Running verifyta: /opt/uppaal/bin/verifyta
   ✓ Query file: demo/datadiode/spec/datadiode.q
 

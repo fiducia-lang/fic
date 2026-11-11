@@ -177,6 +177,9 @@ impl FramaC<'_> {
             }
         }
         let external = external::report(&tool, files, src, include, report);
+        if external.edited {
+            failed += 1;
+        }
         let assumed = assumed.iter().map(Vec::len).sum::<usize>() + external.assumed;
 
         // WP's own count, so a run that proved nothing reads as 0/0.

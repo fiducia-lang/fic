@@ -12,7 +12,8 @@
 //! (`-wp-skip-fct`) and its callers use its contract as given. Each file's
 //! assumed functions get an `ASSUMED` row, so a run never reads as having
 //! proved what it took on trust; a name no file defines is an error, not an
-//! assumption. WP takes only names the file defines, so `defines` finds
+//! assumption. A contract on a function with no body in any of the files is
+//! `external.rs`'s to report. WP takes only names the file defines, so `defines` finds
 //! them, by the text of a definition.
 
 use std::fs;
@@ -21,6 +22,7 @@ use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 
+use crate::external;
 use crate::verify::{print_row, CheckResult, CodeVerifier, Report, Verifier, YELLOW};
 
 struct FramaCResult {
@@ -174,13 +176,14 @@ impl FramaC<'_> {
                 );
             }
         }
-        let assumed = assumed.iter().map(Vec::len).sum::<usize>();
+        let external = external::report(&tool, files, src, include, report);
+        let assumed = assumed.iter().map(Vec::len).sum::<usize>() + external.assumed;
 
         // WP's own count, so a run that proved nothing reads as 0/0.
         report.stat(
             "contracts",
             &format!(
-                "result: {}  files: {}  goals: {}/{}{}",
+                "result: {}  files: {}  goals: {}/{}{}{}",
                 if failed == 0 { "PASS" } else { "FAIL" },
                 files.len(),
                 goals.0,
@@ -189,6 +192,11 @@ impl FramaC<'_> {
                     String::new()
                 } else {
                     format!("  assumed: {assumed}")
+                },
+                if external.by_fic == 0 {
+                    String::new()
+                } else {
+                    format!("  external: {}", external.by_fic)
                 }
             ),
         );

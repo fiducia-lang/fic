@@ -467,7 +467,7 @@ fn test_emit_xta_refuses_protected() {
 
 /// A PD's memory routines are fic's C ones (`filib/c/mem.c`), not the weak
 /// copies `compiler_builtins` puts in filib: each is a strong definition in
-/// the PD's ELF, with `fi_copy_bytes`, which only the C has, and none of
+/// the PD's ELF, with `fi_memcpy_u8`, which only the C has, and none of
 /// `compiler_builtins`' is linked beside it. `project` has been built; skips
 /// with the toolchain, as the build did.
 fn assert_c_memory_routines(project: &str) {
@@ -492,7 +492,7 @@ fn assert_c_memory_routines(project: &str) {
         "memset",
         "memcmp",
         "bcmp",
-        "fi_copy_bytes",
+        "fi_memcpy_u8",
     ] {
         assert!(
             symbols

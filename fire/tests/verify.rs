@@ -285,7 +285,7 @@ fn a_contract_with_no_body_in_the_project_is_reported() {
     assert!(
         text.lines()
             .nth(mem + 1)
-            .is_some_and(|l| l.contains("memcpy") && l.contains("fi_copy_bytes")),
+            .is_some_and(|l| l.contains("memcpy") && l.contains("fi_memcpy_u8")),
         "expected the routines under their row:\n{text}"
     );
     assert!(

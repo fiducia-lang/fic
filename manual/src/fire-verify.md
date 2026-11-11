@@ -27,12 +27,14 @@ fire verify [PROJECT_DIR] [-q <QUERY_FILE>] [-o <OUTPUT_FILE>]
    for Pancake. Files without contracts have nothing to prove. A header's
    contracts are proved on the project's `.c` file of the same name, which
    includes it (`include/eth.h` on `src/eth.c`); an annotated header with no
-   such source is an error.
+   such source is an error. A C function named in the entry's
+   [`assume`](fire-toml.md#verifycode_verifier--code-verifiers) is not
+   proved: its file gets an `ASSUMED` row naming it.
 3. Reads `build/<name>.xta`. The `--pretty` XML is for the GUI only.
 4. Runs `verifyta` (`[verify.model_checker] path`, then `$VERIFYTA`, then
    `PATH`) on the model and each query file, asking for a trace.
-5. Prints one PASS / FAIL line per query, and exits non-zero if any
-   check fails, or if `verifyta` answered fewer queries than a file holds
+5. Prints one PASS / FAIL line per contract file and per query, and exits
+   non-zero if any check fails, or if `verifyta` answered fewer queries than a file holds
    (a refused licence, a crash).
 
 ## Writing queries

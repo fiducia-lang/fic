@@ -152,13 +152,13 @@ fn toward(tenv: &TyEnv, ch: &Channel, pd: PdId) -> String {
 }
 
 /// One unidirectional async channel `half`, relayed by the channel template:
-/// a send on `<h>_c` sets `<h>_c_rx`; while it is set, the relay offers
-/// `c_<h>` to the receiver and clears it.
+/// a send on `<h>_send` sets `<h>_rx`; while it is set, the relay offers
+/// `<h>_recv` to the receiver and clears it.
 fn relay(nta: &mut Nta, half: &str, ch_b: &mut Template) {
     let (offer, take, flag) = (
-        format!("{half}_c"),
-        format!("c_{half}"),
-        format!("{half}_c_rx"),
+        format!("{half}_send"),
+        format!("{half}_recv"),
+        format!("{half}_rx"),
     );
     nta.global_declarations.push(chan_decl(&offer));
     nta.global_declarations.push(chan_decl(&take));
@@ -712,8 +712,8 @@ fn transpile_event(
             let sync = match (ch.kind, send) {
                 (ChannelKind::SyncUni, true) => format!("{}!", ch.name),
                 (ChannelKind::SyncUni, false) => format!("{}?", ch.name),
-                (_, true) => format!("{}_c!", toward(names.tenv, ch, other)),
-                (_, false) => format!("c_{}?", toward(names.tenv, ch, names.pd)),
+                (_, true) => format!("{}_send!", toward(names.tenv, ch, other)),
+                (_, false) => format!("{}_recv?", toward(names.tenv, ch, names.pd)),
             };
             (Some(sync), None)
         }
@@ -1103,7 +1103,7 @@ mod tests {
             .find(|t| t.target == "pd_notified_0" && t.sync.is_some())
             .expect("the guarded send");
         assert_eq!(serve.guard.as_deref(), Some("(rounds) < (ROUNDS)"));
-        assert_eq!(serve.sync.as_deref(), Some("ball_to_peer_c!"));
+        assert_eq!(serve.sync.as_deref(), Some("ball_to_peer_send!"));
         let to_exit: Vec<_> = a
             .transitions
             .iter()

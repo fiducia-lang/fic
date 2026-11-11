@@ -208,3 +208,50 @@ fn an_assumed_name_no_file_defines_is_an_error() {
         "frama-c must not run on a misspelt assumption:\n{text}\n{stderr}"
     );
 }
+
+/// `demo/datadiode`'s contracts are proved, whatever the model checker then
+/// does: `eth.c` and `util.c` pass, with the one function the demo assumes
+/// reported. Needs the SMT prover the demo names, which why3 finds through
+/// `$WHY3CONFIG` (the Nix shell and the `tests` check set it).
+#[test]
+fn datadiodes_contracts_are_proved() {
+    if !frama_c_available() || env::var("WHY3CONFIG").is_err() {
+        eprintln!("skipping: frama-c with fic-acsl, or $WHY3CONFIG, not found");
+        return;
+    }
+    let Some(fic) = fic() else {
+        eprintln!("skipping: no fic binary beside fire and $FIRE_FIC unset");
+        return;
+    };
+    let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../demo/datadiode");
+    let report = env::temp_dir().join(format!("fire-datadiode-{}.txt", std::process::id()));
+    let fire = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_fire"))
+            .env("FIRE_FIC", &fic)
+            .args(args)
+            .output()
+            .expect("fire runs")
+    };
+    let built = fire(&["build", "--target=xta", demo.to_str().unwrap()]);
+    assert!(
+        built.status.success(),
+        "expected fire build to write the model:\n{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let out = fire(&[
+        "verify",
+        demo.to_str().unwrap(),
+        "-o",
+        report.to_str().unwrap(),
+    ]);
+    let text = fs::read_to_string(&report).unwrap_or_default();
+    let _ = fs::remove_file(&report);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        text.lines().any(|l| l.starts_with("verify contracts")
+            && l.contains("result: PASS")
+            && l.contains("files: 2")
+            && l.ends_with("assumed: 1")),
+        "expected eth.c and util.c proved, eth_make_reply assumed:\n{text}\n{stderr}"
+    );
+}

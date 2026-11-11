@@ -46,7 +46,7 @@ be rejected at compile time.
 - **Control flow lives in the `.fi` programs**; `eth.h` is a narrow driver
   helper with no `init()`/`notified()` of its own.
 - **Frames cross by copy, on fic's channels**: `Frame` in `datadiode.fis`
-  is the value `o2d` and `d2i` carry, each on fic's ring in its region (1022
+  is the value `o2d` and `d2i` carry, each on fic's ring in its region (1021
   frames per 2 MiB). `eth_outer` copies a received frame into it and sends
   it, `dd` forwards it, and `eth_inner` transmits it, as Microkit's ethernet
   example copies a frame at each hop. A full `d2i` loses the frame, so the

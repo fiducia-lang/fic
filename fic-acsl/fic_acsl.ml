@@ -22,9 +22,10 @@
            "assigns":  "any" | [{"text": "...", "term": <term>}]}],
         "defined": true, "file": "/abs/path/pingpong.c"}]}
 
-   "defined" is whether the function's body is in the translation unit, and
-   "file" where its declaration is: `fire verify` lists the contracts that
-   no file it proves gives a body for.
+   "defined" is true when the function's body is in this file (after
+   preprocessing) and false when the file only declares it. "file" is the
+   file that holds the declaration. `fire verify` reads both to find
+   contracts on functions whose body it never sees.
 
    <pred> and <term> are objects with a "node" field first:
      {"node": "Prel", "rel": "Rle", "lhs": <term>, "rhs": <term>}
@@ -208,9 +209,9 @@ let func kf =
             ( "params",
               `List (List.map (fun v -> str v.vname) (Kernel_function.get_formals kf)) );
             ("behaviors", `List (List.map behavior spec.spec_behavior));
-            (* Whether a body is in this translation unit, and the file the
-               declaration is in: a contract with no body here is one WP takes
-               as given. *)
+            (* "defined": the body is in this translation unit. "file": the
+               file with the declaration. Without a body, WP cannot prove the
+               contract; it only uses it at calls. *)
             ("defined", `Bool (Kernel_function.is_definition kf));
             ( "file",
               str (Filepath.to_string_abs (Fileloc.path (Kernel_function.get_location kf))) );

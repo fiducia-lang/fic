@@ -36,10 +36,12 @@ mod tests {
     fn each_part_keeps_its_fields() {
         let r = parse(
             "noise\n\
-             verify contracts  demo: datadiode  result: PASS  files: 1  goals: 19/19\n\
+             verify contracts  demo: datadiode  result: PASS  files: 3  functions: 9  goals: 110/110  assumed: 9  external: 6\n\
              verify model      demo: datadiode  result: SKIPPED (verifyta not found)\n",
         );
-        assert_eq!(r["contracts"]["goals"], "19/19");
+        assert_eq!(r["contracts"]["functions"], "9");
+        assert_eq!(r["contracts"]["goals"], "110/110");
+        assert_eq!(r["contracts"]["external"], "6");
         assert_eq!(r["model"]["result"], "SKIPPED (verifyta not found)");
     }
 }

@@ -44,7 +44,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use crate::ast::{ChannelKind, IrqKind, PrimitiveType, ProtectionDomainDecl};
-use crate::base::{BodyVarKind, ChanId, IdVec, PdId, StructId};
+use crate::base::{BodyVarKind, ChanId, IdVec, PdId, ProcId, StructId, VarRef};
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
 use crate::ccfg::system::{Orchestration, System};
 use crate::ccfg::Ring;
@@ -624,7 +624,10 @@ fn transpile_edge(
         }
     }
     // A computation event whose ranged calls the edge chooses (`Choice`).
-    if let Some(Label::Event(Event::Comp { event, .. })) = &edge.label {
+    if let Some(Label::Event(Event::Comp {
+        event, carriers, ..
+    })) = &edge.label
+    {
         let choices = contracts.choices(names, *event);
         if !choices.is_empty() {
             let select = choices
@@ -641,7 +644,10 @@ fn transpile_edge(
                 Some(g) => format!("({g}) && {ensures}"),
                 None => ensures,
             });
-            let args: Vec<&str> = choices.iter().map(|c| c.name.as_str()).collect();
+            let args: Vec<&str> = carrier_args(names, edge.process, carriers)
+                .into_iter()
+                .chain(choices.iter().map(|c| c.name.as_str()))
+                .collect();
             let call = format!(
                 "{}({})",
                 names.body().events[*event].sig.name,
@@ -666,7 +672,7 @@ fn transpile_edge(
         })) => (guard, None, Some(irq::ack(*irq))),
         None | Some(Label::Hang) => (guard, None, None),
         Some(Label::Event(event)) => {
-            let (sync, update) = transpile_event(names, event);
+            let (sync, update) = transpile_event(names, edge.process, event);
             (guard, sync, update)
         }
     };
@@ -687,7 +693,11 @@ fn silent(source: String, target: String) -> Transition {
 
 /// Transpile one event use-site to its UPPAAL transition labels:
 /// `(synchronisation, update)`.
-fn transpile_event(names: ProgramView<'_>, event: &Event) -> (Option<String>, Option<String>) {
+fn transpile_event(
+    names: ProgramView<'_>,
+    process: ProcId,
+    event: &Event,
+) -> (Option<String>, Option<String>) {
     match event {
         Event::Comm(comm @ (Comm::Send { chan, .. } | Comm::Recv { chan, .. })) => {
             let ch = names.chan(*chan);
@@ -707,12 +717,15 @@ fn transpile_event(names: ProgramView<'_>, event: &Event) -> (Option<String>, Op
             };
             (Some(sync), None)
         }
-        Event::Comp { event, .. } => {
-            // The event's template-local function; an update label is an
-            // expression, so no `;`.
+        Event::Comp {
+            event, carriers, ..
+        } => {
+            // The event's template-local function, its carriers as its
+            // arguments; an update label is an expression, so no `;`.
+            let args = carrier_args(names, process, carriers).join(", ");
             (
                 None,
-                Some(format!("{}()", names.body().events[*event].sig.name)),
+                Some(format!("{}({args})", names.body().events[*event].sig.name)),
             )
         }
         Event::Irq { .. } => {
@@ -720,6 +733,16 @@ fn transpile_event(names: ProgramView<'_>, event: &Event) -> (Option<String>, Op
             (None, None)
         }
     }
+}
+
+/// The variables an event use passes as its carriers, by name in the
+/// using process.
+fn carrier_args<'a>(names: ProgramView<'a>, process: ProcId, carriers: &[VarRef]) -> Vec<&'a str> {
+    let body_vars = &names.body().processes[process].body_vars;
+    carriers
+        .iter()
+        .map(|v| names.var_in(body_vars, *v))
+        .collect()
 }
 
 /// One Fiducia variable as a UPPAAL declaration. A template-local scalar

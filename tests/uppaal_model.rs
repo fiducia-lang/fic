@@ -221,13 +221,27 @@ const CALLER: &str = "
     ";
 
 const CALLEE: &str = "
+        got: int32;
+        evt take.|v: int32|: got = v;
         @bind(microkit.init)
         proc Init() { Skip; }
         @bind(microkit.notified)
         proc Notified() { one? -> two? -> Notified(); }
         @bind(microkit.protected)
-        proc Serve() { n?y -> Serve(); }
+        proc Serve() { n?y -> take.y -> Serve(); }
     ";
+
+/// An event's carriers are its function's parameters, passed at each use.
+#[test]
+fn an_event_carrier_is_a_parameter_of_its_function() {
+    let nta = model(CALL, &[("client", CALLER), ("server", CALLEE)]);
+    let text = nta.to_string();
+    assert!(
+        text.contains("void take(int v) {\n    got = v;\n}"),
+        "{text}"
+    );
+    assert!(text.contains("assign take(y);"), "{text}");
+}
 
 /// A call enters `protected` from a resume point (the head, or a location
 /// that can park), the value in `n_val`; the caller waits until
@@ -284,7 +298,7 @@ fn a_sync_call_enters_protected_at_each_resume_point() {
         eprintln!("skipping: verifyta not found ($VERIFYTA or PATH)");
         return;
     };
-    let report = verify_in_verifyta(&verifyta, &text, "A[] not deadlock\nE<> server.y == 7\n");
+    let report = verify_in_verifyta(&verifyta, &text, "A[] not deadlock\nE<> server.got == 7\n");
     assert_eq!(
         report.matches("Formula is satisfied").count(),
         2,

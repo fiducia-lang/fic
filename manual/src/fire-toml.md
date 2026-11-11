@@ -88,3 +88,4 @@ a project has contracts in a language with no entry.
 | `language` | yes | `"c"`: Frama-C's WP plugin proves the ACSL. `"pnk"`: `pancake2viper` proves the Pancake contracts. |
 | `path` | no | The binary. Falls back to `$FRAMAC` / `$PANCAKE2VIPER`, then `frama-c` / `pancake2viper` on `PATH`. |
 | `args` | no | Extra flags, after the verifier's own arguments. |
+| `assume` | no | C only: functions Frama-C does not prove. WP skips each (`-wp-skip-fct`) and its callers use its contract as given; `fire verify` lists them on an `ASSUMED` row. A name that no file sent to Frama-C defines is an error. E.g. `["virtio_net_rx", "virtio_net_tx"]`, a device driver's entry points. |

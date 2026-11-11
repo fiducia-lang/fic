@@ -135,6 +135,7 @@ language = "pnk"
 language = "c"                   # covers both .c and .h
 # path = "/path/to/frama-c"       # optional — falls back to $FRAMAC / PATH
 # args = []                       # optional extra flags
+# assume = ["virtio_net_rx"]      # optional — C functions taken on trust, listed as ASSUMED
 ```
 
 For a project with any `.pnk` files, `fire verify` concatenates every one of

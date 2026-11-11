@@ -6,6 +6,8 @@ struct Req { a: int32; b: int64; c: int64; d: int64; e: int64; f: int64; }
 ProtectionDomain client(100);
 ProtectionDomain server(200);
 
+// The server starts the client: `init` makes no calls.
+Chan go = server --> client;
 Sync Chan req = client --> server;
 Sync Chan<Req> ask = client --> server;
 

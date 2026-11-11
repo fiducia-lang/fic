@@ -76,4 +76,8 @@ pub struct CodeVerifierSection {
     pub path: Option<String>,
     #[serde(default)]
     pub args: Vec<String>,
+    /// Functions the verifier does not prove: their contracts are assumed,
+    /// and the report says so. C only.
+    #[serde(default)]
+    pub assume: Vec<String>,
 }

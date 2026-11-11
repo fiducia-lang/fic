@@ -382,8 +382,8 @@ fn no_receive_is_guarded_at_the_head() {
     assert!(found.is_empty(), "{found:?}");
 }
 
-/// A receive beside a `default` is off the head; a signal receive there is
-/// a branch with no guard as well.
+/// A receive beside a `default` is off the head and a branch with no guard,
+/// on a buffered channel as on a signal one.
 #[test]
 fn a_receive_beside_a_default_is_off_the_head() {
     let pd = "struct V { n: uint32; }\nMemoryRegion r(0x1000);\n\
@@ -397,23 +397,16 @@ fn a_receive_beside_a_default_is_off_the_head() {
     };
     for body in [
         "d?v -> Notified() default a -> Notified();",
-        "[g] d?v -> Notified() default a -> Notified();",
+        "c? -> Notified() default a -> Notified();",
     ] {
         let found = graph_findings_in(pd, &fi(body));
-        assert_eq!(found.len(), 1, "{body}: {found:?}");
-        assert!(found[0].0.contains("outside the head"), "{body}: {found:?}");
+        for what in ["outside the head", "a branch with no guard"] {
+            assert!(
+                found.iter().any(|(m, _)| m.contains(what)),
+                "{body}: {what}: {found:?}"
+            );
+        }
     }
-    let found = graph_findings_in(pd, &fi("c? -> Notified() default a -> Notified();"));
-    assert!(
-        found
-            .iter()
-            .any(|(m, _)| m.contains("a branch with no guard")),
-        "{found:?}"
-    );
-    assert!(
-        found.iter().any(|(m, _)| m.contains("outside the head")),
-        "{found:?}"
-    );
 }
 
 #[test]

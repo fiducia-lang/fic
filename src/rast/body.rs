@@ -40,7 +40,7 @@ use crate::base::{
 };
 use crate::error::Diagnostic;
 
-use super::desugar::{otherwise, ready_guarded};
+use super::desugar::otherwise;
 use super::expr::{call, fail, lower, Scope};
 use super::scope::{BodyScope, Outer};
 use super::Expr;
@@ -413,11 +413,6 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                 let default = default.as_ref().map(|d| arm(self, d));
                 let mut branches: Vec<Proc> = branches.into_iter().collect::<Option<_>>()?;
                 if let Some(d) = default {
-                    let buffered = &self.scope.outer.names.buffered;
-                    branches = branches
-                        .into_iter()
-                        .map(|b| ready_guarded(b, buffered))
-                        .collect();
                     let guard = otherwise(&branches);
                     branches.push(Proc::Guard(guard, Box::new(d?)));
                 }

@@ -1371,11 +1371,10 @@ mod tests {
         assert_eq!(calls, 2, "{c}");
     }
 
-    /// Beside a `default`, a buffered receive is guarded by `fi_ready` and the
-    /// `default` by its negation: the default runs only on an empty ring, and
-    /// a ready one parks for the dispatch to take at once.
+    /// A buffered receive beside a `default` is a receive as any other: with
+    /// no guard of its own it closes the `default`, and the PD parks there.
     #[test]
-    fn a_buffered_receive_beside_a_default_tests_its_ring() {
+    fn a_buffered_receive_beside_a_default_parks() {
         let files = emit(&project(
             BUFFERED_JOIN_FIS,
             &[(
@@ -1390,15 +1389,12 @@ mod tests {
         ))
         .unwrap();
         let c = unit(&files, "dd.c");
-        assert!(c.contains("bool fi_ready(microkit_channel ch);"));
+        assert!(!c.contains("fi_ready"), "{c}");
         let pair = run_case_of(c, "FIC_LOC_2");
-        assert!(
-            pair.contains("if (!(((fi_ready(right)) && (true)) || (false))) {"),
-            "{pair}"
-        );
+        assert!(pair.contains("if (!((true) || (false))) {"), "{pair}");
         assert!(pair.contains("fic_loc = FIC_LOC_2; return;"), "{pair}");
         assert!(
-            notified_of(c).contains("if ((fi_ready(right)) && fi_recv(right, &y, sizeof y)) {"),
+            notified_of(c).contains("if (fi_recv(right, &y, sizeof y)) {"),
             "{c}"
         );
     }

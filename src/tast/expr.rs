@@ -13,7 +13,7 @@ use std::ops::Range;
 use serde::Serialize;
 
 use crate::ast::{BinaryOp, Lit, UnaryOp};
-use crate::base::{ChanId, FfnId, MappingId, VarRef};
+use crate::base::{FfnId, MappingId, VarRef};
 use crate::error::Diagnostic;
 use crate::rast;
 
@@ -43,8 +43,6 @@ pub enum ExprKind {
     Vaddr(MappingId),
     /// `m.paddr`: the physical address of a mapping's region, `Address`.
     Paddr(MappingId),
-    /// A buffered channel's ring holds a value, `bool` (`rast::ExprKind::Ready`).
-    Ready(ChanId),
     /// `alias.f(args)` with a value: `ret` is the node's type.
     Call(Call),
     /// `expr as T`: the value in another integer type, with Rust's
@@ -131,7 +129,6 @@ pub(super) fn expr(
                 return None;
             }
         },
-        K::Ready(c) => (ExprKind::Ready(*c), Ty::BOOL),
         K::Vaddr(m) => {
             let region = cx.env.mappings[*m].region;
             (ExprKind::Vaddr(*m), Ty::Addr(Some(region)))

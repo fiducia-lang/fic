@@ -11,7 +11,7 @@ use std::ops::Range;
 use serde::Serialize;
 
 use crate::ast::{self, BinaryOp, Lit, Type, UnaryOp};
-use crate::base::{ChanId, FfnId, MappingId, TypeRef, VarRef};
+use crate::base::{FfnId, MappingId, TypeRef, VarRef};
 use crate::error::Diagnostic;
 
 /// An expression.
@@ -35,9 +35,6 @@ pub enum ExprKind {
     /// `m.paddr`: the physical address of a mapping's region, which may be
     /// known only at boot and is patched in at load time.
     Paddr(MappingId),
-    /// A buffered channel's ring holds a value (`CoreFi`'s `γ(c) ≠ []`): not
-    /// written, only what `default` desugars to beside a buffered receive.
-    Ready(ChanId),
     /// `alias.f(args)`.
     Call {
         /// What is called.

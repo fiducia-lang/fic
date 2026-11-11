@@ -126,21 +126,22 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
 
    ```bash
    # Compiler checkpoints (criterion: time + peak heap). Scope with
-   # `--bench compile` — unscoped, cargo also runs the lib's test harness,
+   # `--bench benchmark` — unscoped, cargo also runs a test harness,
    # which rejects `--save-baseline` and aborts the run. Commit first, and
    # don't bridge the checkout with `git stash` / `git stash pop`: on a clean
    # tree the stash saves nothing, and the pop applies whatever older stash
    # is on top instead.
-   git checkout main && cargo bench --bench compile -- --save-baseline main
-   git checkout - && cargo bench --bench compile -- --baseline main
+   git checkout main && cargo bench -p benchmark --bench benchmark -- --save-baseline main
+   git checkout - && cargo bench -p benchmark --bench benchmark -- --baseline main
 
-   # The image and verification, as CI measures them: `fire build` of the
-   # datadiode timed and its image sized, then `fire verify -o` on pingpong,
-   # whose report ends in the tools' own statistics (`verify contracts …`,
-   # `verify model …`). Needs verifyta and Frama-C (see below); each line
-   # reads SKIPPED without its tool.
+   # The image and verification, as CI measures them, both on datadiode: the
+   # image timed and sized, then `fire verify -o`, whose report ends in the
+   # tools' own statistics (`verify contracts …`, `verify model …`). Needs
+   # verifyta and Frama-C (see below); each line reads SKIPPED without its
+   # tool. CI's comment is `cargo run -p benchmark -- comment`, run where the
+   # bench left its outputs (see benchmark/src/main.rs).
    time fire build demo/datadiode/ && wc -c demo/datadiode/build/datadiode.img
-   fire build demo/pingpong/ --target=xta && fire verify demo/pingpong/ -o report.txt; grep '^verify' report.txt
+   fire build demo/datadiode/ --target=xta && fire verify demo/datadiode/ -o report.txt; grep '^verify' report.txt
    ```
 
 6. **Update documentation** — update any affected docs: `README.md` and `CHEATSHEET.md` for CLI changes, `CLAUDE.md`'s architecture table for structural changes, `editors/vscode/README.md` for editor-related changes, and the Fiducia Language Reference under `book/` for any `.fis` / `.fi` syntax or semantics changes (an `ast/` node's doc keeps its syntax and examples, kept in step with the parser, and links the book's page) (build locally with `mdbook build book/` — see [CHEATSHEET.md → Language Reference](CHEATSHEET.md#language-reference)).
@@ -151,7 +152,7 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    # Nix
    nix flake check -L
    # Local machine
-   cargo test && cargo clippy -p fic -p fire --all-targets -- -D warnings && cargo fmt --check
+   cargo test && cargo clippy -p fic -p fire -p benchmark --all-targets -- -D warnings && cargo fmt --check
    ```
 
    Some integration tests are gated on optional environment variables:

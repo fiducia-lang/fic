@@ -429,7 +429,7 @@ CI runs on PRs to `main` via one job in `.github/workflows/firs.yml`:
 
 | Job | Runs on | Steps |
 |-----|---------|-------|
-| `nix (ubuntu)` | ubuntu | `nix flake check -L` — runs `cargo test`, `cargo test -p fire`, `cargo clippy -p fic -p fire --all-targets -- -D warnings`, and `cargo fmt --check` as flake checks (`flake.nix`'s `tests`/`fire-tests`/`clippy`/`fmt` outputs) in a hermetic Nix sandbox |
+| `nix (ubuntu)` | ubuntu | `nix flake check -L` — runs `cargo test`, `cargo test -p fire -p benchmark`, `cargo clippy -p fic -p fire -p benchmark --all-targets -- -D warnings`, and `cargo fmt --check` as flake checks (`flake.nix`'s `tests`/`fire-tests`/`clippy`/`fmt` outputs) in a hermetic Nix sandbox |
 
 ### Replicate CI locally
 
@@ -440,7 +440,7 @@ export MICROKIT_SDK=<path-to-microkit-sdk>
 # Replicate the underlying checks directly (faster than the full Nix sandbox)
 cargo test
 cargo build && cargo test -p fire
-cargo clippy -p fic -p fire --all-targets -- -D warnings
+cargo clippy -p fic -p fire -p benchmark --all-targets -- -D warnings
 cargo fmt --check
 
 # Or replicate the nix job exactly
@@ -458,11 +458,11 @@ falls back to, rather than in the manifest.
 
 ```bash
 # Compiler checkpoints (criterion: time + peak heap memory)
-cargo bench --bench compile
+cargo bench -p benchmark --bench benchmark
 
 # Image build time and size, and verification metrics: what CI's benchmark measures
 time fire build demo/datadiode/ && wc -c demo/datadiode/build/datadiode.img
-fire verify demo/pingpong/ -o report.txt && grep '^verify' report.txt
+fire build demo/datadiode/ --target=xta && fire verify demo/datadiode/ -o report.txt && grep '^verify' report.txt
 
 # Build timing
 cargo build --release --timings

@@ -233,7 +233,7 @@
               // {
                 cargoArtifacts = craneLib.buildDepsOnly commonArgs;
                 # Both shipped packages, tests and benches included.
-                cargoExtraArgs = "--locked -p fic -p fire";
+                cargoExtraArgs = "--locked -p fic -p fire -p benchmark";
                 cargoClippyExtraArgs = "--all-targets -- -D warnings";
               }
             );
@@ -280,7 +280,7 @@
               }
             );
 
-            # `fire`'s tests: `tests` above covers only the `fic` package, and
+            # `fire`'s and `benchmark`'s tests: `tests` above covers only the `fic` package, and
             # `--workspace` would take in `fic-lsp`, which Release checks.
             # Same provisioning as `tests`, plus the `fic` binary, which
             # `cargo test -p fire` does not build and the build tests look
@@ -293,7 +293,7 @@
               // framacEnv
               // {
                 cargoArtifacts = craneLib.buildDepsOnly commonArgs;
-                cargoTestExtraArgs = "-p fire";
+                cargoTestExtraArgs = "-p fire -p benchmark";
                 MICROKIT_SDK = mkSdk pkgs;
                 nativeBuildInputs = commonArgs.nativeBuildInputs ++ [
                   pkgs.llvmPackages.clang-unwrapped

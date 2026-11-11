@@ -75,6 +75,6 @@ jobs:
           nix develop --command bash -c '
             export CC_x86_64_unknown_linux_gnu=cc
             cargo build --release -p fic -p fire
-            cargo bench --bench compile --no-run
+            cargo bench -p benchmark --bench benchmark --no-run
             cargo clean --release -p fic -p fire -p filib -p fic-lsp
           '

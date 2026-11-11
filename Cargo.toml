@@ -1,5 +1,5 @@
 [workspace]
-members = ["fire", "fic-lsp", "filib"]
+members = ["fire", "fic-lsp", "filib", "benchmark"]
 resolver = "2"
 
 [workspace.package]
@@ -61,17 +61,8 @@ clang-sys = { version = "1", features = ["runtime", "clang_6_0"] }
 derive_more = { version = "2.1.1", features = ["from", "try_into"] }
 
 [dev-dependencies]
-# No `plotters`: it only draws the HTML reports, which nothing generates.
-criterion = { version = "0.8", default-features = false, features = ["rayon", "cargo_bench_support"] }
 # The ring's layout constants, checked against `tast::ring`'s copy.
 filib = { path = "filib" }
-
-# The compiler checkpoints, parse through flatten: time + peak heap. The image
-# and the verification tools are measured from `fire build` / `fire verify`
-# themselves, in CI (`benchmark.yml`).
-[[bench]]
-name = "compile"
-harness = false
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

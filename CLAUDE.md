@@ -72,9 +72,9 @@ Pipeline: `discover → parse → pass → codegen → emit`, driven by `fronten
 | `ccfg/` | The IR every backend reads (`Ccfg`, `Orchestration`) |
 | `foreign/` (`pnk/`, `c/`) | What `import "file" as alias;` makes callable: `load`, `extract`, `export`; the Pancake and C readers |
 | `fic-acsl/` | The Frama-C plugin (OCaml, dune) printing ACSL specifications as JSON |
-| `c_backend/`, `filib/` | The C backend; the PD runtime (`#![no_std]`, embedded by `build.rs`) |
+| `c_backend/`, `filib/` | The C backend; the PD runtime (`#![no_std]`, embedded by `build.rs`), and in `filib/c/` C's memory routines for a PD, proved by `tests/mem_proof.rs` |
 | `xta_backend/` (`xta/`) | The UPPAAL model and its XTA syntax; `fire verify` runs `verifyta` on it |
 | `emit/` | The `--emit=c`, `dot` and `xta` writers |
-| `microkit/`, `error.rs` | The one platform: `entrypoints.rs` (what a PD binds), `sdf.rs` (the SDF), `image.rs` (the image build), `runtime.rs` (filib in the link); `Diagnostic` |
+| `microkit/`, `error.rs` | The one platform: `entrypoints.rs` (what a PD binds), `sdf.rs` (the SDF), `image.rs` (the image build), `runtime.rs` (filib and `filib/c/` in the link); `Diagnostic` |
 
 Key libraries: **winnow 1.0** (parsing), **annotate-snippets 0.12** (error rendering), **anyhow** (CLI errors only), **microkit-tool** (git dep — `SystemDescription`, image generation)

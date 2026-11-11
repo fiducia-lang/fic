@@ -46,13 +46,14 @@ be rejected at compile time.
 - **Contracts are proved, and what is not is named**: `fire verify` proves
   `eth.h`'s contracts on `eth.c` and `util.h`'s on `util.c` with Frama-C's
   WP and Z3, runtime errors included (why3 must know of Z3: `why3 config
-  detect`, or the Nix shell). So on the forward path a frame's bytes stay
-  inside its buffer. Two things are assumed (`fire.toml`'s `assume`) and
-  named in the report: `eth_make_reply`, and the `virtio_net.c` driver,
-  whose contracts in `virtio_net.h` `eth.c`'s proof uses as given. A frame
-  is copied with `fi_memcpy_u8`, one of fic's memory routines
-  (`include/gen/mem.h`); fic proves them, and the report lists them as
-  `EXTERNAL`.
+  detect`, or the Nix shell). So a frame's bytes stay inside its buffer, on
+  the forward path and in the ARP/ping reply. `eth.c` reads a frame by byte
+  offsets, not through structs laid over the buffer, which lets WP follow
+  it. One thing is assumed (`fire.toml`'s `assume`) and named in the report:
+  the `virtio_net.c` driver, whose contracts in `virtio_net.h` `eth.c`'s
+  proof uses as given. A frame is copied with `fi_memcpy_u8`, one of fic's
+  memory routines (`include/gen/mem.h`); fic proves them, and the report
+  lists them as `EXTERNAL`.
 - **Control flow lives in the `.fi` programs**; `eth.h` is a narrow driver
   helper with no `init()`/`notified()` of its own.
 - **Frames cross by copy, on fic's channels**: `Frame` in `datadiode.fis`

@@ -47,11 +47,12 @@ fn copy_files(from: &Path, to: &Path) {
 /// be read-only. `fire.toml` names the C verifier, as `demo/pingpong`'s
 /// does, with `assume` as its assumed functions; `test` keeps the tests'
 /// directories apart. The model is built, as `fire verify` only verifies:
-/// that also writes `include/gen/types.h`, which the C includes. Each of
-/// `headers` is included by the fixture's C: one given text is written
-/// outside the project, as a library's would be (in the project, a header
-/// with contracts needs its `.c`); one given none is fic's to write
-/// (`gen/mem.h`).
+/// that also writes `include/gen/types.h`, which the C includes.
+///
+/// The fixture's C includes each of `headers`. A header given with a text
+/// stands for a library's: it is written outside the project, because a
+/// header with contracts inside the project needs its `.c`. A header given
+/// without a text is one fic generates (`gen/mem.h`).
 fn fresh_project(
     fixture: &str,
     test: &str,
@@ -242,9 +243,9 @@ fn an_assumed_name_no_file_defines_is_an_error() {
     );
 }
 
-/// Whether `fire` found a `fic-acsl` plugin from before it printed which
-/// functions have a body (`$FIC_ACSL_PLUGIN` naming another checkout's):
-/// the external rows cannot be computed with it.
+/// Whether `fire` reported a `fic-acsl` plugin too old to print `defined`,
+/// which happens when `$FIC_ACSL_PLUGIN` names another checkout's plugin.
+/// `fire` cannot compute the external rows with it.
 fn plugin_is_older(stderr: &str) -> bool {
     let older = stderr.contains("the fic-acsl plugin is older than this fire");
     if older {
@@ -253,9 +254,10 @@ fn plugin_is_older(stderr: &str) -> bool {
     older
 }
 
-/// A contract on a function no project file defines is used as given, and
-/// the report says so, a row per header: fic's memory routines, which fic
-/// proves, as `EXTERNAL`; a vendor's as `ASSUMED`, counted with the assumed.
+/// Frama-C uses, without proving it, a contract on a function that no
+/// project file defines. The report has one row per header for these:
+/// `EXTERNAL` for fic's memory routines, which fic proves, and `ASSUMED`
+/// for a vendor's, which also count in the `assumed` total.
 #[test]
 fn a_contract_with_no_body_in_the_project_is_reported() {
     let vendor = "/*@ assigns \\nothing; */\nint vendor_read(int reg);\n";
@@ -295,9 +297,9 @@ fn a_contract_with_no_body_in_the_project_is_reported() {
     );
 }
 
-/// The contracts of fic's `gen/mem.h` are proved on the generated code, so
-/// the proof is invalid once it is edited: the run fails at the contracts, on
-/// a row naming the header, and the model checker never runs.
+/// fic's proof of `gen/mem.h` covers only the text fic generates. With an
+/// edited header the run fails at the contracts, on a row naming the
+/// header, and the model checker never runs.
 #[test]
 fn an_edited_mem_h_fails_the_run() {
     if !frama_c_available() {
@@ -316,7 +318,7 @@ fn an_edited_mem_h_fails_the_run() {
         &headers,
         &fic,
     );
-    // A weaker `requires`, under fic's marker still.
+    // A weakened `requires`; fic's marker is still there.
     let header = project.join("include/gen/mem.h");
     let written = fs::read_to_string(&header).unwrap();
     fs::write(

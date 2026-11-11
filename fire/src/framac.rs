@@ -12,9 +12,11 @@
 //! (`-wp-skip-fct`) and its callers use its contract as given. Each file's
 //! assumed functions get an `ASSUMED` row, so a run never reads as having
 //! proved what it took on trust; a name no file defines is an error, not an
-//! assumption. A contract on a function with no body in any of the files is
-//! `external.rs`'s to report. WP takes only names the file defines, so `defines` finds
+//! assumption. WP takes only names the file defines, so `defines` finds
 //! them, by the text of a definition.
+//!
+//! A contract on a function that none of the files defines is reported by
+//! `external.rs`.
 
 use std::fs;
 use std::path::{Path, PathBuf};

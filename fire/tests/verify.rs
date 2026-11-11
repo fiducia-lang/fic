@@ -3,6 +3,7 @@
 //! prove fails the run before verifyta is reached.
 
 use std::env;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -46,8 +47,18 @@ fn copy_files(from: &Path, to: &Path) {
 /// be read-only. `fire.toml` names the C verifier, as `demo/pingpong`'s
 /// does, with `assume` as its assumed functions; `test` keeps the tests'
 /// directories apart. The model is built, as `fire verify` only verifies:
-/// that also writes `include/gen/types.h`, which the C includes.
-fn fresh_project(fixture: &str, test: &str, assume: &[&str], fic: &Path) -> PathBuf {
+/// that also writes `include/gen/types.h`, which the C includes. Each of
+/// `headers` is included by the fixture's C: one given text is written
+/// outside the project, as a library's would be (in the project, a header
+/// with contracts needs its `.c`); one given none is fic's to write
+/// (`gen/mem.h`).
+fn fresh_project(
+    fixture: &str,
+    test: &str,
+    assume: &[&str],
+    headers: &[(&str, Option<&str>)],
+    fic: &Path,
+) -> PathBuf {
     let src = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../tests")
         .join(fixture);
@@ -87,6 +98,23 @@ fn fresh_project(fixture: &str, test: &str, assume: &[&str], fic: &Path) -> Path
         ),
     )
     .unwrap();
+    let mut includes = String::new();
+    for (name, text) in headers {
+        let include = if let Some(text) = text {
+            let outside = dir.with_extension("lib");
+            fs::create_dir_all(&outside).unwrap();
+            fs::write(outside.join(name), text).unwrap();
+            outside.join(name).display().to_string()
+        } else {
+            (*name).to_string()
+        };
+        let _ = writeln!(includes, "#include \"{include}\"");
+    }
+    if !includes.is_empty() {
+        let c = dir.join("pingpong.c");
+        let body = fs::read_to_string(&c).unwrap();
+        fs::write(&c, includes + &body).unwrap();
+    }
     let built = Command::new(env!("CARGO_BIN_EXE_fire"))
         .env("FIRE_FIC", fic)
         .args(["build", "--target=xta", dir.to_str().unwrap()])
@@ -113,7 +141,7 @@ fn a_false_ensures_fails_before_the_model_checker() {
         eprintln!("skipping: no fic binary beside fire and $FIRE_FIC unset");
         return;
     };
-    let project = fresh_project("verify-false-ensures", "unproved", &[], &fic);
+    let project = fresh_project("verify-false-ensures", "unproved", &[], &[], &fic);
     let report = project.join("report.txt");
     let out = Command::new(env!("CARGO_BIN_EXE_fire"))
         .env("FIRE_FIC", &fic)
@@ -143,8 +171,13 @@ fn a_false_ensures_fails_before_the_model_checker() {
     let _ = fs::remove_dir_all(&project);
 }
 
-/// `fire verify` on the fixture with `assume` set, and its report file.
-fn verify_assuming(test: &str, assume: &[&str]) -> Option<(String, String)> {
+/// `fire verify` on the fixture with `assume` set and `headers` included,
+/// and its report file.
+fn verify_assuming(
+    test: &str,
+    assume: &[&str],
+    headers: &[(&str, Option<&str>)],
+) -> Option<(String, String)> {
     if !frama_c_available() {
         eprintln!("skipping: frama-c with fic-acsl not found ($FRAMAC, $FIC_ACSL_PLUGIN)");
         return None;
@@ -153,7 +186,7 @@ fn verify_assuming(test: &str, assume: &[&str]) -> Option<(String, String)> {
         eprintln!("skipping: no fic binary beside fire and $FIRE_FIC unset");
         return None;
     };
-    let project = fresh_project("verify-false-ensures", test, assume, &fic);
+    let project = fresh_project("verify-false-ensures", test, assume, headers, &fic);
     let report = project.join("report.txt");
     let out = Command::new(env!("CARGO_BIN_EXE_fire"))
         .env("FIRE_FIC", &fic)
@@ -171,7 +204,7 @@ fn verify_assuming(test: &str, assume: &[&str]) -> Option<(String, String)> {
 /// one taken on trust.
 #[test]
 fn an_assumed_function_is_reported_and_not_proved() {
-    let Some((text, stderr)) = verify_assuming("assumed", &["keep_playing"]) else {
+    let Some((text, stderr)) = verify_assuming("assumed", &["keep_playing"], &[]) else {
         return;
     };
     assert!(
@@ -196,7 +229,7 @@ fn an_assumed_function_is_reported_and_not_proved() {
 /// `assume` must not read as an assumption.
 #[test]
 fn an_assumed_name_no_file_defines_is_an_error() {
-    let Some((text, stderr)) = verify_assuming("misnamed", &["keep_playin"]) else {
+    let Some((text, stderr)) = verify_assuming("misnamed", &["keep_playin"], &[]) else {
         return;
     };
     assert!(
@@ -206,6 +239,45 @@ fn an_assumed_name_no_file_defines_is_an_error() {
     assert!(
         !text.contains("ACSL:") && !stderr.contains("Running frama-c"),
         "frama-c must not run on a misspelt assumption:\n{text}\n{stderr}"
+    );
+}
+
+/// A contract on a function no project file defines is used as given, and
+/// the report says so, a row per header: fic's memory routines, which fic
+/// proves, as `EXTERNAL`; a vendor's as `ASSUMED`, counted with the assumed.
+#[test]
+fn a_contract_with_no_body_in_the_project_is_reported() {
+    let vendor = "/*@ assigns \\nothing; */\nint vendor_read(int reg);\n";
+    let headers = [("vendor.h", Some(vendor)), ("gen/mem.h", None)];
+    let Some((text, stderr)) = verify_assuming("external", &["keep_playing"], &headers) else {
+        return;
+    };
+    let row = |label: &str, badge: &str| {
+        text.lines()
+            .position(|l| l.contains(label) && l.ends_with(badge))
+            .unwrap_or_else(|| panic!("expected a `{label}` {badge} row:\n{text}\n{stderr}"))
+    };
+    let vendor = row("vendor.h, 1 function not proved", "ASSUMED");
+    assert_eq!(
+        text.lines().nth(vendor + 1).map(str::trim),
+        Some("vendor_read")
+    );
+    let mem = row(
+        "ACSL: include/gen/mem.h, 6 functions proved by fic",
+        "EXTERNAL",
+    );
+    assert!(
+        text.lines()
+            .nth(mem + 1)
+            .is_some_and(|l| l.contains("memcpy") && l.contains("fi_copy_bytes")),
+        "expected the routines under their row:\n{text}"
+    );
+    assert!(
+        text.lines().any(|l| l.starts_with("verify contracts")
+            && l.contains("result: PASS")
+            && l.contains("assumed: 2")
+            && l.ends_with("external: 6")),
+        "expected keep_playing and vendor_read assumed, six external:\n{text}\n{stderr}"
     );
 }
 

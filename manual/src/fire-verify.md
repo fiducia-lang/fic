@@ -29,7 +29,8 @@ fire verify [PROJECT_DIR] [-q <QUERY_FILE>] [-o <OUTPUT_FILE>]
    includes it (`include/eth.h` on `src/eth.c`); an annotated header with no
    such source is an error. A C function named in the entry's
    [`assume`](fire-toml.md#verifycode_verifier--code-verifiers) is not
-   proved: its file gets an `ASSUMED` row naming it.
+   proved: its file gets an `ASSUMED` row naming it. Rows name a file by
+   its path in the project.
 3. Reads `build/<name>.xta`. The `--pretty` XML is for the GUI only.
 4. Runs `verifyta` (`[verify.model_checker] path`, then `$VERIFYTA`, then
    `PATH`) on the model and each query file, asking for a trace.

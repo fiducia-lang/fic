@@ -45,8 +45,14 @@ mode = "verifyta"
 # invariants need an SMT prover, which why3 must know of (`why3 config
 # detect`; the Nix shell sets $WHY3CONFIG).
 # Assumed: eth_make_reply, the ping reply, which is off the diode's path and
-# reads the frame through struct casts WP cannot follow.
+# reads the frame through struct casts WP cannot follow; and the virtio_net.c
+# driver, whose bodies reach the device through addresses and volatile rings
+# WP does not model. virtio_net.h's contracts are what eth.c's proof uses.
 [[verify.code_verifier]]
 language = "c"
 args = ["-wp-rte", "-wp-prover", "z3", "-wp-timeout", "10"]
-assume = ["eth_make_reply"]
+assume = [
+    "eth_make_reply",
+    "virtio_net_up", "virtio_net_rx", "virtio_net_tx", "virtio_net_ack",
+    "virtio_net_init", "vq_install", "vq_carve", "scan", "barrier",
+]

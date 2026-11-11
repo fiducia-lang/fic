@@ -8,46 +8,37 @@
 #define ETHERTYPE_IPV4 0x0800
 #define ETHERTYPE_ARP 0x0806
 
-#define PACKED __attribute__((packed))
+/* Where a frame's fields are, by byte: the frame is read and written
+ * through these, not through structs laid over the buffer, which is what
+ * lets Frama-C follow every access. Multi-byte fields are big-endian. */
 
-struct eth_header {
-    uint8_t dest_mac[6];
-    uint8_t src_mac[6];
-    uint16_t ethertype;
-    uint8_t payload[];
-} PACKED;
+/* Ethernet: destination MAC, source MAC, ethertype. */
+#define ETH_DST 0
+#define ETH_SRC 6
+#define ETH_TYPE 12
+#define ETH_HDR_LEN 14
 
-struct arp {
-    uint16_t htype;
-    uint16_t ptype;
-    uint8_t hlen;
-    uint8_t plen;
-    uint16_t oper;
-    uint8_t sha[6];
-    uint8_t spa[4];
-    uint8_t tha[6];
-    uint8_t tpa[4];
-} PACKED;
+/* ARP for IPv4 over ethernet, after the ethernet header. */
+#define ARP_OPER (ETH_HDR_LEN + 6)
+#define ARP_SHA (ETH_HDR_LEN + 8)
+#define ARP_SPA (ETH_HDR_LEN + 14)
+#define ARP_THA (ETH_HDR_LEN + 18)
+#define ARP_TPA (ETH_HDR_LEN + 24)
+#define ARP_LEN (ETH_HDR_LEN + 28)
 
-struct ip {
-    uint8_t ver_ihl;
-    uint8_t tos;
-    uint16_t len;
-    uint16_t ident;
-    uint16_t flags_frag;
-    uint8_t ttl;
-    uint8_t protocol;
-    uint16_t checksum;
-    uint8_t source_address[4];
-    uint8_t dest_address[4];
-} PACKED;
+/* IPv4, after the ethernet header; its own header is at least 20 bytes. */
+#define IP_VER_IHL (ETH_HDR_LEN + 0)
+#define IP_TOTAL_LEN (ETH_HDR_LEN + 2)
+#define IP_PROTOCOL (ETH_HDR_LEN + 9)
+#define IP_SRC (ETH_HDR_LEN + 12)
+#define IP_DST (ETH_HDR_LEN + 16)
+#define IP_MIN_HDR 20
+#define IP_PROTOCOL_ICMP 1
 
-struct icmp {
-    uint8_t type;
-    uint8_t code;
-    uint16_t checksum;
-    uint16_t rest_of_header;
-} PACKED;
+/* ICMP, after the IP header: type, code, checksum. */
+#define ICMP_TYPE 0
+#define ICMP_CKSUM 2
+#define ICMP_HDR_LEN 4
 
 extern uintptr_t vwin_vaddr;
 extern uintptr_t dma_vaddr;
@@ -77,12 +68,9 @@ int64_t eth_poll(void)
         return 0;
     }
     cur_kind = 0;
-    if (cur_len >= sizeof(struct eth_header)) {
-        /* The header by its bytes, not through `struct eth_header`: the
-         * destination MAC is the first six, the ethertype bytes 12 and 13,
-         * big-endian. A cast of `cur` is what WP cannot follow. */
-        uint32_t ethertype = ((uint32_t)cur[12] << 8) | cur[13];
-        if (!(mac_match(cur, fic_eth_mac) || mac_match(cur, broadcast_mac))) {
+    if (cur_len >= ETH_HDR_LEN) {
+        uint32_t ethertype = ((uint32_t)cur[ETH_TYPE] << 8) | cur[ETH_TYPE + 1];
+        if (!(mac_match(&cur[ETH_DST], fic_eth_mac) || mac_match(&cur[ETH_DST], broadcast_mac))) {
             cur_kind = 1;
         } else if (ethertype == ETHERTYPE_ARP) {
             cur_kind = 2;
@@ -111,34 +99,57 @@ struct Frame eth_frame(uint8_t origin)
     return f;
 }
 
+/* The reply swaps the addresses of the current frame and answers it: an
+ * ARP request with our MAC, an ICMP echo with an echo reply. Every length
+ * the frame states is checked against what was received before it is used;
+ * a frame that does not hold what it claims gets no reply. */
 uint16_t eth_make_reply(void)
 {
     uint16_t len = cur_len;
-    struct eth_header *hdr = (struct eth_header *)cur;
+    if (len < ETH_HDR_LEN || len > sizeof(scratch)) {
+        return 0;
+    }
     fi_memcpy_u8(scratch, cur, len);
+    set_mac(&scratch[ETH_DST], &cur[ETH_SRC]);
+    set_mac(&scratch[ETH_SRC], fic_eth_mac);
 
-    struct eth_header *reply = (struct eth_header *)scratch;
-    set_mac(reply->dest_mac, hdr->src_mac);
-    set_mac(reply->src_mac, fic_eth_mac);
-
-    if (swap16(reply->ethertype) == ETHERTYPE_ARP) {
-        struct arp *a = (struct arp *)&reply->payload[0];
-        a->oper = swap16(2);
-        set_mac(a->tha, a->sha);
-        set_ip(a->tpa, a->spa);
-        set_mac(a->sha, fic_eth_mac);
-        set_ip(a->spa, fic_eth_ip);
+    uint32_t ethertype = ((uint32_t)scratch[ETH_TYPE] << 8) | scratch[ETH_TYPE + 1];
+    if (ethertype == ETHERTYPE_ARP) {
+        if (len < ARP_LEN) {
+            return 0;
+        }
+        scratch[ARP_OPER] = 0;
+        scratch[ARP_OPER + 1] = 2; /* reply */
+        set_mac(&scratch[ARP_THA], &scratch[ARP_SHA]);
+        set_ip(&scratch[ARP_TPA], &scratch[ARP_SPA]);
+        set_mac(&scratch[ARP_SHA], fic_eth_mac);
+        set_ip(&scratch[ARP_SPA], fic_eth_ip);
     } else {
-        struct ip *ip_hdr = (struct ip *)&reply->payload[0];
-        uint8_t header_len = (uint8_t)((ip_hdr->ver_ihl & 0xf) * 4);
-        if (ip_hdr->protocol == 1) {
-            struct icmp *icmp_hdr = (struct icmp *)(&reply->payload[header_len]);
-            set_ip(ip_hdr->dest_address, ip_hdr->source_address);
-            set_ip(ip_hdr->source_address, fic_eth_ip);
-            icmp_hdr->type = 0; /* echo reply */
-            icmp_hdr->checksum = 0;
-            icmp_hdr->checksum =
-                cksum((uint8_t *)icmp_hdr, (size_t)(swap16(ip_hdr->len) - header_len));
+        if (len < ETH_HDR_LEN + IP_MIN_HDR) {
+            return 0;
+        }
+        if (scratch[IP_PROTOCOL] == IP_PROTOCOL_ICMP) {
+            /* The header length is the low four bits, in 32-bit words; both
+             * by arithmetic, which the prover bounds where it cannot a mask
+             * or a shift. */
+            uint32_t header_len = (scratch[IP_VER_IHL] % 16u) * 4;
+            uint32_t total = scratch[IP_TOTAL_LEN] * 256u + scratch[IP_TOTAL_LEN + 1];
+            /* The ICMP message is inside the IP datagram, and the datagram
+             * inside the frame. */
+            if (header_len < IP_MIN_HDR || total < header_len + ICMP_HDR_LEN ||
+                ETH_HDR_LEN + total > len) {
+                return 0;
+            }
+            uint32_t icmp = ETH_HDR_LEN + header_len;
+            set_ip(&scratch[IP_DST], &scratch[IP_SRC]);
+            set_ip(&scratch[IP_SRC], fic_eth_ip);
+            scratch[icmp + ICMP_TYPE] = 0; /* echo reply */
+            scratch[icmp + ICMP_CKSUM] = 0;
+            scratch[icmp + ICMP_CKSUM + 1] = 0;
+            /* `cksum` gives the sum as the two bytes lie in memory. */
+            uint16_t sum = cksum(&scratch[icmp], total - header_len);
+            scratch[icmp + ICMP_CKSUM] = (uint8_t)(sum & 0xffu);
+            scratch[icmp + ICMP_CKSUM + 1] = (uint8_t)(sum >> 8);
         }
     }
     return len;
@@ -146,6 +157,10 @@ uint16_t eth_make_reply(void)
 
 void eth_send_frame(uint16_t len)
 {
+    /* No reply was built. */
+    if (len == 0) {
+        return;
+    }
     if (len > sizeof(scratch)) {
         len = (uint16_t)sizeof(scratch);
     }

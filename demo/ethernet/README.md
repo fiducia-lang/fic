@@ -51,6 +51,34 @@ its length clamped to its buffer) and `timer.c` (as in `demo/timer`, plus
 `demo/datadiode`, and the generic timer's register accesses, as in
 `demo/timer`. fic's six memory routines are proved by fic.
 
+## Verification results
+
+Measured as in the fic-v2 paper's evaluation table, on an Apple M4 Pro
+(48 GB), fic 2.80.0, Frama-C 33.0 (WP, Z3 4.16.0), UPPAAL 5.0.0.
+
+| | |
+|---|---|
+| Components / channels | 4 PDs; 4 buffered one-way, 1 synchronous, 1 signalling; 3 IRQs |
+| SLOC | 129 CoreFi (`ethernet.fis`, the four `.fi`) + 117 C (`eth.c`, `timer.c` and their headers); the assumed driver code, `virtio_net` and `generic_timer`, is 305 more |
+| Contracts proved | 8 functions, 66/66 goals, with `-wp-rte`; 13 assumed; fic's 6 memory routines proved by fic |
+| Proof time | 2.9 s, median of five runs (Frama-C on the four C files as `fire verify` runs it, WP cache off) |
+| Queries | deadlock freedom only (below) |
+| States explored, deadlock freedom | ring cap 1: 50,032,709; cap 2: 215,342,487; cap 3 (as emitted): running |
+| Model-checking time, deadlock freedom | cap 1: 283 s; cap 2: 1,358 s (CPU time, one run each: at these sizes, five runs were not repeated) |
+
+SLOC counts code lines (`scc` for the C, non-blank non-comment lines for the
+CoreFi), with comments and contracts left out, as the paper counts the diode
+and the timer. `timer.c` is `demo/timer`'s with `timer_stop` added.
+
+Where the proofs sit in `eth.c`: its two contracts, in `eth.h`, are the ones
+the model uses, `eth_poll`'s choice and the origin `eth_frame` sets. Memory
+safety at the device boundary is proved through the assumed driver's
+preconditions, which WP proves at each call: `eth_send_frame_value` reads
+only inside the frame's buffer whatever length the sender wrote, and
+`eth_frame`'s copy stays in bounds whatever length the device reported. What
+is transmitted rests on the assumed driver, whose contracts do not model the
+device.
+
 ## Verification status: deadlock freedom only, and only at a reduced cap
 
 `spec/ethernet.q` holds one query, `A[] not deadlock`. The others (a frame

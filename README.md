@@ -147,6 +147,11 @@ fire run demo/ring/
 fire run demo/timer/
 fire verify demo/timer/
 
+# Worked example — four PDs (demo/ethernet/), Microkit's example/ethernet on
+# QEMU: two NICs joined through `pass`, which forwards frames both ways and
+# sets a timeout on `gpt` by protected call. `inject.py` drives frames.
+fire run demo/ethernet/
+
 # Generate a bootable Microkit image (fic's default mode) — each PD's
 # event loop is C generated from its .fi; imported .h/.c files are linked
 # in, with whatever the project's other .c files supply (build/libproject.a),

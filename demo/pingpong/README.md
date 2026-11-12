@@ -129,3 +129,24 @@ prover (Alt-Ergo) has to be installed.
 `ping <-> pong` is a 2-cycle in the channel graph, which WF2 rejects; the
 bounce is bounded by `ROUNDS`, so `fire.toml` sets `allow_wf2_cycles = true`
 and deadlock-freedom is checked on the model instead.
+
+## Verification results
+
+Measured as in the fic-v2 paper's evaluation table, on an Apple M4 Pro
+(48 GB), fic 2.80.0, Frama-C 33.0 (WP, Qed), UPPAAL 5.0.0; times are medians of five runs.
+
+| | |
+|---|---|
+| Components / channels | 2 PDs; 1 bidirectional |
+| SLOC | 29 CoreFi (`pingpong.fis`, `ping.fi`, `pong.fi`) + 4 C (`pingpong.c`) |
+| Goals proved | 9/9, with `-wp-rte`, over 2 contracted functions |
+| Proof time | 0.33 s (Frama-C on `pingpong.c` as `fire verify` runs it, WP cache off) |
+| Queries | 5/5 satisfied |
+| States explored | 35 |
+| Model-checking time | 0.09 s, `verifyta -u` on all of `spec/pingpong.q` |
+
+SLOC counts code lines (`scc` for the C, non-blank non-comment lines for the
+CoreFi): all the foreign code the case study runs, drivers included, with
+comments, contracts and the code fic generates left out, as the paper's table
+counts every case study. States explored is the count of `A[] (deadlock imply ping.rounds == ROUNDS)`, the deadlock query of a rally that ends, which holds, so
+it visited the whole reachable state space.

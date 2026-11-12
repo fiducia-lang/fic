@@ -56,15 +56,27 @@ its length clamped to its buffer) and `timer.c` (as in `demo/timer`, plus
 Measured as in the fic-v2 paper's evaluation table, on an Apple M4 Pro
 (48 GB), fic 2.80.0, Frama-C 33.0 (WP, Z3 4.16.0), UPPAAL 5.0.0.
 
-| | |
-|---|---|
-| Components / channels | 4 PDs; 4 buffered one-way, 1 synchronous, 1 signalling; 3 IRQs |
-| SLOC | 129 CoreFi (`ethernet.fis`, the four `.fi`) + 117 C (`eth.c`, `timer.c` and their headers); the assumed driver code, `virtio_net` and `generic_timer`, is 305 more |
-| Contracts proved | 8 functions, 66/66 goals, with `-wp-rte`; 13 assumed; fic's 6 memory routines proved by fic |
-| Proof time | 2.9 s, median of five runs (Frama-C on the four C files as `fire verify` runs it, WP cache off) |
-| Queries | deadlock freedom only (below) |
-| States explored, deadlock freedom | ring cap 1: 50,032,709; cap 2: 215,342,487; cap 3 (as emitted): running |
-| Model-checking time, deadlock freedom | cap 1: 283 s; cap 2: 1,358 s (CPU time, one run each: at these sizes, five runs were not repeated) |
+One row per ring cap in the model, as the paper's table would list them.
+The case study is the same in every row: 4 PDs; 4 buffered one-way channels,
+1 synchronous, 1 signalling; 3 IRQs. Only the model checking differs.
+
+| Model ring cap | SLOC | Contracts proved | Proof time | States explored | Model-checking time | Peak memory |
+|---|---|---|---|---|---|---|
+| 1 | 129 + 117 | 8 | 2.9 s | 50,032,709 | 283 s | 4.2 GB |
+| 2 | 129 + 117 | 8 | 2.9 s | 215,342,487 | 1,358 s | 17.5 GB |
+| 3 (as emitted) | 129 + 117 | 8 | 2.9 s | running | | |
+
+- **SLOC**: 129 CoreFi (`ethernet.fis`, the four `.fi`) + 117 C (`eth.c`,
+  `timer.c` and their headers); the assumed driver code, `virtio_net` and
+  `generic_timer`, is 305 more.
+- **Contracts proved**: 8 functions, 66/66 goals, with `-wp-rte`; 13
+  assumed; fic's 6 memory routines proved by fic. The contracts do not depend
+  on the cap.
+- **Proof time**: median of five runs (Frama-C on the four C files as
+  `fire verify` runs it, WP cache off).
+- **States explored, model-checking time, peak memory**: deadlock freedom,
+  the only query checked; it holds, so its count is the whole state space.
+  CPU time, one run each: at these sizes, five runs were not repeated.
 
 SLOC counts code lines (`scc` for the C, non-blank non-comment lines for the
 CoreFi), with comments and contracts left out, as the paper counts the diode

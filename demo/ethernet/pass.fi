@@ -1,0 +1,16 @@
+// Forwards each frame to the other NIC, and re-arms its timeout each time
+// it expires. A full ring loses the frame: neither NIC is back-pressured
+// (upstream prints "no space" and drops it). gpt prints the time of each
+// timeout: upstream's pass asks gpt for it, which needs a reply value.
+
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+        o2p?f -> p2i!f -> Notified()
+     [] i2p?f -> p2o!f -> Notified()
+     [] fired? -> arm!PERIOD_MS -> Notified();
+}

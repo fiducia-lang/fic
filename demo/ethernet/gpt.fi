@@ -1,0 +1,40 @@
+// The timer PD: `pass` sets a timeout by calling it, and it notifies `pass`
+// when the timeout expires. One client, so one deadline (upstream keeps one
+// per channel). The time arithmetic is timer.c's, under timer.h's contracts.
+import "include/timer.h" as tm;
+
+// Whether the timer came up, and the time it last expired, in nanoseconds.
+up: bool;
+now: uint64;
+
+evt setup: {
+    up = tm.timer_init();
+    dbg("timer up: ", up);
+}
+
+// Clear the deadline before the IRQ is acked: the interrupt is
+// level-triggered, and stays raised while the deadline is past.
+evt expire: {
+    now = tm.timer_now_ns();
+    tm.timer_stop();
+    dbg("timeout at ", now);
+}
+
+evt set.|ms: uint64|: tm.timer_rearm(ms);
+
+// `pass` cannot call from its `init`, so `gpt` starts it: the first `fired`
+// asks for the first timeout.
+@bind(microkit.init)
+proc Init() {
+    setup -> fired! -> Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+    irq?30 -> expire -> fired! -> irq!30 -> Notified();
+}
+
+@bind(microkit.protected)
+proc Serve() {
+    arm?ms -> set.ms -> Serve();
+}

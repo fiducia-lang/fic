@@ -1,0 +1,60 @@
+# Build:         fire build demo/ethernet/
+# Build and run: fire run demo/ethernet/
+# Verify:        fire verify demo/ethernet/
+
+[project]
+name = "ethernet"
+src = "."
+
+[run]
+mode = "qemu"
+# {img} is the absolute path to the built image.
+# NICs use dgram netdevs (driven by inject.py): user-mode NAT can't carry
+# foreign-MAC raw frames. The outer NIC must be the first -device.
+args = [
+    "-machine", "virt,virtualization=on",
+    "-cpu",     "cortex-a53",
+    "-serial",  "mon:stdio",
+    "-device",  "loader,file={img},addr=0x70000000,cpu-num=0",
+    "-m",       "size=2G",
+    "-nographic",
+    "-global",  "virtio-mmio.force-legacy=false",
+    "-device",  "virtio-net-device,netdev=o,mac=52:54:00:00:00:01",
+    "-netdev",  "dgram,id=o,local.type=inet,local.host=127.0.0.1,local.port=5010,remote.type=inet,remote.host=127.0.0.1,remote.port=5011",
+    "-device",  "virtio-net-device,netdev=i,mac=52:54:00:00:00:02",
+    "-netdev",  "dgram,id=i,local.type=inet,local.host=127.0.0.1,local.port=5020,remote.type=inet,remote.host=127.0.0.1,remote.port=5021",
+]
+
+[run.target]
+board    = "qemu_virt_aarch64"
+profile  = "debug"
+# eth_* <-> pass and pass <-> gpt are channel cycles; spec/ethernet.q decides
+# deadlock freedom instead.
+allow_wf2_cycles = true
+# sdk = "/path/to/microkit-sdk"   # optional — falls back to $MICROKIT_SDK
+# gcc = "/usr/bin/aarch64-gcc"    # optional — falls back to $GCC
+# ld  = "/usr/bin/aarch64-ld"     # optional — falls back to $LD
+# Downloads: https://github.com/seL4/microkit/releases (SDK),
+#            https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads (gcc/ld)
+
+[verify.model_checker]
+mode = "verifyta"
+# path = "/path/to/verifyta"      # optional — falls back to $VERIFYTA / PATH
+# args = []                       # optional extra flags
+
+# eth.h's contracts, which the model reads as the NIC's choice and a frame's
+# origin, proved on src/eth.c; timer.h's, and timer.c's own on its
+# conversions, on src/timer.c. -wp-rte: no runtime errors in those bodies
+# either. z3: the loop invariants and the conversions need an SMT prover.
+# Assumed: the virtio_net.c driver, which reaches the device through raw
+# addresses and volatile rings, and generic_timer.c, one system-register
+# access per function; WP models neither, and the proofs above use their
+# contracts as given.
+[[verify.code_verifier]]
+language = "c"
+args = ["-wp-rte", "-wp-prover", "z3", "-wp-timeout", "10"]
+assume = [
+    "virtio_net_up", "virtio_net_rx", "virtio_net_tx", "virtio_net_ack",
+    "virtio_net_init", "vq_install", "vq_carve", "scan", "barrier",
+    "gt_counter", "gt_freq", "gt_set_compare", "gt_enable",
+]

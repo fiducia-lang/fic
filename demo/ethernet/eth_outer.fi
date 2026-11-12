@@ -1,0 +1,53 @@
+// Outer NIC: every frame received goes to `pass`; every frame from `pass`
+// is transmitted.
+import "include/eth.h" as eth;
+
+// Mapping names match eth_inner's: one eth.c serves both PDs.
+Mapping vwin(virtio_window, 0x2_000_000, "rw", false);
+Mapping dma(outer_dma, 0x2_400_000, "rw", false);
+
+// Set by each poll: whether a frame was read.
+rx: bool;
+// What `o2p` sends: the frame, copied into the ring.
+frame: Frame;
+
+// nth=1: the outer NIC (first -device) is in the higher mmio slot.
+// The slot the NIC came up in, or negative if it did not.
+nic: int;
+
+evt setup: {
+    nic = eth.eth_setup(1, dma.paddr);
+    dbg("virtio-net slot ", nic);
+}
+
+evt handle_irq: eth.eth_clear_irq();
+
+evt poll: rx = eth.eth_poll();
+
+evt stage: frame = eth.eth_frame(ORIGIN_OUTER);
+
+evt send_frame.|f: Frame|: eth.eth_send_frame_value(f);
+
+@bind(microkit.init)
+proc Init() {
+    setup -> Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+        irq?79 -> HandleRx()
+     [] p2o?f -> send_frame.f -> Skip;
+    Notified();
+}
+
+proc HandleRx() {
+    handle_irq -> Skip;
+    Drain();
+    irq!79 -> Skip;
+}
+
+proc Drain() {
+    poll -> Skip;
+        [rx] stage -> o2p!frame -> Drain()
+     default Skip;
+}

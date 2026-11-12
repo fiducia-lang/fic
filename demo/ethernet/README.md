@@ -64,7 +64,7 @@ The case study is the same in every row: 4 PDs; 4 buffered one-way channels,
 |---|---|---|---|---|---|---|
 | 1 | 129 + 422 | 66 | 2.9 s | 50,032,709 | 283 s | 4.2 GB |
 | 2 | 129 + 422 | 66 | 2.9 s | 215,342,487 | 1,358 s | 17.5 GB |
-| 3 (as emitted) | 129 + 422 | 66 | 2.9 s | running | | |
+| 3 (as emitted) | 129 + 422 | 66 | 2.9 s | not finished: stopped at 4 h 14 min, 80,189,202 waiting | 13,032 s, stopped | 51.1 GB |
 
 - **SLOC**: 129 CoreFi (`ethernet.fis`, the four `.fi`) + 422 C: `eth.c`,
   `timer.c` and their headers (117, proved) and the assumed driver code,
@@ -75,8 +75,10 @@ The case study is the same in every row: 4 PDs; 4 buffered one-way channels,
 - **Proof time**: median of five runs (Frama-C on the four C files as
   `fire verify` runs it, WP cache off).
 - **States explored, model-checking time, peak memory**: deadlock freedom,
-  the only query checked; it holds, so its count is the whole state space.
-  CPU time, one run each: at these sizes, five runs were not repeated.
+  the only query checked. At caps 1 and 2 it holds, so the count is the whole
+  state space. CPU time, one run each: at these sizes, five runs were not
+  repeated. The cap-3 run was stopped unfinished (below), so it has no
+  verdict and no explored count, only what was still waiting.
 
 SLOC counts code lines (`scc` for the C, non-blank non-comment lines for the
 CoreFi): all the foreign code the case study runs, drivers included, with
@@ -109,19 +111,30 @@ with 48 GB:
 |---|---|---|---|---|
 | 1 | satisfied | 50,032,709 | 283 s | 4.2 GB |
 | 2 | satisfied | 215,342,487 | 1,358 s | 17.5 GB |
-| 3 (as emitted) | running, see below | | | |
+| 3 (as emitted) | not finished, see below | not reported | 13,032 s, stopped | 51.1 GB |
 
 Caps 1 and 2 are for scale only: the cap a project gets is fic's 3, and the
 case study is verified when cap 3 is.
 
 ### Status of the cap-3 run (2026-11-12)
 
-Running on the machine above since 13:09 AEDT, deadlock freedom only. At one
-hour it had spilled past the 48 GB of RAM into compressed memory and swap, so
-it slows from here; no verdict yet. From cap 1 to cap 2 the states grew 4.3×;
-at that rate cap 3 explores roughly 900 million states and needs roughly
-75 GB, an extrapolation, not a measurement. It is being repeated on a
-collaborator's larger machine.
+Not finished on the machine above. It ran deadlock freedom only, from 13:09
+to 17:23 AEDT (15,212 s wall clock), and was stopped once it was thrashing.
+
+- **Memory**: within an hour it had outgrown the 48 GB of RAM and spilled
+  into compressed memory and swap. At the end it held about 25 GB compressed
+  and 18 GB in swap, a peak footprint of 51.1 GB.
+- **Throughput**: about 175,000 states/s at first, about 30,000 at 1 h 40 min,
+  and 2,600–7,000 at the end, with verifyta getting a fifth of a core.
+- **CPU time**: 13,032 s, of which 8,519 s was system time, mostly paging.
+- **Progress**: 80,189,202 states were still waiting to be explored when it
+  was stopped. verifyta reports states explored only when a check finishes,
+  so this run has no explored count.
+
+From cap 1 to cap 2 the states grew 4.3×. At that rate cap 3 explores
+roughly 900 million states and needs roughly 75 GB, an extrapolation, not a
+measurement. At the rate it reached, that is days. Cap 3 is left to a
+collaborator's larger machine, with the settings below.
 
 ### Running the cap-3 check
 

@@ -72,7 +72,7 @@ medians of five runs.
 | Contracts proved | 6 functions, 47/47 goals, with `-wp-rte`; 4 assumed |
 | Proof time | 1.8 s (Frama-C on `timer.c` and `generic_timer.c` as `fire verify` runs it, WP cache off) |
 | Queries | 5/5 satisfied |
-| States explored | 17, the most on one query |
+| States explored | 13, by `A[] not deadlock`: it holds, so it visited the whole reachable state space (the leads-to query explores 17, its algorithm visiting some states more than once) |
 | Model-checking time | 0.10 s, `verifyta -u` on all of `spec/timer.q` |
 
 SLOC counts code lines (`scc` for the C, non-blank non-comment lines for the

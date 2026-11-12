@@ -32,6 +32,12 @@ fn builds_timer() {
     build_demo("timer");
 }
 
+/// Four PDs: buffered channels both ways, a `Sync` call, three IRQs.
+#[test]
+fn builds_ethernet() {
+    build_demo("ethernet");
+}
+
 /// The Pancake demo: each PD's ELF links a CakeML-compiled object, so this
 /// also needs `CAKE_ML`.
 #[test]

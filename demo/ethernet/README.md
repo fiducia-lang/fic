@@ -62,13 +62,13 @@ The case study is the same in every row: 4 PDs; 4 buffered one-way channels,
 
 | Model ring cap | SLOC | Contracts proved | Proof time | States explored | Model-checking time | Peak memory |
 |---|---|---|---|---|---|---|
-| 1 | 129 + 117 | 8 | 2.9 s | 50,032,709 | 283 s | 4.2 GB |
-| 2 | 129 + 117 | 8 | 2.9 s | 215,342,487 | 1,358 s | 17.5 GB |
-| 3 (as emitted) | 129 + 117 | 8 | 2.9 s | running | | |
+| 1 | 129 + 422 | 8 | 2.9 s | 50,032,709 | 283 s | 4.2 GB |
+| 2 | 129 + 422 | 8 | 2.9 s | 215,342,487 | 1,358 s | 17.5 GB |
+| 3 (as emitted) | 129 + 422 | 8 | 2.9 s | running | | |
 
-- **SLOC**: 129 CoreFi (`ethernet.fis`, the four `.fi`) + 117 C (`eth.c`,
-  `timer.c` and their headers); the assumed driver code, `virtio_net` and
-  `generic_timer`, is 305 more.
+- **SLOC**: 129 CoreFi (`ethernet.fis`, the four `.fi`) + 422 C: `eth.c`,
+  `timer.c` and their headers (117, proved) and the assumed driver code,
+  `virtio_net` and `generic_timer` with their headers (305).
 - **Contracts proved**: 8 functions, 66/66 goals, with `-wp-rte`; 13
   assumed; fic's 6 memory routines proved by fic. The contracts do not depend
   on the cap.
@@ -79,8 +79,9 @@ The case study is the same in every row: 4 PDs; 4 buffered one-way channels,
   CPU time, one run each: at these sizes, five runs were not repeated.
 
 SLOC counts code lines (`scc` for the C, non-blank non-comment lines for the
-CoreFi), with comments and contracts left out, as the paper counts the diode
-and the timer. `timer.c` is `demo/timer`'s with `timer_stop` added.
+CoreFi): all the foreign code the case study runs, drivers included, with
+comments, contracts and the code fic generates left out, as the paper's
+table counts every case study. `timer.c` is `demo/timer`'s with `timer_stop` added.
 
 Where the proofs sit in `eth.c`: its two contracts, in `eth.h`, are the ones
 the model uses, `eth_poll`'s choice and the origin `eth_frame` sets. Memory

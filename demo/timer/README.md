@@ -68,7 +68,7 @@ medians of five runs.
 | | |
 |---|---|
 | Components / channels | 1 PD, no channel, 1 IRQ |
-| SLOC | 31 CoreFi (`timer.fis`, `timer.fi`) + 69 C (`timer.c`, `timer.h`); the assumed register code, `generic_timer.c` and `.h`, is 31 more |
+| SLOC | 31 CoreFi (`timer.fis`, `timer.fi`) + 100 C: `timer.c` and `.h` (69, proved) and the assumed register code, `generic_timer.c` and `.h` (31) |
 | Contracts proved | 6 functions, 47/47 goals, with `-wp-rte`; 4 assumed |
 | Proof time | 1.8 s (Frama-C on `timer.c` and `generic_timer.c` as `fire verify` runs it, WP cache off) |
 | Queries | 5/5 satisfied |
@@ -76,7 +76,9 @@ medians of five runs.
 | Model-checking time | 0.10 s, `verifyta -u` on all of `spec/timer.q` |
 
 SLOC counts code lines (`scc` for the C, non-blank non-comment lines for the
-CoreFi), with comments and contracts left out, as the paper counts the diode.
+CoreFi): all the foreign code the case study runs, drivers included, with
+comments, contracts and the code fic generates left out, as the paper's
+table counts every case study.
 
 ## Differences from upstream
 

@@ -1,0 +1,223 @@
+typedef struct {
+    int len;
+    int origin;
+} Frame;
+const int ORIGIN_OUTER = 1;
+const int ORIGIN_INNER = 2;
+const int PERIOD_MS = 1000;
+typedef struct {
+    int[0, 3] length;
+    bool signalled;
+    int[1, 3] capacity;
+} queue;
+queue q_o2p = { 0, false, 3 };
+bool pend_o2p;
+Frame q_o2p_val[3];
+queue q_p2o = { 0, false, 3 };
+bool pend_p2o;
+Frame q_p2o_val[3];
+queue q_i2p = { 0, false, 3 };
+bool pend_i2p;
+Frame q_i2p_val[3];
+queue q_p2i = { 0, false, 3 };
+bool pend_p2i;
+Frame q_p2i_val[3];
+int arm_val;
+chan ret_gpt;
+bool irq_30_pend;
+bool irq_30_masked;
+bool irq_78_pend;
+bool irq_78_masked;
+bool irq_79_pend;
+bool irq_79_masked;
+chan arm;
+chan fired_send;
+chan fired_recv;
+
+process EthOuter() {
+bool rx = false;
+Frame frame = { 0, 0 };
+int nic = 0;
+Frame f = { 0, 0 };
+void ffi_eth_frame(int origin) {
+}
+void ffi_eth_poll() {
+}
+void setup() {
+    nic = /* eth_setup() */ 0;
+}
+void handle_irq() {
+    // eth_clear_irq();
+}
+void poll(int fic_r0) {
+    rx = fic_r0;
+}
+void stage() {
+    {
+        // frame = eth_frame(): opaque, left unchanged but for its contract's fields
+        (frame).origin = ORIGIN_OUTER;
+    }
+}
+void send_frame(Frame f) {
+    // eth_send_frame_value();
+}
+bool awake = false;
+state Init, init_exit, Notified, Exit, HandleRx, Drain, L4, L5, L6, L7;
+commit Init, init_exit;
+urgent Notified, Exit, HandleRx, Drain, L4, L5, L6, L7;
+init Init;
+trans
+    Init -> init_exit { assign setup(); },
+    init_exit -> Notified { },
+    Notified -> HandleRx { guard irq_79_pend; assign irq_79_pend = false, awake = true; },
+    HandleRx -> Drain { assign handle_irq(); },
+    Drain -> L5 { select fic_r0 : int[0, 1]; guard (((fic_r0) == (0)) || ((fic_r0) == (1))); assign poll(fic_r0); },
+    L5 -> L6 { guard rx; assign stage(); },
+    L6 -> Drain { guard q_o2p.length < q_o2p.capacity; assign q_o2p_val[q_o2p.length] = frame, q_o2p.length = q_o2p.length + 1, pend_o2p = pend_o2p || !q_o2p.signalled, q_o2p.signalled = true; },
+    L6 -> Drain { guard q_o2p.length == q_o2p.capacity; },
+    L5 -> L4 { guard !(((rx) && (true)) || (false)); },
+    L4 -> Notified { assign irq_79_masked = false; },
+    Notified -> L7 { guard awake && q_p2o.length > 0; assign f = q_p2o_val[0], q_p2o_val[0] = q_p2o_val[1], q_p2o_val[1] = q_p2o_val[2], q_p2o.length = q_p2o.length - 1; },
+    L7 -> Notified { assign send_frame(f); },
+    Notified -> Notified { guard awake && !(q_p2o.length > 0); assign awake = false, q_p2o.signalled = false; },
+    Notified -> Notified { guard !awake && (pend_p2o); assign awake = true, pend_p2o = false; },
+    Exit -> Notified { };
+}
+
+process EthInner() {
+bool rx = false;
+Frame frame = { 0, 0 };
+int nic = 0;
+Frame f = { 0, 0 };
+void ffi_eth_frame(int origin) {
+}
+void ffi_eth_poll() {
+}
+void setup() {
+    nic = /* eth_setup() */ 0;
+}
+void handle_irq() {
+    // eth_clear_irq();
+}
+void poll(int fic_r0) {
+    rx = fic_r0;
+}
+void stage() {
+    {
+        // frame = eth_frame(): opaque, left unchanged but for its contract's fields
+        (frame).origin = ORIGIN_INNER;
+    }
+}
+void send_frame(Frame f) {
+    // eth_send_frame_value();
+}
+bool awake = false;
+state Init, init_exit, Notified, Exit, HandleRx, Drain, L4, L5, L6, L7;
+commit Init, init_exit;
+urgent Notified, Exit, HandleRx, Drain, L4, L5, L6, L7;
+init Init;
+trans
+    Init -> init_exit { assign setup(); },
+    init_exit -> Notified { },
+    Notified -> HandleRx { guard irq_78_pend; assign irq_78_pend = false, awake = true; },
+    HandleRx -> Drain { assign handle_irq(); },
+    Drain -> L5 { select fic_r0 : int[0, 1]; guard (((fic_r0) == (0)) || ((fic_r0) == (1))); assign poll(fic_r0); },
+    L5 -> L6 { guard rx; assign stage(); },
+    L6 -> Drain { guard q_i2p.length < q_i2p.capacity; assign q_i2p_val[q_i2p.length] = frame, q_i2p.length = q_i2p.length + 1, pend_i2p = pend_i2p || !q_i2p.signalled, q_i2p.signalled = true; },
+    L6 -> Drain { guard q_i2p.length == q_i2p.capacity; },
+    L5 -> L4 { guard !(((rx) && (true)) || (false)); },
+    L4 -> Notified { assign irq_78_masked = false; },
+    Notified -> L7 { guard awake && q_p2i.length > 0; assign f = q_p2i_val[0], q_p2i_val[0] = q_p2i_val[1], q_p2i_val[1] = q_p2i_val[2], q_p2i.length = q_p2i.length - 1; },
+    L7 -> Notified { assign send_frame(f); },
+    Notified -> Notified { guard awake && !(q_p2i.length > 0); assign awake = false, q_p2i.signalled = false; },
+    Notified -> Notified { guard !awake && (pend_p2i); assign awake = true, pend_p2i = false; },
+    Exit -> Notified { };
+}
+
+process Pass() {
+Frame f = { 0, 0 };
+bool awake = false;
+state Init, init_exit, Notified, Exit, L2, L3, L4, call_arm;
+commit Init, init_exit;
+urgent Notified, Exit, L2, L3, L4, call_arm;
+init Init;
+trans
+    Init -> init_exit { },
+    init_exit -> Notified { },
+    Notified -> L2 { guard awake && q_o2p.length > 0; assign f = q_o2p_val[0], q_o2p_val[0] = q_o2p_val[1], q_o2p_val[1] = q_o2p_val[2], q_o2p.length = q_o2p.length - 1; },
+    L2 -> Notified { guard q_p2i.length < q_p2i.capacity; assign q_p2i_val[q_p2i.length] = f, q_p2i.length = q_p2i.length + 1, pend_p2i = pend_p2i || !q_p2i.signalled, q_p2i.signalled = true; },
+    L2 -> Notified { guard q_p2i.length == q_p2i.capacity; },
+    Notified -> L3 { guard awake && q_i2p.length > 0; assign f = q_i2p_val[0], q_i2p_val[0] = q_i2p_val[1], q_i2p_val[1] = q_i2p_val[2], q_i2p.length = q_i2p.length - 1; },
+    L3 -> Notified { guard q_p2o.length < q_p2o.capacity; assign q_p2o_val[q_p2o.length] = f, q_p2o.length = q_p2o.length + 1, pend_p2o = pend_p2o || !q_p2o.signalled, q_p2o.signalled = true; },
+    L3 -> Notified { guard q_p2o.length == q_p2o.capacity; },
+    Notified -> L4 { sync fired_recv?; assign awake = true; },
+    L4 -> call_arm { sync arm!; assign arm_val = PERIOD_MS; },
+    call_arm -> Notified { sync ret_gpt?; },
+    Notified -> Notified { guard awake && !(q_o2p.length > 0) && !(q_i2p.length > 0); assign awake = false, q_i2p.signalled = false, q_o2p.signalled = false; },
+    Notified -> Notified { guard !awake && (pend_o2p || pend_i2p); assign awake = true, pend_o2p = false, pend_i2p = false; },
+    Exit -> Notified { };
+}
+
+process Gpt() {
+bool up = false;
+int now = 0;
+int ms = 0;
+void ffi_timer_init() {
+}
+void ffi_timer_rearm(int period_ms) {
+    assert((period_ms) > (0));
+}
+void setup(int fic_r0) {
+    up = fic_r0;
+}
+void expire() {
+    now = /* timer_now_ns() */ 0;
+    // timer_stop();
+}
+void set(int ms) {
+    ffi_timer_rearm(ms);
+}
+int prot_from = 0;
+state Init, init_exit, init_L2, Notified, Exit, L2, L3, L4, Serve, protected_exit, protected_L2;
+commit Init, init_exit, init_L2;
+urgent Notified, Exit, L2, L3, L4, Serve, protected_exit, protected_L2;
+init Init;
+trans
+    Init -> init_L2 { select fic_r0 : int[0, 1]; guard (((fic_r0) == (0)) || ((fic_r0) == (1))); assign setup(fic_r0); },
+    init_L2 -> init_exit { sync fired_send!; },
+    init_exit -> Notified { },
+    Notified -> L2 { guard irq_30_pend; assign irq_30_pend = false; },
+    L2 -> L3 { assign expire(); },
+    L3 -> L4 { sync fired_send!; },
+    L4 -> Notified { assign irq_30_masked = false; },
+    Exit -> Notified { },
+    protected_L2 -> Serve { assign set(ms); },
+    protected_exit -> Serve { },
+    Notified -> protected_L2 { sync arm?; assign ms = arm_val, prot_from = 0; },
+    Serve -> Notified { guard prot_from == 0; sync ret_gpt!; };
+}
+
+process ChannelAutogen() {
+bool fired_rx;
+state Init;
+init Init;
+trans
+    Init -> Init { sync fired_send?; assign fired_rx := 1; },
+    Init -> Init { guard fired_rx; sync fired_recv!; assign fired_rx := 0; };
+}
+
+process Environment() {
+state Idle;
+init Idle;
+trans
+    Idle -> Idle { guard !irq_30_masked; assign irq_30_pend = true, irq_30_masked = true; },
+    Idle -> Idle { guard !irq_78_masked; assign irq_78_pend = true, irq_78_masked = true; },
+    Idle -> Idle { guard !irq_79_masked; assign irq_79_pend = true, irq_79_masked = true; };
+}
+
+eth_outer = EthOuter();
+eth_inner = EthInner();
+pass = Pass();
+gpt = Gpt();
+environment = Environment();
+system eth_outer, eth_inner, pass, gpt, ChannelAutogen, environment;

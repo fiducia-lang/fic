@@ -1,0 +1,54 @@
+// Ethernet: two NICs joined through `pass`, which forwards frames both
+// ways and keeps a periodic timeout on `gpt`. Microkit's `example/ethernet`,
+// on QEMU virt's virtio-net and Arm generic timer.
+
+// A frame crosses by copy, as the channels' value; `data` holds a
+// virtio-net buffer (`VIRTIO_NET_BUF_SIZE`).
+struct Frame {
+    len: uint16;
+    // The NIC the frame came in on (ORIGIN_*), which the model tracks; the
+    // bytes stay in the C.
+    origin: uint8;
+    data: uint8[2048];
+}
+
+// A frame's origin. Neither is 0, so a zeroed frame has no origin.
+const ORIGIN_OUTER: uint8 = 1;
+const ORIGIN_INNER: uint8 = 2;
+
+// pass's timeout, in milliseconds.
+const PERIOD_MS: uint64 = 1000;
+
+// The four rings, one per direction and NIC (upstream's eth_*_input/output).
+MemoryRegion outer_in(0x200000, 0x200000);
+MemoryRegion outer_out(0x200000, 0x200000);
+MemoryRegion inner_in(0x200000, 0x200000);
+MemoryRegion inner_out(0x200000, 0x200000);
+
+// One 4 KiB page of QEMU virt's virtio-mmio slots 24..31, where both NICs
+// sit; each eth PD binds a different device in it.
+MemoryRegion virtio_window(0x1000, 0x1000, 0xa003000);
+
+// Virtio rings + buffers; physically contiguous, paddr patched by the tool.
+MemoryRegion outer_dma(0x200000, 0x200000);
+MemoryRegion inner_dma(0x200000, 0x200000);
+
+// IRQ = 48 + mmio slot: QEMU puts the first -device in slot 31 (IRQ 79), the
+// second in slot 30 (IRQ 78). IRQ 30: the generic timer's EL1 physical
+// timer. Priorities as upstream's.
+ProtectionDomain eth_outer(99, 79);
+ProtectionDomain eth_inner(98, 78);
+ProtectionDomain pass(100);
+ProtectionDomain gpt(254, 30);
+
+Chan o2p = eth_outer --> pass via outer_in<Frame>;
+Chan p2o = pass --> eth_outer via outer_out<Frame>;
+Chan i2p = eth_inner --> pass via inner_in<Frame>;
+Chan p2i = pass --> eth_inner via inner_out<Frame>;
+
+// pass sets its timeout by protected procedure call (upstream's label 1);
+// gpt notifies it when the timeout expires.
+Sync Chan<uint64> arm = pass --> gpt;
+Chan fired = gpt --> pass;
+
+System = eth_outer ||| eth_inner ||| pass ||| gpt;

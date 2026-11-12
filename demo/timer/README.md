@@ -69,7 +69,7 @@ medians of five runs.
 |---|---|
 | Components / channels | 1 PD, no channel, 1 IRQ |
 | SLOC | 31 CoreFi (`timer.fis`, `timer.fi`) + 100 C: `timer.c` and `.h` (69, proved) and the assumed register code, `generic_timer.c` and `.h` (31) |
-| Contracts proved | 6 functions, 47/47 goals, with `-wp-rte`; 4 assumed |
+| Goals proved | 47/47, with `-wp-rte`, over 6 contracted functions; 4 functions assumed |
 | Proof time | 1.8 s (Frama-C on `timer.c` and `generic_timer.c` as `fire verify` runs it, WP cache off) |
 | Queries | 5/5 satisfied |
 | States explored | 13, by `A[] not deadlock`: it holds, so it visited the whole reachable state space (the leads-to query explores 17, its algorithm visiting some states more than once) |

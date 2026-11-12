@@ -60,17 +60,17 @@ One row per ring cap in the model, as the paper's table would list them.
 The case study is the same in every row: 4 PDs; 4 buffered one-way channels,
 1 synchronous, 1 signalling; 3 IRQs. Only the model checking differs.
 
-| Model ring cap | SLOC | Contracts proved | Proof time | States explored | Model-checking time | Peak memory |
+| Model ring cap | SLOC | Goals proved | Proof time | States explored | Model-checking time | Peak memory |
 |---|---|---|---|---|---|---|
-| 1 | 129 + 422 | 8 | 2.9 s | 50,032,709 | 283 s | 4.2 GB |
-| 2 | 129 + 422 | 8 | 2.9 s | 215,342,487 | 1,358 s | 17.5 GB |
-| 3 (as emitted) | 129 + 422 | 8 | 2.9 s | running | | |
+| 1 | 129 + 422 | 66 | 2.9 s | 50,032,709 | 283 s | 4.2 GB |
+| 2 | 129 + 422 | 66 | 2.9 s | 215,342,487 | 1,358 s | 17.5 GB |
+| 3 (as emitted) | 129 + 422 | 66 | 2.9 s | running | | |
 
 - **SLOC**: 129 CoreFi (`ethernet.fis`, the four `.fi`) + 422 C: `eth.c`,
   `timer.c` and their headers (117, proved) and the assumed driver code,
   `virtio_net` and `generic_timer` with their headers (305).
-- **Contracts proved**: 8 functions, 66/66 goals, with `-wp-rte`; 13
-  assumed; fic's 6 memory routines proved by fic. The contracts do not depend
+- **Goals proved**: 66/66, with `-wp-rte`, over 8 contracted functions; 13
+  functions assumed; fic's 6 memory routines proved by fic. The contracts do not depend
   on the cap.
 - **Proof time**: median of five runs (Frama-C on the four C files as
   `fire verify` runs it, WP cache off).

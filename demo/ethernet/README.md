@@ -68,19 +68,60 @@ with 48 GB:
 |---|---|---|---|---|
 | 1 | satisfied | 50,032,709 | 283 s | 4.2 GB |
 | 2 | satisfied | 215,342,487 | 1,358 s | 17.5 GB |
-| 3 (as emitted) | not yet known | | | |
+| 3 (as emitted) | running, see below | | | |
 
-`model/ethernet.xta` is the model as `fire build --target=xta` emits it, at
-cap 3, so the cap-3 run can be repeated on a machine with more memory without
-building the demo:
+Caps 1 and 2 are for scale only: the cap a project gets is fic's 3, and the
+case study is verified when cap 3 is.
+
+### Status of the cap-3 run (2026-11-12)
+
+Running on the machine above since 13:09 AEDT, deadlock freedom only. At one
+hour it had spilled past the 48 GB of RAM into compressed memory and swap, so
+it slows from here; no verdict yet. From cap 1 to cap 2 the states grew 4.3×;
+at that rate cap 3 explores roughly 900 million states and needs roughly
+75 GB, an extrapolation, not a measurement. It is being repeated on a
+collaborator's larger machine.
+
+### Running the cap-3 check
+
+`model/ethernet.xta` is the model exactly as `fire build --target=xta
+demo/ethernet/` emits it (ring cap 3), so it can be checked without building
+the demo or installing fic:
 
 ```
 verifyta -u demo/ethernet/model/ethernet.xta demo/ethernet/spec/ethernet.q
 ```
 
-`-u` prints the state counts. Keep verifyta's default space optimisation
-(`-S 1`): `-S 2` stores fewer states and re-explores some, so its counts do not
-compare with the table above.
+or, from a fic checkout with the toolchain, `fire build --target=xta
+demo/ethernet/ && fire verify demo/ethernet/`, which emits the same model and
+runs the same query, after proving the contracts.
+
+The settings, and why:
+
+- **UPPAAL 5.0.0** (`verifyta`, academic licence), the version used for every
+  number above.
+- **`-u`**: prints the summary, including *states explored*, the number we
+  compare across caps.
+- **Default options otherwise**, in particular the default space
+  optimisation `-S 1` (conservative) and breadth-first search. Under `-S 1`
+  states stored and explored nearly agree (cap 2: 215,342,420 and
+  215,342,487), so explored is the state space. `-S 2` (aggressive) saves
+  memory by storing fewer states and re-exploring others, so its counts are
+  not the state space and do not compare with the table.
+- **One query, `A[] not deadlock`**: the others would each explore the space
+  again; they wait in `unchecked.q`.
+- **No time limit.** Memory is what limits it: give it as much RAM as
+  possible, and enough free disk for swap. Run it with nothing else heavy,
+  and record states explored, CPU time and peak memory (`/usr/bin/time -l` on
+  macOS, `/usr/bin/time -v` on Linux) whatever the outcome; a run that stops
+  short is also a result: how far it got.
+
+What the model contains (fire's emission, unchanged): each ring is a queue of
+at most 3 frames, a frame being its length and the network it came in on (its
+bytes stay in the C); the environment raises each of the three IRQs for ever,
+masked until its PD acks it; `eth_poll`'s contract makes every poll a choice
+of frame or none, so a driver may drain any number of frames per interrupt.
+Those choices are what multiply the states.
 
 ## Differences from upstream
 

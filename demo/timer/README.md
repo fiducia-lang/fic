@@ -59,6 +59,25 @@ outcomes of `timer_init` are explored, that every interrupt is handled (the
 PD re-arms before it takes another) and that none is lost (back at its head,
 the PD has acked every interrupt it took).
 
+## Verification results
+
+Measured as in the fic-v2 paper's evaluation table, on an Apple M4 Pro
+(48 GB), fic 2.80.0, Frama-C 33.0 (WP, Z3 4.16.0), UPPAAL 5.0.0; times are
+medians of five runs.
+
+| | |
+|---|---|
+| Components / channels | 1 PD, no channel, 1 IRQ |
+| SLOC | 31 CoreFi (`timer.fis`, `timer.fi`) + 69 C (`timer.c`, `timer.h`); the assumed register code, `generic_timer.c` and `.h`, is 31 more |
+| Contracts proved | 6 functions, 47/47 goals, with `-wp-rte`; 4 assumed |
+| Proof time | 1.8 s (Frama-C on `timer.c` and `generic_timer.c` as `fire verify` runs it, WP cache off) |
+| Queries | 5/5 satisfied |
+| States explored | 17, the most on one query |
+| Model-checking time | 0.10 s, `verifyta -u` on all of `spec/timer.q` |
+
+SLOC counts code lines (`scc` for the C, non-blank non-comment lines for the
+CoreFi), with comments and contracts left out, as the paper counts the diode.
+
 ## Differences from upstream
 
 - The device: the Arm generic timer, not the Amlogic one, which QEMU `virt`

@@ -144,6 +144,27 @@ AArch64 now, and it matches Fiducia's own division of labour — the process
 algebra *is* the loop, and foreign code only computes. This demo assumes
 the second shape.
 
+## Verification results
+
+Measured as in the fic-v2 paper's evaluation table, on an Apple M4 Pro
+(48 GB), fic 2.80.0, pancake2viper (Viper, Silicon), UPPAAL 5.0.0; times are medians of five runs.
+
+| | |
+|---|---|
+| Components / channels | 2 PDs; 1 bidirectional |
+| SLOC | 29 CoreFi (`pingpongpan.fis`, `ping.fi`, `pong.fi`) + 7 Pancake (`pingpong.pnk`) |
+| Contracts proved | 2 of 2 functions. Viper reports no goal count: WP splits a contract into goals, one per possible runtime error among them, while Viper verifies each function against its contract as a whole |
+| Proof time | 2.5 s (pancake2viper as `fire verify` runs it) |
+| Queries | 5/5 satisfied |
+| States explored | 35 |
+| Model-checking time | 0.09 s, `verifyta -u` on all of `spec/pingpongpan.q` |
+
+SLOC counts code lines (`scc` for the C, non-blank non-comment lines for the
+CoreFi, and for the Pancake): all the foreign code the case study runs, drivers included, with
+comments, contracts and the code fic generates left out, as the paper's table
+counts every case study. States explored is the count of `A[] (deadlock imply ping.rounds == ROUNDS)`, the deadlock query of a rally that ends, which holds, so
+it visited the whole reachable state space.
+
 ## Limitations and next steps
 
 - Only a deterministic `ensures retval == E` gives a value fic can extract.

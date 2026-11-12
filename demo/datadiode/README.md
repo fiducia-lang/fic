@@ -144,3 +144,24 @@ Each step logs one line, printed by `dbg` in the `.fi` programs:
 
 `dd: pass` lines only ever flow o2d → d2i; nothing on the inner side sends
 toward the outer side — exactly the one-way guarantee Fiducia enforces.
+
+## Verification results
+
+Measured as in the fic-v2 paper's evaluation table, on an Apple M4 Pro
+(48 GB), fic 2.80.0, Frama-C 33.0 (WP, Z3 4.16.0), UPPAAL 5.0.0; times are medians of five runs.
+
+| | |
+|---|---|
+| Components / channels | 3 PDs; 2 buffered one-way; 2 IRQs |
+| SLOC | 119 CoreFi (`datadiode.fis`, the three `.fi`) + 489 C: `eth.c`, `util.c` and their headers (215, proved) and the assumed virtio-net driver, `virtio_net.c` and `.h` (274) |
+| Goals proved | 110/110, with `-wp-rte`, over 9 contracted functions; 9 functions assumed; fic's 6 memory routines proved by fic |
+| Proof time | 3.1 s (Frama-C on `eth.c`, `util.c` and `virtio_net.c` as `fire verify` runs it, WP cache off) |
+| Queries | 7/7 satisfied |
+| States explored | 289,555 |
+| Model-checking time | 4.5 s, `verifyta -u` on all of `spec/datadiode.q` |
+
+SLOC counts code lines (`scc` for the C, non-blank non-comment lines for the
+CoreFi): all the foreign code the case study runs, drivers included, with
+comments, contracts and the code fic generates left out, as the paper's table
+counts every case study. States explored is the count of `A[] not deadlock`, which holds, so
+it visited the whole reachable state space.

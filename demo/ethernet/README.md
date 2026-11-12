@@ -53,8 +53,10 @@ its length clamped to its buffer) and `timer.c` (as in `demo/timer`, plus
 
 ## Verification results
 
-Measured as in the fic-v2 paper's evaluation table, on an Apple M4 Pro
-(48 GB), fic 2.80.0, Frama-C 33.0 (WP, Z3 4.16.0), UPPAAL 5.0.0.
+Measured as in the fic-v2 paper's evaluation table, with fic 2.80.0. The
+contracts: Frama-C 33.0 (WP, Z3 4.16.0) on an Apple M4 Pro (48 GB). The model
+checking: verifyta on a 64-core workstation with 1007 GiB of RAM
+([below](#the-machine)).
 
 One row per ring cap in the model, as the paper's table would list them.
 The case study is the same in every row: 4 PDs; 4 buffered one-way channels,
@@ -62,9 +64,9 @@ The case study is the same in every row: 4 PDs; 4 buffered one-way channels,
 
 | Model ring cap | SLOC | Goals proved | Proof time | States explored | Model-checking time | Peak memory |
 |---|---|---|---|---|---|---|
-| 1 | 129 + 422 | 66 | 2.9 s | 50,032,709 | 283 s | 4.2 GB |
-| 2 | 129 + 422 | 66 | 2.9 s | 215,342,487 | 1,358 s | 17.5 GB |
-| 3 (as emitted) | 129 + 422 | 66 | 2.9 s | not finished: stopped at 4 h 14 min, 80,189,202 waiting | 13,032 s, stopped | 51.1 GB |
+| 1 | 129 + 422 | 66 | 2.9 s | 50,032,709 | 321 s | 4.6 GiB |
+| 2 | 129 + 422 | 66 | 2.9 s | 215,342,487 | 1,461 s | 19.6 GiB |
+| 3 (as emitted) | 129 + 422 | 66 | 2.9 s | 4,106,491,705 | 29,537 s | 351 GiB |
 
 - **SLOC**: 129 CoreFi (`ethernet.fis`, the four `.fi`) + 422 C: `eth.c`,
   `timer.c` and their headers (117, proved) and the assumed driver code,
@@ -75,10 +77,9 @@ The case study is the same in every row: 4 PDs; 4 buffered one-way channels,
 - **Proof time**: median of five runs (Frama-C on the four C files as
   `fire verify` runs it, WP cache off).
 - **States explored, model-checking time, peak memory**: deadlock freedom,
-  the only query checked. At caps 1 and 2 it holds, so the count is the whole
-  state space. CPU time, one run each: at these sizes, five runs were not
-  repeated. The cap-3 run was stopped unfinished (below), so it has no
-  verdict and no explored count, only what was still waiting.
+  the only query checked. The check ran to the end at every cap, so the
+  count is the whole state space. CPU time and peak resident memory, one
+  run each.
 
 SLOC counts code lines (`scc` for the C, non-blank non-comment lines for the
 CoreFi): all the foreign code the case study runs, drivers included, with
@@ -94,7 +95,7 @@ only inside the frame's buffer whatever length the sender wrote, and
 is transmitted rests on the assumed driver, whose contracts do not model the
 device.
 
-## Verification status: deadlock freedom only, and only at a reduced cap
+## Verification status: deadlock freedom only
 
 `spec/ethernet.q` holds one query, `A[] not deadlock`. The others (a frame
 crosses each way, no lost wake-up on each ring, no reflection, the timeout
@@ -102,39 +103,37 @@ call) are in `unchecked.q`, outside `spec/`, because the state space is too
 large to check them.
 
 fic's model caps each ring at 3 values (`xta_backend::queue::MODEL_CAPACITY`;
-these rings hold about a thousand frames). Deadlock freedom, on copies of the
-emitted model with only that cap lowered (each queue's initialiser
-`{ 0, false, 3 }`), with verifyta 5.0's default options on an Apple M4 Pro
-with 48 GB:
+these rings hold about a thousand frames). Deadlock freedom at that cap, and
+on copies of the emitted model with only the cap lowered (each queue's
+initialiser `{ 0, false, 3 }`), with verifyta's default options:
 
-| Model ring cap | Result | States explored | CPU time | Peak memory |
-|---|---|---|---|---|
-| 1 | satisfied | 50,032,709 | 283 s | 4.2 GB |
-| 2 | satisfied | 215,342,487 | 1,358 s | 17.5 GB |
-| 3 (as emitted) | not finished, see below | not reported | 13,032 s, stopped | 51.1 GB |
+| Model ring cap | Result | States explored | Wall time | CPU time | Peak resident memory |
+|---|---|---|---|---|---|
+| 1 | satisfied | 50,032,709 | 337 s | 321 s | 4.6 GiB |
+| 2 | satisfied | 215,342,487 | 1,544 s | 1,461 s | 19.6 GiB |
+| 3 (as emitted) | satisfied | 4,106,491,705 | 8 h 51 min | 8 h 12 min (29,537 s) | 351 GiB (376 GB) |
 
-Caps 1 and 2 are for scale only: the cap a project gets is fic's 3, and the
-case study is verified when cap 3 is.
+Caps 1 and 2 are for scale only: the cap a project gets is fic's 3. The
+states grow 4.3× from cap 1 to cap 2 and 19× from cap 2 to cap 3.
 
-### Status of the cap-3 run (2026-11-12)
+### The machine
 
-Not finished on the machine above. It ran deadlock freedom only, from 13:09
-to 17:23 AEDT (15,212 s wall clock), and was stopped once it was thrashing.
+| Item | Spec |
+|---|---|
+| Board | Gigabyte W771-Z00 (workstation, ASPEED BMC graphics only, no GPU) |
+| CPU | AMD Ryzen Threadripper PRO 3995WX, 64 cores / 128 threads, 1 socket, up to 4.31 GHz |
+| Caches | L1d 2 MiB, L2 32 MiB, L3 256 MiB (16 × 16 MiB) |
+| NUMA | 2 nodes, 516 GB each |
+| RAM | 1,056,644,380 kB = 1007 GiB usable, swap 0, transparent hugepages "always" |
+| OS | Debian forky/sid, kernel 7.2.11+deb14-amd64, gcc 16.2.0 |
+| Root disk | Samsung PM9A3 1.9 TB NVMe, 1.6 TB free |
+| Scratch | two Dell PM1725 3.2 TB NVMe in md RAID, LVM thin pool, `/scratch` 1 TB xfs local |
+| Other storage | 1.7 TB MegaRAID 9364-8i volume; `/tmp` is tmpfs in RAM |
+| Home | NFS v4, 5.8 TB share, 3.7 TB free |
 
-- **Memory**: within an hour it had outgrown the 48 GB of RAM and spilled
-  into compressed memory and swap. At the end it held about 25 GB compressed
-  and 18 GB in swap, a peak footprint of 51.1 GB.
-- **Throughput**: about 175,000 states/s at first, about 30,000 at 1 h 40 min,
-  and 2,600–7,000 at the end, with verifyta getting a fifth of a core.
-- **CPU time**: 13,032 s, of which 8,519 s was system time, mostly paging.
-- **Progress**: 80,189,202 states were still waiting to be explored when it
-  was stopped. verifyta reports states explored only when a check finishes,
-  so this run has no explored count.
-
-From cap 1 to cap 2 the states grew 4.3×. At that rate cap 3 explores
-roughly 900 million states and needs roughly 75 GB, an extrapolation, not a
-measurement. At the rate it reached, that is days. Cap 3 is left to a
-collaborator's larger machine, with the settings below.
+On an Apple M4 Pro with 48 GB, caps 1 and 2 give the same counts (283 s and
+4.2 GB; 1,358 s and 17.5 GB), and cap 3 does not finish: stopped at 4 h 14 min,
+thrashing, at 51.1 GB.
 
 ### Running the cap-3 check
 
@@ -164,11 +163,9 @@ The settings, and why:
   not the state space and do not compare with the table.
 - **One query, `A[] not deadlock`**: the others would each explore the space
   again; they wait in `unchecked.q`.
-- **No time limit.** Memory is what limits it: give it as much RAM as
-  possible, and enough free disk for swap. Run it with nothing else heavy,
-  and record states explored, CPU time and peak memory (`/usr/bin/time -l` on
-  macOS, `/usr/bin/time -v` on Linux) whatever the outcome; a run that stops
-  short is also a result: how far it got.
+- **No time limit.** Memory is what limits it: cap 3 needs 351 GiB. Record
+  states explored, CPU time and peak memory (`/usr/bin/time -l` on macOS,
+  `/usr/bin/time -v` on Linux).
 
 What the model contains (fire's emission, unchanged): each ring is a queue of
 at most 3 frames, a frame being its length and the network it came in on (its

@@ -418,11 +418,10 @@ fn the_head_receives_once_per_channel() {
         ("c? -> Skip [] H();", "`c?`"),
     ] {
         let found = at_head(body);
-        assert_eq!(found.len(), 1, "{body}: {found:?}");
-        assert!(
-            found[0].contains(&format!(
-                "two branches of the notified head receive on {on}"
-            )),
+        let twice = format!("two branches of the notified head receive on {on}");
+        assert_eq!(
+            found.iter().filter(|m| m.contains(&twice)).count(),
+            1,
             "{body}: {found:?}"
         );
     }
@@ -433,6 +432,88 @@ fn the_head_receives_once_per_channel() {
     ] {
         assert_eq!(at_head(body), Vec::<String>::new(), "{body}");
     }
+}
+
+/// A branch of the head that is a call merges the called process's
+/// receives into the head, but a branch of a choice begins with an event or
+/// a guard (`choicesLead`).
+#[test]
+fn a_call_as_a_branch_of_the_head_is_found() {
+    let found = at_head("c? -> Skip [] H();");
+    assert!(
+        found
+            .iter()
+            .any(|m| m.contains("a branch of the head that is a call")),
+        "{found:?}"
+    );
+    // A call that is the whole head is not a branch.
+    assert_eq!(at_head("H();"), Vec::<String>::new());
+}
+
+/// A choice after a `;` in a guarded branch is checked on its own guards,
+/// in every state, not only where the enclosing guard holds.
+#[test]
+fn a_choice_in_a_guarded_branch_is_checked_on_its_own_guards() {
+    let nested = |inner: &str| {
+        findings(&format!(
+            "[b] (({inner}) ; poll -> Skip) [] [!b] fwd -> Skip;"
+        ))
+    };
+    // Apart where `b` holds, both enabled when `g` and not `b`.
+    let found = nested("[g] a -> Skip [] [!g || !b] e -> Skip");
+    assert!(
+        found
+            .iter()
+            .any(|m| m.contains("two branches can both be enabled")),
+        "{found:?}"
+    );
+    // Exhaustive where `b` holds, none enabled when `g` and not `b`.
+    let found = nested("[g && b] a -> Skip [] [!g] e -> Skip");
+    assert!(
+        found.iter().any(|m| m.contains("no branch is enabled")),
+        "{found:?}"
+    );
+    assert_eq!(
+        nested("[g] a -> Skip [] [!g] e -> Skip"),
+        Vec::<String>::new()
+    );
+    // Nested directly, with no `;` between, the two are one choice.
+    assert_eq!(
+        findings("[b] ([g] a -> Skip [] [!g] e -> Skip) [] [!b] fwd -> Skip;"),
+        Vec::<String>::new()
+    );
+}
+
+/// A call as a branch off the head is a branch with no guard.
+#[test]
+fn a_call_as_an_unguarded_branch_is_found() {
+    let found = messages(&format!(
+        "{INIT}@bind(microkit.notified) proc Notified() {{ c? -> T(); }}\n\
+         proc T() {{ [g] a -> Skip [] S(); }}\nproc S() {{ e -> Skip; }}\n{DECLS}"
+    ));
+    assert!(
+        found.iter().any(|m| m.contains("a branch with no guard")),
+        "{found:?}"
+    );
+}
+
+/// Two receives on different channels are apart whatever their guards; off
+/// the head they are still receives outside it.
+#[test]
+fn receives_on_different_channels_are_apart() {
+    let found = findings("[g] c? -> Skip [] [g] d? -> Skip [] [!g] a -> Skip;");
+    assert!(
+        !found.iter().any(|m| m.contains("can both be enabled")),
+        "{found:?}"
+    );
+    assert_eq!(
+        found
+            .iter()
+            .filter(|m| m.contains("outside the head of the notified body"))
+            .count(),
+        2,
+        "{found:?}"
+    );
 }
 
 #[test]

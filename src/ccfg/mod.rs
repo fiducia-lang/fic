@@ -10,6 +10,7 @@
 
 pub mod build;
 mod flatten;
+pub(crate) use flatten::{is_skip, pend_guard};
 pub mod graph;
 pub mod message;
 pub mod ring;

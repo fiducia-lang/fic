@@ -1,29 +1,29 @@
-//! The entry to the graph checks ([`check_graphs`]), their reporter
-//! ([`Graph`]) and the satisfiability procedure behind the guards
+//! The entry to the receive and choice checks ([`check_graphs`]), their
+//! reporter ([`Graph`]) and the satisfiability procedure behind the guards
 //! ([`satisfiable`]).
 //!
-//! The checks read a graph: its head is the out-edges of `init`, a choice
-//! is a location's out-edges, and an edge's guard is the conjunction of the
-//! guards pending on it. The graph of `microkit.notified` is checked at its
-//! head (`recv_head.rs`) and off it (`guarded_choice.rs`); that of
-//! `microkit.protected` off its head, the head being `protected.rs`'s.
-//! `Init`'s graph (the Lean's `InitWf`) is not checked.
+//! Where a message is taken is read off the graph of `microkit.notified`,
+//! whose head is the out-edges of `init` (`recv_head.rs`): a notified that
+//! receives at all receives at its head. The guard rule is read
+//! off the typed term of the notified and the protected body
+//! (`guarded_choice.rs`): the graph conjoins an enclosing guard onto the
+//! choice it guards, and the rule is per choice. `Init` (the Lean's
+//! `InitWf`) is not checked.
 //!
-//! A helper referenced twice is flattened twice: a location whose edges
-//! repeat a checked one is skipped, and a finding is reported once per
-//! message and span. It names the edge's process and points at the
-//! edge's guard, else its event, else the process.
+//! A helper reached twice is checked twice; a finding is reported once per
+//! message and span. It names the process it is written in and points at
+//! the branch's guard, else its event, else the process.
 //!
 //! [`satisfiable`] over-approximates: a finding may be spurious, a clean
 //! result is a proof.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::Path;
 
 use crate::ast::{BinaryOp, Lit, UnaryOp};
 use crate::base::{Idx, ProcId, VarRef};
-use crate::ccfg::graph::{Ccfg, Edge, Label, Location};
+use crate::ccfg::graph::{Edge, Label};
 use crate::ccfg::System;
 use crate::error::{Diagnostic, Diagnostics};
 use crate::tast::{Comm, Event, Expr, ExprKind, ProgramView, Tast, TyEnv};
@@ -54,7 +54,7 @@ pub fn check_graphs(tast: &Tast, system: &System) -> Result<(), Diagnostics> {
                 let head: Vec<&Edge> = ccfg.out_edges(ccfg.init).collect();
                 graph.head(notified.process, &head);
             }
-            graph.choices(ccfg);
+            graph.choices(notified.process);
             for edge in ccfg
                 .edges
                 .iter()
@@ -63,17 +63,17 @@ pub fn check_graphs(tast: &Tast, system: &System) -> Result<(), Diagnostics> {
                 graph.stray_receive(edge);
             }
         }
-        if let Some(ccfg) = &orchestration.protected {
-            graph.choices(ccfg);
+        let protected = tast.bodies[pd]
+            .entries
+            .iter()
+            .find(|e| e.platform == "microkit" && e.entry == "protected");
+        if let Some(protected) = protected {
+            graph.choices(protected.process);
         }
         errors.append(&mut graph.found);
     }
     Diagnostics::finish(errors, ())
 }
-
-/// An edge as a choice's check sees it: its process, its guard's key and
-/// span, its event's span.
-type EdgeShape = (ProcId, Option<(String, Range<usize>)>, Range<usize>);
 
 /// One PD's findings on its graphs, and how they read.
 pub(super) struct Graph<'a> {
@@ -94,46 +94,6 @@ impl Graph<'_> {
         {
             self.found.push(Diagnostic::at(message, span, self.file));
         }
-    }
-
-    /// The guard rule at every location of `ccfg` but its head, a location
-    /// whose edges repeat a checked one skipped.
-    fn choices(&mut self, ccfg: &Ccfg) {
-        let mut out: BTreeMap<Location, Vec<&Edge>> = BTreeMap::new();
-        for edge in ccfg.edges.iter().filter(|e| e.src != ccfg.init) {
-            out.entry(edge.src).or_default().push(edge);
-        }
-        let mut checked = HashSet::new();
-        for edges in out.values() {
-            if checked.insert(self.shape(edges)) {
-                self.choice(edges);
-            }
-        }
-    }
-
-    /// What a choice's verdict and findings depend on, per edge: its
-    /// process, its guard (as a key, and where it is) and its event's
-    /// span. Two copies of one helper have one shape.
-    fn shape(&self, edges: &[&Edge]) -> Vec<EdgeShape> {
-        edges
-            .iter()
-            .map(|e| {
-                let guard = e
-                    .guard
-                    .as_ref()
-                    .map(|g| (self.render(g, e.process, true), g.span.clone()));
-                (e.process, guard, self.event_span(e))
-            })
-            .collect()
-    }
-
-    /// An edge's guard, else its event, else its process.
-    pub(super) fn span(&self, edge: &Edge) -> Range<usize> {
-        edge.guard
-            .as_ref()
-            .map(|g| g.span.clone())
-            .filter(|s| s.end != 0)
-            .unwrap_or_else(|| self.event_span(edge))
     }
 
     /// The edge's event, else its process.

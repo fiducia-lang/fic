@@ -25,7 +25,7 @@ const VOIDS: &str =
 
 /// What a receive takes from: a channel, or an IRQ.
 #[derive(Clone, Copy, PartialEq)]
-enum Receive {
+pub(super) enum Receive {
     Chan(ChanId),
     Irq(u32),
 }
@@ -34,11 +34,19 @@ impl Receive {
     /// What `edge` receives from, when it receives or awaits an IRQ.
     fn of(edge: &Edge) -> Option<Receive> {
         match &edge.label {
-            Some(Label::Event(Event::Comm(Comm::Recv { chan, .. }))) => Some(Receive::Chan(*chan)),
-            Some(Label::Event(Event::Irq {
+            Some(Label::Event(event)) => Receive::of_event(event),
+            _ => None,
+        }
+    }
+
+    /// What `event` receives from, when it is a receive or an IRQ await.
+    pub(super) fn of_event(event: &Event) -> Option<Receive> {
+        match event {
+            Event::Comm(Comm::Recv { chan, .. }) => Some(Receive::Chan(*chan)),
+            Event::Irq {
                 irq,
                 kind: IrqKind::Await,
-            })) => Some(Receive::Irq(*irq)),
+            } => Some(Receive::Irq(*irq)),
             _ => None,
         }
     }

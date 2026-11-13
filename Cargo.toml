@@ -45,7 +45,7 @@ microkit-tool = { git = "https://github.com/sfulham/microkit-dev"}
 # The Pancake annotation parser (foreign/pnk/contract.rs), from the source
 # nix/pancake2viper.nix builds the verifier from. With no feature the crate
 # is the annotation parser and its IR alone — no JVM, no Pancake program
-# reader, no CLI (au-ts/pancake-transpiler#2, from Yan's fork).
+# reader, no CLI (au-ts/pancake-transpiler#2, from the fork that has it).
 pancake2viper = { git = "https://github.com/yanliu18/pancake-transpiler", rev = "965bfe61acb6c69ccf12979e276f7791986f00b6", default-features = false }
 which = "8.0.2"
 # The C foreign-source reader (foreign/c.rs). `runtime`: libclang is loaded

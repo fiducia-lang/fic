@@ -74,8 +74,9 @@ Microkit invokes `notified` with a message to handle. A process bound to
 path, with a receive (`c?x`) or an interrupt await (`irq?N`), through `[]`,
 the left of `;` and a helper process's body, and with no guard and no
 `default` at the top. Otherwise the handler could run without consuming the
-message that woke it and never return to the kernel. A `notified` that never
-receives (a PD that only sends) needs no head.
+message that woke it and never return to the kernel. A branch of the head is
+itself a receive, not a call to a process that receives. A `notified` that
+never receives (a PD that only sends) needs no head.
 
 No receive carries a guard. While a guard is false the message stays
 queued and the PD sleeps; if every branch of its head is closed, nothing
@@ -104,6 +105,23 @@ for the next one, and any other notification meanwhile is dropped.
 These are warnings, and the program still builds. Deadlock freedom is
 proved of programs whose PDs wait only at a head of unguarded receives, so
 a program with one of these findings is outside that guarantee.
+
+## Every choice is decided by its own guards
+
+Outside the head, a choice is decided by its guards: each branch is
+guarded, no two guards hold together, and one always holds. A `default` is
+the guard that holds when no other does, and a lone guard is a choice of
+one branch, so it must always hold.
+
+Each choice is checked on its own guards, in every state, whatever guards
+enclose it. A choice nested directly in a branch is part of that branch's
+choice; one after a `;` is a choice of its own:
+
+```text
+[b] ([g] a -> Skip [] [!g] e -> Skip) [] [!b] f -> Skip     // one choice: fine
+[b] (([g] a -> Skip [] [!g || !b] e -> Skip) ; k -> Skip)
+ [] [!b] f -> Skip      // warning: the inner branches overlap when g and not b
+```
 
 ## A `Sync` channel is received in `protected`
 

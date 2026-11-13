@@ -2,10 +2,12 @@
 //! ([`Graph`]) and the satisfiability procedure behind the guards
 //! ([`satisfiable`]).
 //!
-//! The checks read the graph of `microkit.notified`: its head is the
-//! out-edges of `init`, a choice is a location's out-edges, and an edge's
-//! guard is the conjunction of the guards pending on it. `Init`'s graph
-//! (the Lean's `InitWf`) is not checked.
+//! The checks read a graph: its head is the out-edges of `init`, a choice
+//! is a location's out-edges, and an edge's guard is the conjunction of the
+//! guards pending on it. The graph of `microkit.notified` is checked at its
+//! head (`recv_head.rs`) and off it (`guarded_choice.rs`); that of
+//! `microkit.protected` off its head, the head being `protected.rs`'s.
+//! `Init`'s graph (the Lean's `InitWf`) is not checked.
 //!
 //! A helper referenced twice is flattened twice: a location whose edges
 //! repeat a checked one is skipped, and a finding is reported once per
@@ -21,14 +23,14 @@ use std::path::Path;
 
 use crate::ast::{BinaryOp, Lit, UnaryOp};
 use crate::base::{Idx, ProcId, VarRef};
-use crate::ccfg::graph::{Edge, Label, Location};
+use crate::ccfg::graph::{Ccfg, Edge, Label, Location};
 use crate::ccfg::System;
 use crate::error::{Diagnostic, Diagnostics};
 use crate::tast::{Comm, Event, Expr, ExprKind, ProgramView, Tast, TyEnv};
 use crate::ty::width::Width;
 
-/// Check the notified graph of every PD (`recv_head.rs`,
-/// `guarded_choice.rs`).
+/// Check every PD's notified graph (`recv_head.rs`, `guarded_choice.rs`)
+/// and, off its head, its protected graph (`guarded_choice.rs`).
 ///
 /// # Errors
 ///
@@ -36,42 +38,33 @@ use crate::ty::width::Width;
 pub fn check_graphs(tast: &Tast, system: &System) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
     for (pd, orchestration) in system.programs.iter_enumerated() {
-        let body = &tast.bodies[pd];
-        let Some(notified) = body
-            .entries
-            .iter()
-            .find(|e| e.platform == "microkit" && e.entry == "notified")
-        else {
-            continue;
-        };
-        let ccfg = &orchestration.notified;
         let mut graph = Graph {
             view: ProgramView::new(tast, pd),
             file: &tast.tenv.pds[pd].fi,
             found: Vec::new(),
         };
-        let mut out: BTreeMap<Location, Vec<&Edge>> = BTreeMap::new();
-        for edge in &ccfg.edges {
-            out.entry(edge.src).or_default().push(edge);
-        }
-        // A notified that never receives needs no receive at its head.
-        let receives = ccfg.edges.iter().any(Edge::blocks);
-        let mut checked = HashSet::new();
-        for (src, edges) in &out {
-            if *src == ccfg.init {
-                if receives {
-                    graph.head(notified.process, edges);
-                }
-            } else if checked.insert(graph.shape(edges)) {
-                graph.choice(edges);
+        let notified = tast.bodies[pd]
+            .entries
+            .iter()
+            .find(|e| e.platform == "microkit" && e.entry == "notified");
+        if let Some(notified) = notified {
+            let ccfg = &orchestration.notified;
+            // A notified that never receives needs no receive at its head.
+            if ccfg.edges.iter().any(Edge::blocks) {
+                let head: Vec<&Edge> = ccfg.out_edges(ccfg.init).collect();
+                graph.head(notified.process, &head);
+            }
+            graph.choices(ccfg);
+            for edge in ccfg
+                .edges
+                .iter()
+                .filter(|e| e.src != ccfg.init && e.blocks())
+            {
+                graph.stray_receive(edge);
             }
         }
-        for edge in ccfg
-            .edges
-            .iter()
-            .filter(|e| e.src != ccfg.init && e.blocks())
-        {
-            graph.stray_receive(edge);
+        if let Some(ccfg) = &orchestration.protected {
+            graph.choices(ccfg);
         }
         errors.append(&mut graph.found);
     }
@@ -82,7 +75,7 @@ pub fn check_graphs(tast: &Tast, system: &System) -> Result<(), Diagnostics> {
 /// span, its event's span.
 type EdgeShape = (ProcId, Option<(String, Range<usize>)>, Range<usize>);
 
-/// One notified graph's findings, and how they read.
+/// One PD's findings on its graphs, and how they read.
 pub(super) struct Graph<'a> {
     pub(super) view: ProgramView<'a>,
     pub(super) file: &'a Path,
@@ -100,6 +93,21 @@ impl Graph<'_> {
             .any(|d| d.message() == message && *d.span() == span)
         {
             self.found.push(Diagnostic::at(message, span, self.file));
+        }
+    }
+
+    /// The guard rule at every location of `ccfg` but its head, a location
+    /// whose edges repeat a checked one skipped.
+    fn choices(&mut self, ccfg: &Ccfg) {
+        let mut out: BTreeMap<Location, Vec<&Edge>> = BTreeMap::new();
+        for edge in ccfg.edges.iter().filter(|e| e.src != ccfg.init) {
+            out.entry(edge.src).or_default().push(edge);
+        }
+        let mut checked = HashSet::new();
+        for edges in out.values() {
+            if checked.insert(self.shape(edges)) {
+                self.choice(edges);
+            }
         }
     }
 

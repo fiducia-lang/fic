@@ -1,7 +1,8 @@
-//! Outside the notified head, the guards decide every choice. At each
-//! location but `init` with several out-edges, or a guarded one, the edges
-//! are all guarded, pairwise disjoint in every state, and exhaustive. A
-//! `default` is already a guard (`rast/desugar.rs`); a lone guard can block.
+//! Outside the head of `notified` and of `protected`, the guards decide
+//! every choice. At each location but `init` with several out-edges, or a
+//! guarded one, the edges are all guarded, pairwise disjoint in every state,
+//! and exhaustive. A `default` is already a guard (`rast/desugar.rs`); a
+//! lone guard can block.
 //!
 //! Unlike `WellFormed.lean`'s Wf3, every pair is compared, and a branch need
 //! not begin with an event (`branchWf`).
@@ -27,8 +28,8 @@ impl Graph<'_> {
             found.push((
                 edge.process,
                 self.event_span(edge),
-                "a branch with no guard: outside the notified head a choice is decided by its \
-                 guards — guard it, or make it the `default`"
+                "a branch with no guard: outside the head a choice is decided by its guards — \
+                 guard it, or make it the `default`"
                     .to_owned(),
             ));
         }

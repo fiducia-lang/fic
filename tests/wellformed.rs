@@ -175,7 +175,7 @@ fn a_guarded_helper_at_the_head_is_not_receive_headed() {
     assert_eq!(
         found
             .iter()
-            .filter(|m| m.contains("outside the head"))
+            .filter(|m| m.contains("outside the head of the notified body"))
             .count(),
         2,
         "{found:?}"
@@ -328,7 +328,7 @@ fn a_receive_outside_the_head_is_found() {
     assert_eq!(
         found
             .iter()
-            .filter(|m| m.contains("outside the head"))
+            .filter(|m| m.contains("outside the head of the notified body"))
             .count(),
         2
     );
@@ -567,6 +567,66 @@ fn init_does_not_call_on_a_sync_channel() {
         found[0].contains("`s!` calls on a `Sync` channel from `microkit.init`"),
         "{found:?}"
     );
+}
+
+/// [`check_graphs`]'s messages on `p`, whose `protected` is `s? -> T()`
+/// and `T` is `body`: the guard rule after the protected head.
+fn after_protected_head(body: &str) -> Vec<String> {
+    let fi = format!(
+        "{INIT}@bind(microkit.notified) proc Notified() {{ c? -> Notified(); }}\n\
+         @bind(microkit.protected) proc Serve() {{ s? -> T(); }}\n\
+         proc T() {{ {body} }}\n{DECLS}"
+    );
+    graph_findings_in(SYNC, &fi)
+        .into_iter()
+        .map(|(m, _)| m)
+        .collect()
+}
+
+#[test]
+fn guarded_choices_after_the_protected_head_are_clean() {
+    for body in [
+        "a -> Skip;",
+        "[g] a -> Skip [] [!g] e -> Skip;",
+        "[g] a -> Skip default e -> Skip;",
+        "[x < 2] a -> Skip [] [x >= 2] e -> Skip;",
+    ] {
+        assert_eq!(after_protected_head(body), Vec::<String>::new(), "{body}");
+    }
+}
+
+#[test]
+fn the_guard_rule_holds_after_the_protected_head() {
+    for (body, what) in [
+        (
+            "[g] a -> Skip [] [h] e -> Skip default Skip;",
+            "two branches can both be enabled",
+        ),
+        (
+            "[g] a -> Skip [] e -> Skip;",
+            "a branch with no guard: outside the head",
+        ),
+        ("[g] a -> Skip [] [h] e -> Skip;", "no branch is enabled"),
+        ("[g] a -> Skip;", "no branch is enabled"),
+    ] {
+        let found = after_protected_head(body);
+        assert!(found.iter().any(|m| m.contains(what)), "{body}: {found:?}");
+        assert!(
+            found.iter().all(|m| m.starts_with("process `T`")),
+            "{found:?}"
+        );
+    }
+}
+
+/// The head of `protected` is `protected.rs`'s: its unguarded receives are
+/// not branches with no guard.
+#[test]
+fn the_protected_head_is_not_under_the_guard_rule() {
+    let fi = format!(
+        "{INIT}@bind(microkit.notified) proc Notified() {{ c? -> Notified(); }}\n\
+         @bind(microkit.protected) proc Serve() {{ s? -> a -> Skip [] t? -> e -> Skip; }}\n{DECLS}"
+    );
+    assert_eq!(graph_findings_in(SYNC, &fi), Vec::new());
 }
 
 // ── The channel dependency graph (Wf2) ──────────────────────────────

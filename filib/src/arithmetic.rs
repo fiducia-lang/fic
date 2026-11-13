@@ -1,8 +1,9 @@
 //! A ring's index arithmetic: Lamport's two counters kept mod `2N`
 //! (TOPLAS 1983, p. 205). Safe code over `u32` alone, no pointer and no
-//! atomic, so that it can be translated to Lean (#636) and proved equal to
-//! `CoreFi/Ring/Arithmetic.lean` (`Lean4Corefi`), where these three functions
-//! give the count, the next counter and the counter mod `N`.
+//! atomic, so that Aeneas can translate it to Lean: `Lean4Corefi` proves the
+//! translation equal to `CoreFi/Ring/Arithmetic.lean`, where these three
+//! functions give the count, the next counter and the counter mod `N`.
+//! `filib/aeneas.sh` checks that the translation there is this file's.
 //!
 //! `capacity` is `N`, `1 <= N <= MAX_CAPACITY`, so `2N` fits a `u32`. On
 //! indices below `2N` nothing wraps; any other value still gives a count and

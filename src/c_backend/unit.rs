@@ -25,6 +25,12 @@
 //!
 //! `-DFIC_TRACE` enables a ring log of `(kind, channel, value)` events — the
 //! shared alphabet for execution-vs-UPPAAL differential testing.
+//!
+//! ## Debug builds
+//!
+//! `-DFIC_DEBUG`, which the image build passes for the `debug` profile,
+//! reports a notification no arm took: `fic_drop` counts it (`fic_dropped`)
+//! and prints a line. A release image has neither.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -338,12 +344,16 @@ static void fic_trace(uint8_t kind, uint64_t chan, uint64_t val) {{
 }}
 #endif
 
+#ifdef FIC_DEBUG
 static unsigned fic_dropped;
 static void fic_drop(microkit_channel ch) {{
     (void)ch;
     fic_dropped++;
     {dropped}
 }}
+#else
+#define fic_drop(ch) ((void)(ch))
+#endif
 
 /* Divergence (Omega): report once, then make no further progress. */
 static void fic_hang(void) {{
@@ -1481,10 +1491,16 @@ mod tests {
             notified.matches("fic_ev = (microkit_channel)-1;").count(),
             2
         );
-        // One that no arm took is dropped, and counted.
+        // One that no arm took is dropped; a debug build reports it.
         assert!(notified.contains(
-            "if (fic_ev != (microkit_channel)-1 && !(ch == (microkit_channel)data)) { fic_drop(ch); }"
+            "#ifdef FIC_DEBUG /* Not taken: dropped, unless a ring's, whose value waits there. */ \
+             if (fic_ev != (microkit_channel)-1 && !(ch == (microkit_channel)data)) \
+             { fic_drop(ch); } #endif"
         ));
+        // A release build has no counter and no call.
+        let c = unit(&files, "dd.c");
+        assert!(c.contains("#ifdef FIC_DEBUG\nstatic unsigned fic_dropped;"));
+        assert!(c.contains("#else\n#define fic_drop(ch) ((void)(ch))\n#endif"));
     }
 
     #[test]

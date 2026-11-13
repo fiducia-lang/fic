@@ -60,7 +60,7 @@ args = ["-wp-rte", "-wp-prover", "qed"]
 | Field | Required | Description |
 |-------|----------|-------------|
 | `board` | yes | Microkit board, e.g. `qemu_virt_aarch64`: a directory under the SDK's `board/`. |
-| `profile` | yes | Microkit build profile: `debug` or `release`. |
+| `profile` | yes | Microkit build profile: `debug` or `release`. Only a `debug` image prints (`dbg`, and fic's own lines) and reports a notification that no receive took. |
 | `sdk` | no | The Microkit SDK. Falls back to `$MICROKIT_SDK`. |
 | `gcc` | no | The AArch64 cross-compiler. Falls back to `$GCC`. |
 | `ld` | no | The AArch64 cross-linker. Falls back to `$LD`. |

@@ -339,7 +339,7 @@ pub(super) fn init_entry(orchestration: &Orchestration, pancake: bool) -> String
 /// buffered receive tests the ring, not the notification, so the dispatch
 /// repeats until no edge fires (see `ring.rs`). The notification stays until
 /// an arm takes it, so a buffered arm that fires first does not lose it; one
-/// that no arm took is dropped, and counted.
+/// that no arm took is dropped, which a debug build reports (`fic_drop`).
 ///
 /// A head with a step that is not a receive runs first, from the head: with
 /// no receive at all, that is the whole invocation.
@@ -450,10 +450,12 @@ fn draining(names: CView<'_>, start: &str, dispatch: &str) -> String {
          \x20       fic_more = false;\n\
          {}\
          \x20   }} while (fic_more);\n\
+         #ifdef FIC_DEBUG\n\
          \x20   /* Not taken: dropped, unless a ring's, whose value waits there. */\n\
          \x20   if (fic_ev != (microkit_channel)-1 && !({mine})) {{\n\
          \x20       fic_drop(ch);\n\
          \x20   }}\n\
+         #endif\n\
          }}\n",
         indent(dispatch, 2)
     )

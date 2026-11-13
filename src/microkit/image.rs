@@ -424,6 +424,8 @@ struct Toolchain {
     ld: PathBuf,
     board: String,
     board_path: PathBuf,
+    /// The `debug` profile: units report a notification no arm took.
+    debug: bool,
 }
 
 impl Toolchain {
@@ -456,6 +458,7 @@ impl Toolchain {
             ld,
             board: board.to_string(),
             board_path,
+            debug: profile == "debug",
         })
     }
 
@@ -517,6 +520,9 @@ impl Toolchain {
             .arg(format!("-I{}/include", self.board_path.display()));
         for dir in include_dirs {
             cc.arg(format!("-I{}", dir.display()));
+        }
+        if self.debug {
+            cc.arg("-DFIC_DEBUG");
         }
         let status = cc
             .arg(format!("-DBOARD_{}", self.board))

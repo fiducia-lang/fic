@@ -122,6 +122,10 @@ for the first three, and the model none for the last.
   and the UPPAAL model runs it without interruption, so the callee could
   not answer.
 
+After the head of `protected`, as after the head of `notified`, the guards
+decide every choice: each branch is guarded, no two guards hold together,
+and one always holds. A finding there is a warning.
+
 ```text
 @bind(microkit.protected)
 proc Serve() { req? -> serve -> Serve(); }    // accepted

@@ -14,8 +14,12 @@
 //!
 //! Each choice is checked on its own guards: a choice after a `;`, a prefix
 //! or a call is a tree of its own, whatever guards enclose it. The graph
-//! would not tell them apart, since flattening conjoins an enclosing guard
+//! does not tell them apart, since flattening conjoins an enclosing guard
 //! onto the first edges of the choice it guards.
+//!
+//! The term is where this check runs for now; the aim is to run it on the
+//! Ccfg, as the other graph checks are, once an edge records which choice
+//! each conjunct of its guard comes from.
 //!
 //! The walk unfolds a process at its first reference and stops at one being
 //! walked, as flattening does (`μ` and `X`). The head, where the entry

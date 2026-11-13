@@ -31,7 +31,7 @@ $ fic demo/ring/ --check
   ✓ Built the typed AST
   ✓ Checked process bodies (tail references)
   ✓ Bound the kernel entry points of every protection domain
-  ✓ Built the graphs and checked the notified ones (receive-headed, receives at the head only, guarded choices)
+  ✓ Built the graphs and checked them (notified: receive-headed, receives at the head only; notified and protected: guarded choices)
   ✓ Type-checked information flow
   ✓ Checked channel dependency acyclicity (WF2)
 ```
@@ -57,9 +57,10 @@ Only `--check` and the image run WF2.
 
 The Lean model's flattening theorem assumes the checks below. All but the
 tail references and the `Sync` receives are **warnings**: a finding is a program the theorem does not cover,
-not a rejected one. The receive and choice checks read the graph of the
-process bound to `microkit.notified`, every process it reaches unfolded;
-`Init` is not checked.
+not a rejected one. The receive checks read the graph of the process bound
+to `microkit.notified`, every process it reaches unfolded. The choice check
+reads that graph and, after its head, the graph of the process bound to
+`microkit.protected`. `Init` is not checked.
 
 The *head* is the steps an invocation starts with, through `[]`, the left of
 `;` and a called process. There every branch is a receive, and the message

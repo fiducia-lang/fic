@@ -59,13 +59,14 @@ The Lean model's flattening theorem assumes the checks below. All but the
 tail references and the `Sync` receives are **warnings**: a finding is a program the theorem does not cover,
 not a rejected one. The receive checks read the graph of the process bound
 to `microkit.notified`, every process it reaches unfolded. The choice check
-reads that graph and, after its head, the graph of the process bound to
-`microkit.protected`. `Init` is not checked.
+reads the bodies of the processes bound to `microkit.notified` and
+`microkit.protected`, each choice on its own guards. `Init` is not checked.
 
 The *head* is the steps an invocation starts with, through `[]`, the left of
 `;` and a called process. There every branch is a receive, and the message
-picks the branch. Everywhere else the guards decide, each branch under the
-conjunction of its enclosing guards.
+picks the branch, and a branch is a receive, not a call. Everywhere else
+the guards decide, each choice by its own: guards above a `;` do not decide
+the choice after it.
 
 `default` is sugar: `ρ₁ [] … [] ρₙ default ρ` is `ρ₁ [] … [] ρₙ [] [¬(b₁ ∨ … ∨ bₙ)] ρ`,
 the `bᵢ` the other branches' guards (`true` when unguarded).
@@ -77,7 +78,7 @@ the `bᵢ` the other branches' guards (`true` when unguarded).
 | Receives at the head | A receive or IRQ await outside the head; two at the head on one channel or IRQ. |
 | `Sync` receives in `protected` | **Error.** The `protected` head is not unguarded `Sync` receives, one per channel; a receive or IRQ await after it; a `Sync` receive in `init` or `notified`. |
 | Channel dependency (WF2) | The channels form a cycle; `--allow-wf2-cycles` skips the check. |
-| Guarded choices | Outside the head: an unguarded branch, two branches that can both be enabled, or a state where none is. |
+| Guarded choices | Outside the head, per choice: an unguarded branch, two branches that can both be enabled, or a state where none is. At the head: a branch that is a call. |
 
 A program with a finding in either receive row is outside the deadlock
 freedom fic guarantees, and the warning says so.

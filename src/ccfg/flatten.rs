@@ -187,7 +187,7 @@ impl<'p> Flattening<'p> {
 }
 
 /// Skip-like: `Skip`, a declaration, or a `;` of skip-likes (`Proc.isSkip`).
-fn is_skip(p: &Proc) -> bool {
+pub(crate) fn is_skip(p: &Proc) -> bool {
     match p {
         Proc::Skip | Proc::Decl(_) => true,
         Proc::Seq(parts) => parts.iter().all(is_skip),
@@ -197,7 +197,7 @@ fn is_skip(p: &Proc) -> bool {
 
 /// Conjoin `b` onto the pending guard, enclosing guard on the left
 /// (`pendGuard`, as `gmerge`).
-fn pend_guard(pending: Option<Expr>, guard: &Expr) -> Expr {
+pub(crate) fn pend_guard(pending: Option<Expr>, guard: &Expr) -> Expr {
     let Some(pending) = pending else {
         return guard.clone();
     };

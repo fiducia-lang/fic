@@ -3,10 +3,10 @@
 //! states.
 //!
 //! On `tast`, before the Ccfg: [`tail_rec`] (`tailRec`, which flatten needs)
-//! and [`chan_cycle`] (Wf2). On the graphs, after it, entered through
-//! [`wellformed`]: [`recv_head`] on the notified one, [`guarded_choice`] on
-//! the notified and the protected one; on every graph, [`protected`] (where
-//! a `Sync` channel is received). Wf1 is not checked.
+//! and [`chan_cycle`] (Wf2). After it, entered through [`wellformed`]:
+//! [`recv_head`] on the notified graph, [`guarded_choice`] on the notified
+//! and the protected term; on every graph, [`protected`] (where a `Sync`
+//! channel is received). Wf1 is not checked.
 //!
 //! A failed `tailRec` or [`protected`] is an error. The rest are warnings:
 //! a finding is a program the theorem does not cover, not a rejected one.

@@ -39,7 +39,7 @@ The argument is an issue number (or a short task description if no issue exists)
 - CI gate, all three must pass locally:
   `cargo test` · `cargo clippy -- -D warnings` · `cargo fmt --check`.
 - `gh pr create` using `.github/PULL_REQUEST_TEMPLATE.md`.
-  - **First line of the PR body** (attribution): `Drafted by <agent>; reviewed and submitted by @yanliu18` (see memory `feedback_pr_agent_attribution`).
+  - **First line of the PR body** (attribution): `Drafted by <agent>; reviewed and submitted by @<submitter>`, with the submitter's GitHub handle (see memory `feedback_pr_agent_attribution`).
   - Title version tag: `[minor]` for new features/backward-compatible additions,
     no tag for fixes/docs. **Never `[major]`** until the POC milestone.
   - `Closes #<N>`.

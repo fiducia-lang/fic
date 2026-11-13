@@ -337,8 +337,9 @@ pub(super) fn init_entry(orchestration: &Orchestration, pancake: bool) -> String
 ///
 /// A program that receives on a buffered channel gets the draining form: a
 /// buffered receive tests the ring, not the notification, so the dispatch
-/// repeats, from the notification's own arm on, until no edge fires (see
-/// `ring.rs`). Only the first pass sees the notification.
+/// repeats until no edge fires (see `ring.rs`). The notification stays until
+/// an arm takes it, so a buffered arm that fires first does not lose it; one
+/// that no arm took is dropped, and counted.
 ///
 /// A head with a step that is not a receive runs first, from the head: with
 /// no receive at all, that is the whole invocation.
@@ -359,6 +360,12 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
             if ring::of(names, *chan).is_some())
     });
     let ev = if drain { "fic_ev" } else { "ch" };
+    // The draining form's arm for the notification takes it.
+    let taken = if drain {
+        "fic_ev = (microkit_channel)-1;\n"
+    } else {
+        ""
+    };
     let mut sw = String::from("switch (fic_loc) {\n");
     for (l, name) in &ccfg.names {
         let arms: Vec<&Edge> = ccfg.out_edges(*l).filter(|e| e.blocks()).collect();
@@ -385,12 +392,15 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
                     } else {
                         let trace = format!("fic_trace(FIC_EV_RECV, {channel}, 0);\n");
                         // An unbuffered channel carries no value.
-                        (format!("{ev} == (microkit_channel){channel}"), trace)
+                        (
+                            format!("{ev} == (microkit_channel){channel}"),
+                            format!("{taken}{trace}"),
+                        )
                     }
                 }
                 Label::Event(Event::Irq { irq, .. }) => (
                     format!("{ev} == (microkit_channel)irq"),
-                    format!("fic_trace(FIC_EV_IRQ_AWAIT, irq, {irq});\n"),
+                    format!("{taken}fic_trace(FIC_EV_IRQ_AWAIT, irq, {irq});\n"),
                 ),
                 _ => unreachable!("blocks() selected a receive or an await"),
             };
@@ -405,7 +415,7 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
             if drain {
                 let _ = writeln!(
                     sw,
-                    "        fic_ran = true;\n        fic_more = true;\n        fic_run({target});\n        break;\n    }}"
+                    "        fic_more = true;\n        fic_run({target});\n        break;\n    }}"
                 );
             } else {
                 let _ = writeln!(sw, "        fic_run({target}); return;\n    }}");
@@ -420,6 +430,12 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
             indent(&sw, 1)
         );
     }
+    draining(names, &start, &sw)
+}
+
+/// The draining form of `notified`: `dispatch` again until no arm fires,
+/// then the drop policy.
+fn draining(names: CView<'_>, start: &str, dispatch: &str) -> String {
     let mine = ring::receives(names)
         .iter()
         .map(|c| format!("ch == (microkit_channel){c}"))
@@ -428,21 +444,18 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
     format!(
         "void notified(microkit_channel ch) {{\n\
          {start}\
-         \x20   bool fic_ran = false;\n\
          \x20   bool fic_more;\n\
-         \x20   microkit_channel fic_ev = ch; /* the notification: only the first pass sees it */\n\
+         \x20   microkit_channel fic_ev = ch; /* the notification, until an arm takes it */\n\
          \x20   do {{\n\
          \x20       fic_more = false;\n\
          {}\
-         \x20       (void)fic_ev; /* unread if every receive is buffered */\n\
-         \x20       fic_ev = (microkit_channel)-1;\n\
          \x20   }} while (fic_more);\n\
-         \x20   /* A value for a ring the PD is not receiving from yet waits there. */\n\
-         \x20   if (!fic_ran && !({mine})) {{\n\
+         \x20   /* Not taken: dropped, unless a ring's, whose value waits there. */\n\
+         \x20   if (fic_ev != (microkit_channel)-1 && !({mine})) {{\n\
          \x20       fic_drop(ch);\n\
          \x20   }}\n\
          }}\n",
-        indent(&sw, 2)
+        indent(dispatch, 2)
     )
 }
 

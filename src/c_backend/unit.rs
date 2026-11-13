@@ -1422,18 +1422,69 @@ mod tests {
         assert!(
             !c.contains("fi_bind") && !init.split("fic_run(").next().unwrap().contains("fic_rings")
         );
-        // The dispatch repeats until nothing fires; only pass one sees `ch`.
+        // The dispatch repeats until nothing fires. No arm here tests the
+        // notification, so none takes it.
         let notified = notified_of(c);
         assert!(notified.contains("microkit_channel fic_ev = ch;"));
         assert!(notified.contains("} while (fic_more);"));
-        assert!(notified.contains("fic_ev = (microkit_channel)-1;"));
+        assert!(!notified.contains("fic_ev = (microkit_channel)-1;"));
         // A value waiting for a receive is not a dropped event.
-        assert!(notified.contains("if (!fic_ran && !(ch == (microkit_channel)o2d)) {"));
+        assert!(notified
+            .contains("if (fic_ev != (microkit_channel)-1 && !(ch == (microkit_channel)o2d)) {"));
         // A send notifies only if it went in; it traces the value it copied.
         let l2 = run_case_of(c, "FIC_LOC_2");
         assert!(l2.contains("uint8_t fic_v = pkt;"));
         assert!(l2.contains("fic_trace(FIC_EV_SEND, d2i, (uint64_t)fic_v);"));
         assert!(l2.contains("(void)fi_send(d2i, &fic_v, sizeof fic_v);"));
+    }
+
+    /// #635: a buffered arm listed first, with a value waiting, fires before
+    /// the notification's arm.
+    #[test]
+    fn a_notification_stays_until_its_arm_takes_it() {
+        let files = emit(&project(
+            "MemoryRegion ring_a(0x1000);\n\
+             ProtectionDomain a(10);\n\
+             ProtectionDomain b(20);\n\
+             ProtectionDomain dd(30, 42);\n\
+             Chan data = a --> dd via ring_a<uint8>;\n\
+             Chan poke = b <-> dd;",
+            &[(
+                "dd",
+                "@bind(microkit.init)\n\
+                 proc Init() { Skip; }\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() {\n\
+                     data?x -> Skip [] irq?42 -> irq!42 -> Skip [] poke? -> Skip;\n\
+                     Notified();\n\
+                 }",
+            )],
+        ))
+        .unwrap();
+        let notified: String = notified_of(unit(&files, "dd.c"))
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        // Source order: the buffered arm is tried first.
+        let ring = notified
+            .find("if (fi_recv(data, ")
+            .expect("the buffered arm");
+        let irq = "if (fic_ev == (microkit_channel)irq) { fic_ev = (microkit_channel)-1;";
+        let poke = "if (fic_ev == (microkit_channel)poke) { fic_ev = (microkit_channel)-1;";
+        assert!(
+            ring < notified.find(irq).expect("the IRQ arm takes it"),
+            "{notified}"
+        );
+        assert!(notified.contains(poke), "{notified}");
+        // Nothing else clears it: no pass ends by forgetting it.
+        assert_eq!(
+            notified.matches("fic_ev = (microkit_channel)-1;").count(),
+            2
+        );
+        // One that no arm took is dropped, and counted.
+        assert!(notified.contains(
+            "if (fic_ev != (microkit_channel)-1 && !(ch == (microkit_channel)data)) { fic_drop(ch); }"
+        ));
     }
 
     #[test]

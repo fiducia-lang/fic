@@ -31,8 +31,24 @@ This manual and the
 [language reference](https://fiducia-lang.github.io/docs/lang-spec) are
 published at [fiducia-lang.github.io/docs/manual](https://fiducia-lang.github.io/docs/manual).
 
+The Linux binaries need glibc 2.34 or newer (Ubuntu 22.04, Debian 12,
+Fedora 35 or later).
+
 > ℹ️ `cargo install fic fire` will become available once the project
 > is published to crates.io after the language design stabilises.
+
+### libclang (for C imports)
+
+`fic` reads an imported C header with libclang, which it loads when it
+runs, so a project that imports C needs libclang installed. Any version
+from 6.0 on works.
+
+- macOS: the Xcode Command Line Tools provide it (`xcode-select --install`).
+- Debian and Ubuntu: `sudo apt install libclang-dev`.
+- Fedora: `sudo dnf install clang-devel`.
+
+If `fic` cannot find it, set `LIBCLANG_PATH` to the directory that holds
+`libclang.so` (`libclang.dylib` on macOS).
 
 ## Editor support
 
@@ -136,6 +152,7 @@ which `fic` uses to read the contracts. For Pancake, `fire verify` runs
 | `MICROKIT_SDK` | image builds | Path to the extracted Microkit SDK. Fallback for `[run.target] sdk`. |
 | `GCC` | image builds | AArch64 cross-compiler binary. Fallback for `[run.target] gcc`. |
 | `LD` | image builds | AArch64 cross-linker binary. Fallback for `[run.target] ld`. |
+| `LIBCLANG_PATH` | `fic`, with C imports | Directory holding libclang, if it is not found on its own. |
 | `CAKE_ML` | image builds with `.pnk` imports | The CakeML compiler binary. |
 | `FRAMAC` | `fic` and `fire verify`, with ACSL imports | The `frama-c` binary (falls back to `PATH`). |
 | `FIC_ACSL_PLUGIN` | `fic`, with ACSL imports | A `fic-acsl` plugin build that is not installed into Frama-C. |

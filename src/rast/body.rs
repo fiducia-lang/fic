@@ -457,9 +457,8 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                     span: span.clone(),
                 }
             }
-            ast::Process::Decl(v) => {
-                self.decl(v);
-                Proc::Skip
+            ast::Process::Decl(_) => {
+                unreachable!("the parser puts a declaration only in a body sequence")
             }
         })
     }

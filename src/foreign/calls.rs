@@ -105,7 +105,7 @@ fn sites_in_proc(p: &Proc, out: &mut Vec<Site>) {
                 sites_in_proc(b, out);
             }
         }
-        Proc::Skip | Proc::Div | Proc::Ref { .. } | Proc::Decl(_) => {}
+        Proc::Skip | Proc::Div | Proc::Ref { .. } => {}
     }
 }
 

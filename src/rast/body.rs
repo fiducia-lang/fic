@@ -124,8 +124,6 @@ pub enum Proc {
         /// Byte span of the reference.
         span: Range<usize>,
     },
-    /// `x: T;`: declares the body var.
-    Decl(BodyVarId),
 }
 
 /// The event a prefix fires.
@@ -398,9 +396,24 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
             }
             ast::Process::Seq(items) => {
                 let mark = self.scope.frames.len();
-                let items: Vec<_> = items.iter().map(|q| self.proc(q)).collect();
+                let mut kept = Vec::new();
+                let mut ok = true;
+                for q in items {
+                    match q {
+                        ast::Process::Decl(v) => self.decl(v),
+                        q => match self.proc(q) {
+                            Some(q) => kept.push(q),
+                            None => ok = false,
+                        },
+                    }
+                }
                 self.scope.frames.truncate(mark);
-                Proc::Seq(items.into_iter().collect::<Option<_>>()?)
+                let mut items = if ok { kept } else { return None };
+                if items.len() == 1 {
+                    items.remove(0)
+                } else {
+                    Proc::Seq(items)
+                }
             }
             ast::Process::Choice { branches, default } => {
                 let mark = self.scope.frames.len();
@@ -444,13 +457,16 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                     span: span.clone(),
                 }
             }
-            ast::Process::Decl(v) => Proc::Decl(self.declare(
-                &v.var_name,
-                Some(&v.type_name),
-                BodyVarKind::Decl,
-                &v.span,
-            )),
+            ast::Process::Decl(v) => {
+                self.decl(v);
+                Proc::Skip
+            }
         })
+    }
+
+    /// Declare the variable of `x: T;`.
+    fn decl(&mut self, v: &ast::VarDecl) {
+        self.declare(&v.var_name, Some(&v.type_name), BodyVarKind::Decl, &v.span);
     }
 
     /// The event a prefix fires. A receive declares its binder, left in
@@ -702,10 +718,7 @@ mod tests {
         let (Rast { bodies, .. }, _) =
             program("proc P() { t: int; [t > 0] Skip; }").expect("builds");
         let p = proc(&bodies, "P");
-        let Proc::Seq(items) = &p.body else {
-            panic!("a sequence");
-        };
-        let Proc::Guard(g, _) = &items[1] else {
+        let Proc::Guard(g, _) = &p.body else {
             panic!("[t > 0] Skip");
         };
         let ExprKind::Binary { lhs, .. } = &g.kind else {

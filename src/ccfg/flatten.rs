@@ -98,7 +98,7 @@ impl<'p> Flattening<'p> {
     /// `Proc.lower`, one arm per equation.
     fn flatten(&mut self, term: &'p Proc, from: Location, to: Location, pending: Option<Expr>) {
         match term {
-            Proc::Skip | Proc::Decl(_) => self.edge(from, pending, None, to),
+            Proc::Skip => self.edge(from, pending, None, to),
             Proc::Div => {
                 let hang_at = self.fresh("hang".to_string());
                 self.edge(from, pending, Some(Label::Hang), hang_at);
@@ -111,7 +111,7 @@ impl<'p> Flattening<'p> {
             Proc::Prefix(event, rest) => {
                 let label = Some(Label::Event(event.clone()));
                 match &**rest {
-                    Proc::Skip | Proc::Decl(_) => self.edge(from, pending, label, to),
+                    Proc::Skip => self.edge(from, pending, label, to),
                     Proc::Ref { process, .. } if self.head(*process).is_some() => {
                         let head = self.head(*process).expect("checked");
                         self.edge(from, pending, label, head);
@@ -186,10 +186,10 @@ impl<'p> Flattening<'p> {
     }
 }
 
-/// Skip-like: `Skip`, a declaration, or a `;` of skip-likes (`Proc.isSkip`).
+/// Skip-like: `Skip`, or a `;` of skip-likes (`Proc.isSkip`).
 pub(crate) fn is_skip(p: &Proc) -> bool {
     match p {
-        Proc::Skip | Proc::Decl(_) => true,
+        Proc::Skip => true,
         Proc::Seq(parts) => parts.iter().all(is_skip),
         _ => false,
     }

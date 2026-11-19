@@ -70,7 +70,7 @@ impl<'a> Graph<'a> {
     /// entry has taken no step; `walking` the processes unfolded.
     fn term(&mut self, term: &'a Proc, process: ProcId, head: bool, walking: &mut Vec<ProcId>) {
         match term {
-            Proc::Skip | Proc::Div | Proc::Decl(_) => {}
+            Proc::Skip | Proc::Div => {}
             Proc::Prefix(_, rest) => self.term(rest, process, false, walking),
             Proc::Seq(parts) => {
                 let mut head = head;

@@ -41,6 +41,7 @@ pub enum Typ {
     SChar,
     UChar,
     UInteger(UIntTy),
+    Integer(IntTy),
     Float(FloatTy),
     Array(ArrayTy),
     Pointer(PointerTy),
@@ -73,10 +74,4 @@ pub struct StructField {
 #[derive(Clone, Debug)]
 pub struct StructTy {
     pub fields: Rc<[StructField]>,
-}
-
-#[derive(Clone)]
-pub enum NamedTypeKind {
-    //Function(FunctionTy),
-    Struct(StructTy),
 }

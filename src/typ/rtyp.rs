@@ -1,10 +1,6 @@
-use std::{
-    cell::RefCell,
-    rc::Rc,
-    sync::{Arc, RwLock},
-};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 
-use crate::tyast;
+use crate::{tyast, typ::typ};
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum IntTy {
@@ -12,6 +8,17 @@ pub enum IntTy {
     Int32,
     Int16,
     Int8,
+}
+
+impl From<typ::IntTy> for IntTy {
+    fn from(value: typ::IntTy) -> Self {
+        match value {
+            typ::IntTy::Int64 => IntTy::Int64,
+            typ::IntTy::Int32 => IntTy::Int32,
+            typ::IntTy::Int16 => IntTy::Int16,
+            typ::IntTy::Int8 => IntTy::Int8,
+        }
+    }
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -22,6 +29,17 @@ pub enum UIntTy {
     UInt8,
 }
 
+impl From<typ::UIntTy> for UIntTy {
+    fn from(value: typ::UIntTy) -> Self {
+        match value {
+            typ::UIntTy::UInt64 => UIntTy::UInt64,
+            typ::UIntTy::UInt32 => UIntTy::UInt32,
+            typ::UIntTy::UInt16 => UIntTy::UInt16,
+            typ::UIntTy::UInt8 => UIntTy::UInt8,
+        }
+    }
+}
+
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum FloatTy {
     Single,
@@ -29,15 +47,25 @@ pub enum FloatTy {
     Quad,
 }
 
+impl From<typ::FloatTy> for FloatTy {
+    fn from(value: typ::FloatTy) -> Self {
+        match value {
+            typ::FloatTy::Single => FloatTy::Single,
+            typ::FloatTy::Double => FloatTy::Double,
+            typ::FloatTy::Quad => FloatTy::Quad,
+        }
+    }
+}
+
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct ArrayTy {
     pub len: u64,
-    pub ty: Arc<Typ>,
+    pub ty: Rc<RefCell<Typ>>,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct PointerTy {
-    pub ty: Arc<Typ>,
+    pub ty: Rc<RefCell<Typ>>,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -53,7 +81,7 @@ pub enum Typ {
     System,
     Import,
     Event(EventTy),
-    Process,
+    Process(ProcessTy),
     Integer(IntTy),
     UInteger(UIntTy),
     Float(FloatTy),
@@ -62,6 +90,7 @@ pub enum Typ {
     Function(FunctionTy),
     Struct(StructTy),
     Unknown(InferTy),
+    Error,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -74,17 +103,17 @@ pub enum InferTy {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct FunctionTy {
     pub ret: Rc<RefCell<Typ>>,
-    pub args: Rc<[Typ]>,
+    pub args: Rc<[Rc<RefCell<Typ>>]>,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct EventTy {
-    pub carriers: Rc<[Typ]>,
+    pub carriers: Rc<[Rc<RefCell<Typ>>]>,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct StructField {
-    pub name: Rc<str>,
+    pub name: String,
     pub ty: Rc<RefCell<Typ>>,
 }
 
@@ -147,4 +176,22 @@ pub struct ChannelTy {
 pub struct MappingTy {
     pub security_label: SecurityLabel,
     pub perms: u8,
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub enum MicrokitBindings {
+    Init,
+    Notified,
+    Protected,
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub enum EntryBinding {
+    Microkit(MicrokitBindings),
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub struct ProcessTy {
+    pub bindings: Rc<[EntryBinding]>,
+    pub params: Rc<[Rc<RefCell<Typ>>]>,
 }

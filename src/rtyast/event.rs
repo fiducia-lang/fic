@@ -15,7 +15,9 @@
 //!   reserved `irq` channel — `irq?N` (await) or `irq!N` (ack), with
 //!   an integer IRQ number.
 
+use std::cell::RefCell;
 use std::ops::Range;
+use std::rc::Rc;
 
 use serde::Serialize;
 
@@ -121,5 +123,5 @@ pub struct EvtDecl {
     pub body: Vec<Statement>,
     /// Byte span of the declaration in the source.
     pub span: Range<usize>,
-    pub scope: Scope,
+    pub scope: Rc<RefCell<Scope>>,
 }

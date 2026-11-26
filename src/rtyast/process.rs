@@ -36,8 +36,10 @@
 //! Language reference: [Process Definitions](https://fiducia-lang.github.io/docs/lang-spec/items/process-blocks.html).
 
 use serde::Serialize;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::rc::Rc;
 
 use crate::tyast;
 use crate::typ::scope::{ArgumentValue, Scope, Value};
@@ -73,7 +75,7 @@ pub struct ProcessDecl {
     /// directly callable by the kernel. `fic` records these only; resolving
     /// them is deferred to the project layer (`fire`).
     pub binds: Vec<BindAnnotation>,
-    pub scope: Scope,
+    pub scope: Rc<RefCell<Scope>>,
 }
 
 /// A process expression.
@@ -113,60 +115,29 @@ pub enum Process {
     Decl(VarDecl),
 }
 
-impl Process {
-    /// Every [`Process::Decl`] in the body, in source order.
-    pub fn decls(&self) -> Vec<&VarDecl> {
-        let mut out = Vec::new();
-        self.push_decls(&mut out);
-        out
-    }
-
-    fn push_decls<'a>(&'a self, out: &mut Vec<&'a VarDecl>) {
-        match self {
-            Process::Decl(v) => out.push(v),
-            Process::Prefix(_, rest) | Process::Guard(_, rest) => rest.push_decls(out),
-            Process::Seq(parts) => {
-                for q in parts {
-                    q.push_decls(out);
-                }
-            }
-            Process::Choice { branches, default } => {
-                for b in branches {
-                    b.push_decls(out);
-                }
-                if let Some(d) = default {
-                    d.push_decls(out);
-                }
-            }
-            Process::Skip | Process::Div | Process::ProcessRef { .. } => {}
-        }
-    }
-}
-
 impl From<tyast::ProcessDecl> for ProcessDecl {
     fn from(value: tyast::ProcessDecl) -> Self {
-        let mut scope = Scope {
+        let scope_ref = Rc::new(RefCell::new(Scope {
             values: HashMap::new(),
             typ: HashMap::new(),
             parent: None,
-        };
+        }));
+        let mut scope = scope_ref.borrow_mut();
 
         for (i, param) in value.params.iter().enumerate() {
-            scope.values.insert(
-                param.1.clone(),
-                (
-                    Some(Value::Argument(ArgumentValue {
-                        arg_number: i as u64,
-                    })),
-                    scope.get_type(param.0.clone()).unwrap(),
-                ),
+            let val = (
+                Some(Value::Argument(ArgumentValue {
+                    arg_number: i as u64,
+                })),
+                scope.get_type(param.0.clone()).unwrap(),
             );
+            scope.values.insert(param.1.clone(), val);
         }
 
         ProcessDecl {
             binds: vec![],       // TODO
             body: Process::Skip, // TODO
-            scope,
+            scope: scope_ref.clone(),
         }
     }
 }

@@ -43,7 +43,7 @@
 //!
 //! Language reference: [Expressions](https://fiducia-lang.github.io/docs/lang-spec/expressions.html).
 
-use std::ops::Range;
+use std::{cell::RefCell, ops::Range, rc::Rc};
 
 use serde::Serialize;
 
@@ -211,7 +211,7 @@ impl BinaryOp {
 pub struct Expr {
     /// The expression's variant and payload.
     pub kind: ExprKind,
-    pub ty: Typ,
+    pub ty: Rc<RefCell<Typ>>,
     /// Byte offset range `[start, end)` in the source string.
     pub span: Range<usize>,
 }
@@ -226,7 +226,7 @@ pub enum ExprKind {
     /// A function call: `alias.fn_name(args)`.
     Call(CExpr),
     /// `sizeof(T)` — byte size of type `T`.
-    Sizeof(Typ),
+    Sizeof(Rc<RefCell<Typ>>),
     /// Unary operation: `-e`, `!e`, `~e`.
     Unary {
         /// The operator.
@@ -257,7 +257,7 @@ pub enum ExprKind {
         /// The value converted.
         expr: Box<Expr>,
         /// The type it becomes.
-        ty: Typ,
+        ty: Rc<RefCell<Typ>>,
     },
 }
 

@@ -4,7 +4,7 @@
 //! and call statements are scaffolded but not yet implemented.
 
 use serde::Serialize;
-use std::ops::Range;
+use std::{cell::RefCell, ops::Range, rc::Rc};
 
 use crate::typ::rtyp::Typ;
 
@@ -73,7 +73,7 @@ pub enum DbgArg {
 #[derive(Debug, Clone, PartialEq)]
 pub struct VarDecl {
     /// The variable's type.
-    pub type_name: Typ,
+    pub type_name: Rc<RefCell<Typ>>,
     /// The variable's name.
     pub var_name: String,
     /// The optional initialiser.

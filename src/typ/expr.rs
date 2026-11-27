@@ -1,16 +1,11 @@
 use std::{cell::RefCell, rc::Rc};
 
 use crate::{
-    rtyast::{
-        BinaryOp, Expr,
-        ExprKind::{self, Unary},
-        Lit, UnaryOp,
-    },
+    rtyast_new::expr::{Expr, ExprKind, Lit, UnaryOp},
     typ::{
         check::Checker,
         rtyp::{InferTy, Typ},
-        scope::{ConstVal, Scope, Value},
-        typ,
+        scope::{Scope, Value},
     },
 };
 
@@ -38,7 +33,9 @@ impl Checker for Expr {
                         if let Some(import) = scope.get_var(c.alias.clone()) {
                             let fn_type = match import {
                                 Value::Import(i) => {
-                                    if let Some(f) = i.scope.get_var_type(c.fn_name.clone()) {
+                                    if let Some(f) =
+                                        i.scope.borrow().get_var_type(c.fn_name.clone())
+                                    {
                                         match &*f.borrow() {
                                             Typ::Function(f) => f.clone(),
                                             _ => return Rc::new(RefCell::new(Typ::Error)),

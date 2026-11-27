@@ -110,7 +110,7 @@ pub enum Process {
         /// Target name.
         name: String,
         /// Argument identifiers (will become `Vec<Expr>` with the expression grammar).
-        params: Vec<String>,
+        params: Vec<Expr>,
         /// Byte span of the reference, for diagnostics.
         span: Range<usize>,
     },

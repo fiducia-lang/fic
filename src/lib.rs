@@ -126,7 +126,7 @@ pub mod microkit;
 pub mod middle;
 pub mod parser;
 pub mod rast;
-pub mod rtyast;
+pub mod rtyast_new;
 pub mod tast;
 pub mod ty;
 pub mod tyast;

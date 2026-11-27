@@ -1,8 +1,9 @@
-/* Queries for `fire verify demo/minimal-queues-example/`. Each active queue
-   and its free queue are a channel cycle, so WF2 is skipped (fire.toml) and
-   these queries decide deadlock freedom. Each ring is a queue of its length,
-   the signal word and Microkit's pending bit, with as many slots as its pool
-   has buffers. */
+/* Queries for
+   `fire verify demo/minimal-queues-example/example-internal-buffer/`.
+   Each active queue and its free queue are a channel cycle, so WF2 is
+   skipped (fire.toml) and these queries decide deadlock freedom. Each ring
+   is a queue of its length, the signal word and Microkit's pending bit,
+   with as many slots as its pool has buffers. */
 
 /* The only way to stop is the intended end: every frame with the client,
    every rx buffer home with virt and the client buffer free with the

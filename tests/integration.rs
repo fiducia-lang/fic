@@ -337,7 +337,10 @@ fn test_emit_img_ring() {
 /// are the deadlock authority).
 #[test]
 fn test_emit_img_minimal_queues() {
-    build_image("demo/minimal-queues-example", &["--allow-wf2-cycles"]);
+    build_image(
+        "demo/minimal-queues-example/example-internal-buffer",
+        &["--allow-wf2-cycles"],
+    );
 }
 
 /// The Pancake demo: each PD links a CakeML-compiled object beside its

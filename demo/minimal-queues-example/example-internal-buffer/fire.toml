@@ -1,4 +1,4 @@
-# fire build | run | verify demo/minimal-queues-example/
+# fire build | run | verify demo/minimal-queues-example/example-internal-buffer/
 
 [project]
 name = "queues"

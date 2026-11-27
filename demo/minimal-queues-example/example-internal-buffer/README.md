@@ -1,10 +1,15 @@
-# Minimal queues: two queues that depend on each other
+# Minimal queues, example 1: the copier with an internal buffer
 
 The smallest piece of sDDF's echo server in which what a component does
 with one queue depends on another: the copier. It needs a frame from the
 virtualiser and a free buffer from its client before it can do anything
 with either. This demo is that copier, with a PD on each side of it, written
 so that `fic` reports nothing and `fire verify` proves it never gets stuck.
+It keeps what it takes in its own variables, a small internal buffer.
+
+Example 2,
+[`../example-copier-fails-checks`](../example-copier-fails-checks/), is
+the copier written the other way, so that `fic` warns.
 
 ```
 virt --rx_active--> copy --cli_active--> client
@@ -19,7 +24,7 @@ descriptor, as sDDF passes a buffer by reference.
 ## The problem
 
 sDDF's copier (`network/components/copy.c`, read line by line in
-[`code_reading_copy.md`](../echo-server/code_comprehension/code_reading_copy.md))
+[`code_reading_copy.md`](../../echo-server/code_comprehension/code_reading_copy.md))
 reads the client's free queue while it handles a frame. In outline:
 
 ```c
@@ -44,8 +49,8 @@ dropped by a test of the free queue.
 
 `fic` proves deadlock freedom of programs in which every receive is at the
 head of `notified` and carries no guard: a PD that is notified takes what
-is there. Written the way sDDF writes it, with the free queue read inside
-the handler,
+is there. `fic` has no test of a queue, so the nearest it can say to sDDF's
+copier takes a frame and then waits for a free buffer inside the handler,
 
 ```
 proc Notified() {
@@ -53,12 +58,11 @@ proc Notified() {
 }
 
 proc Fill() {
-        cli_free?c -> copy_frame.c -> cli_active!cli -> rx_free!rx -> Notified()
-    default drop -> rx_free!rx -> Notified();
+    cli_free?c -> copy_frame.c -> cli_active!cli -> rx_free!rx -> Notified();
 }
 ```
 
-the copier builds, and `fic` says what it costs:
+That copier builds and runs, and `fic` says what it costs:
 
 ```
 warning: process `Fill`: a receive (`cli_free?…`) outside the head of the notified body:
@@ -66,6 +70,9 @@ a message is taken only where the kernel's invocation starts — receive there, 
 by guards after; a program that breaks this rule is outside the deadlock freedom fic
 guarantees
 ```
+
+That is example 2, in
+[`../example-copier-fails-checks`](../example-copier-fails-checks/).
 
 ## How it is done here
 
@@ -105,7 +112,7 @@ frames: with no free buffer held, it sends the rx buffer straight back.
 ## Run
 
 ```
-fire run demo/minimal-queues-example/
+fire run demo/minimal-queues-example/example-internal-buffer/
 ```
 
 prints (after each PD's `init`)
@@ -140,8 +147,8 @@ frame always waits in the copier for the client to give its buffer back.
 ## Verify
 
 ```
-fire build --target=xta demo/minimal-queues-example/
-fire verify demo/minimal-queues-example/
+fire build --target=xta demo/minimal-queues-example/example-internal-buffer/
+fire verify demo/minimal-queues-example/example-internal-buffer/
 ```
 
 Each active queue and its free queue are a channel cycle, which WF2 flags,

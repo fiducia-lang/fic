@@ -420,6 +420,38 @@ fn test_emit_img_sync_call() {
     build_image("tests/sync_call", &[]);
 }
 
+/// The copier that fails fic's checks
+/// (`demo/minimal-queues-example/example-copier-fails-checks`): it receives
+/// in the middle of its handler, still builds, and draws exactly one
+/// warning, the rule on receives.
+#[test]
+fn test_minimal_queues_copier_fails_checks() {
+    let project = "demo/minimal-queues-example/example-copier-fails-checks";
+    build_image(project, &["--allow-wf2-cycles"]);
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(project);
+    let output = Command::new(env!("CARGO_BIN_EXE_fic"))
+        .args([dir.to_str().unwrap(), "--check", "--allow-wf2-cycles"])
+        .output()
+        .expect("Failed to run fic");
+    // fic styles its diagnostics; drop the escapes (`ESC [ … m`).
+    let styled = String::from_utf8_lossy(&output.stderr);
+    let mut stderr = String::new();
+    let mut chars = styled.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            chars.by_ref().find(|&c| c == 'm');
+        } else {
+            stderr.push(ch);
+        }
+    }
+    assert!(output.status.success(), "fic --check {project}: {stderr}");
+    assert!(
+        stderr.contains("a receive (`cli_free?…`) outside the head of the notified body"),
+        "expected the receive-rule warning: {stderr}"
+    );
+    assert_eq!(stderr.matches("warning:").count(), 1, "{stderr}");
+}
+
 /// A PD's memory routines are fic's C ones (`filib/c/mem.c`), not the weak
 /// copies `compiler_builtins` puts in filib: each is a strong definition in
 /// the PD's ELF, with `fi_memcpy_u8`, which only the C has, and none of

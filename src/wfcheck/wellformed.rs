@@ -120,6 +120,7 @@ impl Graph<'_> {
             ExprKind::Var(v) => self.view.var(process, *v).to_owned(),
             ExprKind::Vaddr(m) => format!("{}.vaddr", self.view.tenv.mappings[*m].name),
             ExprKind::Paddr(m) => format!("{}.paddr", self.view.tenv.mappings[*m].name),
+            ExprKind::Ready(c) => format!("{}.ready", self.view.chan(*c).name),
             ExprKind::Call(call) => {
                 let args: Vec<String> = call.args.iter().map(go).collect();
                 let callee = if ids {

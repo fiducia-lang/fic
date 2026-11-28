@@ -56,6 +56,11 @@ Loosest to tightest:
 A variable is a program or body variable or a system `const`. A mapping is
 not a value: `m` alone is an error, and only `m.vaddr` and `m.paddr` are
 expressions, the two [addresses of a mapping](items/imports-and-mappings.md#a-mappings-addresses).
+A channel is not a value either: only `c.ready` is, a `bool` that says
+whether buffered channel `c`'s ring holds a value, without taking it. Only
+the ring's receiver may read it, and on an empty ring it asks the sender
+for a notification, as an empty receive does. A receive guarded by it
+breaks the [rule on receives](checks/well-formedness.md), so fic warns.
 Any other `x.f` is field access on a struct value (a variable, a call, or
 a chain of fields).
 

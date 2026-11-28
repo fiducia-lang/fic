@@ -41,7 +41,11 @@ const RX: &str = "
     ";
 
 fn model(fis: &str) -> Nta {
-    let rawast = project(fis, &[("tx", TX), ("rx", RX)]);
+    model_of(fis, TX, RX)
+}
+
+fn model_of(fis: &str, tx: &str, rx: &str) -> Nta {
+    let rawast = project(fis, &[("tx", tx), ("rx", rx)]);
     let (env, _) = build_data(&rawast).expect("data layer resolves");
     let (tenv, _) = type_data(&env).expect("data layer types");
     let (rast, _) = build_rast(&rawast, env, &mut ForeignModules::new()).expect("rast builds");
@@ -106,6 +110,40 @@ fn a_receiver_takes_while_awake_parks_asking_and_wakes_on_pend() {
     ] {
         assert!(rx.contains(&expected.to_owned()), "{expected} in {rx:?}");
     }
+}
+
+/// A guard that reads `d.ready` asks on `d` too when the receiver parks,
+/// as filib's `fi_ready` asks on an empty ring: a send on `d` then wakes it.
+#[test]
+fn a_receiver_parked_on_a_ready_guard_asks_on_that_ring_too() {
+    let fis = "
+        MemoryRegion r(0x1000);
+        MemoryRegion s(0x1000);
+        ProtectionDomain tx(100);
+        ProtectionDomain rx(101);
+        Chan c = tx --> rx via r<uint64>;
+        Chan d = tx --> rx via s<uint64>;
+        System = tx ||| rx;
+    ";
+    let tx = "
+        @bind(microkit.init)
+        proc Init() { c!1 -> d!2 -> Skip; }
+        @bind(microkit.notified)
+        proc Notified() { Skip; }
+    ";
+    let rx = "
+        @bind(microkit.init)
+        proc Init() { Skip; }
+        @bind(microkit.notified)
+        proc Notified() { [d.ready] c?v -> d?w -> Notified(); }
+    ";
+    let rx = labels(template(&model_of(fis, tx, rx), "Rx"));
+    assert!(
+        rx.iter().any(|l| l
+            .ends_with("| awake = false, q_c.signalled = false, q_d.signalled = false")
+            && l.contains("q_d.length > 0")),
+        "{rx:?}"
+    );
 }
 
 #[test]

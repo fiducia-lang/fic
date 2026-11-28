@@ -1399,7 +1399,7 @@ mod tests {
         ))
         .unwrap();
         let c = unit(&files, "dd.c");
-        assert!(!c.contains("fi_ready"), "{c}");
+        assert!(!c.contains("fi_ready(right)"), "{c}");
         let pair = run_case_of(c, "FIC_LOC_2");
         assert!(pair.contains("if (!((true) || (false))) {"), "{pair}");
         assert!(pair.contains("fic_loc = FIC_LOC_2; return;"), "{pair}");

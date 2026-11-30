@@ -592,7 +592,7 @@ fn first_call(e: &ast::Expr) -> Option<&ast::CExpr> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::base::{Idx, LocalVarId, MappingId, PdId};
+    use crate::base::{ChanId, Idx, LocalVarId, MappingId, PdId};
     use crate::error::Diagnostics;
     use crate::rast::env::{built, built_with};
     use crate::rast::{ExprKind, Rast};
@@ -821,6 +821,21 @@ mod tests {
         let e = errors("evt e: g = m;");
         assert!(
             e.contains("event 'e': mapping 'm' is not a value; use 'm.vaddr'"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn a_channel_is_a_value_only_as_its_ready() {
+        let (Rast { bodies, .. }, _) =
+            program("proc P() { [c.ready] Notified(); }").expect("builds");
+        let Proc::Guard(g, _) = &proc(&bodies, "P").body else {
+            panic!("[c.ready] Notified()");
+        };
+        assert!(matches!(g.kind, ExprKind::Ready(c) if c == ChanId::new(0)));
+        let e = errors("proc P() { [c.size] Notified(); }");
+        assert!(
+            e.contains("'size' is not a field of a channel; only 'ready' is"),
             "{e}"
         );
     }

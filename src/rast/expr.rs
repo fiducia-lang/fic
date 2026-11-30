@@ -1,5 +1,6 @@
 //! Expressions, resolved: a variable is the declaration it denotes, a call
-//! the foreign function it reaches, `m.vaddr` and `m.paddr` the mapping.
+//! the foreign function it reaches, `m.vaddr` and `m.paddr` the mapping,
+//! `c.ready` the channel.
 //!
 //! A struct field stays a name: choosing it needs the base's type.
 //!
@@ -11,7 +12,7 @@ use std::ops::Range;
 use serde::Serialize;
 
 use crate::ast::{self, BinaryOp, Lit, Type, UnaryOp};
-use crate::base::{FfnId, MappingId, TypeRef, VarRef};
+use crate::base::{ChanId, FfnId, MappingId, TypeRef, VarRef};
 use crate::error::Diagnostic;
 
 /// An expression.
@@ -35,6 +36,9 @@ pub enum ExprKind {
     /// `m.paddr`: the physical address of a mapping's region, which may be
     /// known only at boot and is patched in at load time.
     Paddr(MappingId),
+    /// `c.ready`: buffered channel `c`'s ring holds a value (`CoreFi`'s
+    /// `γ(c) ≠ []`), read by its receiver without taking it.
+    Ready(ChanId),
     /// `alias.f(args)`.
     Call {
         /// What is called.
@@ -83,6 +87,10 @@ pub(super) trait Scope {
     fn var(&self, name: &str) -> Option<VarRef>;
     /// The mapping `name`.
     fn mapping(&self, name: &str) -> Option<MappingId>;
+    /// The channel `name`; only a body can name one.
+    fn chan(&self, _name: &str) -> Option<ChanId> {
+        None
+    }
     /// A read of mapping `m`'s `.paddr`; a constant cannot read one.
     fn paddr_read(&self, _m: MappingId) {}
     /// The function `alias.name`; `Err` says why it does not resolve.
@@ -118,6 +126,14 @@ pub(super) fn lower(
             }
             None => return fail(scope, errors, &scope.undeclared(name), &e.span),
         },
+        ast::ExprKind::Field { expr, field } if chan_base(expr, scope).is_some() => {
+            let chan = chan_base(expr, scope).expect("the guard");
+            if field != "ready" {
+                let message = format!("'{field}' is not a field of a channel; only 'ready' is");
+                return fail(scope, errors, &message, &e.span);
+            }
+            ExprKind::Ready(chan)
+        }
         ast::ExprKind::Field { expr, field } => match mapping_base(expr, scope) {
             Some(m) if field == "vaddr" => ExprKind::Vaddr(m),
             Some(m) if field == "paddr" => {
@@ -204,6 +220,17 @@ pub(super) fn call(
 fn mapping_base(base: &ast::Expr, scope: &impl Scope) -> Option<MappingId> {
     match &base.kind {
         ast::ExprKind::Var(name) if scope.var(name).is_none() => scope.mapping(name),
+        _ => None,
+    }
+}
+
+/// The channel `base` names, when it is a bare name that denotes no
+/// variable and no mapping but a channel.
+fn chan_base(base: &ast::Expr, scope: &impl Scope) -> Option<ChanId> {
+    match &base.kind {
+        ast::ExprKind::Var(name) if scope.var(name).is_none() && scope.mapping(name).is_none() => {
+            scope.chan(name)
+        }
         _ => None,
     }
 }

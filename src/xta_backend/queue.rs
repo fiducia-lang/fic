@@ -13,7 +13,7 @@ use std::iter::once;
 use crate::base::{ChanId, IdVec};
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location};
 use crate::ccfg::Ring;
-use crate::tast::{Comm, Event, ProgramView, Ty, TyEnv};
+use crate::tast::{self, Comm, Event, ProgramView, Ty, TyEnv};
 
 use super::func::Func;
 use super::types::uppaal_type;
@@ -233,8 +233,10 @@ pub(super) fn awake_decl() -> ProcLocalDecl {
 }
 
 /// At location `id` of the notified graph, with buffered arms `arms`: park,
-/// when no arm is enabled, asking on each arm's channel; wake, on a pending
-/// notification on any channel in `received`, delivering them all.
+/// when no arm is enabled, asking on each arm's channel and on each channel
+/// whose `c.ready` an arm's guard reads (filib's `fi_ready` asks on an empty
+/// ring); wake, on a pending notification on any channel in `received`,
+/// delivering them all.
 pub(super) fn park_and_wake(
     id: &str,
     arms: &[&Edge],
@@ -249,12 +251,19 @@ pub(super) fn park_and_wake(
             continue;
         };
         let c = &names.chan(chan).name;
+        let mut read = BTreeSet::from([chan]);
+        if let Some(g) = &edge.guard {
+            readies(g, &mut read);
+        }
         let guard = edge
             .guard
             .as_ref()
             .map(|g| func.guard(names, edge.process, g));
         enabled.push(format!("!({})", and(guard, &ready(c))));
-        ask.insert(format!("{}.signalled = false", queue(c)));
+        ask.extend(
+            read.iter()
+                .map(|r| format!("{}.signalled = false", queue(&names.chan(*r).name))),
+        );
     }
     let park = Transition {
         source: id.to_owned(),
@@ -287,6 +296,25 @@ pub(super) fn park_and_wake(
         ),
     };
     [park, wake]
+}
+
+/// The channels whose `c.ready` `e` reads.
+fn readies(e: &tast::Expr, out: &mut BTreeSet<ChanId>) {
+    use tast::ExprKind as K;
+    match &e.kind {
+        K::Ready(c) => {
+            out.insert(*c);
+        }
+        K::Call(call) => call.args.iter().for_each(|a| readies(a, out)),
+        K::Cast { expr, .. } => readies(expr, out),
+        K::Unary { operand, .. } => readies(operand, out),
+        K::Binary { lhs, rhs, .. } => {
+            readies(lhs, out);
+            readies(rhs, out);
+        }
+        K::Field { base, .. } => readies(base, out),
+        K::Lit(_) | K::Var(_) | K::Vaddr(_) | K::Paddr(_) | K::Sizeof { .. } => {}
+    }
 }
 
 /// The out-edges of `l` that receive on a buffered channel.

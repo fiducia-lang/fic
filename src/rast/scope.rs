@@ -8,7 +8,8 @@ use std::collections::{BTreeSet, HashMap};
 
 use crate::ast::Type;
 use crate::base::{
-    BodyVarId, EventId, FfnId, IdVec, LocalVarId, MappingId, ModuleId, ProcId, TypeRef, VarRef,
+    BodyVarId, ChanId, EventId, FfnId, IdVec, LocalVarId, MappingId, ModuleId, ProcId, TypeRef,
+    VarRef,
 };
 use crate::foreign::{ForeignFnRef, ForeignModules};
 use crate::ty::foreign::signature;
@@ -71,6 +72,10 @@ impl Scope for BodyScope<'_, '_, '_> {
 
     fn mapping(&self, name: &str) -> Option<MappingId> {
         self.outer.mappings.get(name).copied()
+    }
+
+    fn chan(&self, name: &str) -> Option<ChanId> {
+        self.outer.names.chans.get(name).copied()
     }
 
     fn paddr_read(&self, m: MappingId) {

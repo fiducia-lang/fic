@@ -13,7 +13,7 @@ use std::ops::Range;
 use serde::Serialize;
 
 use crate::ast::{BinaryOp, Lit, UnaryOp};
-use crate::base::{FfnId, MappingId, VarRef};
+use crate::base::{ChanId, Endpoint, FfnId, MappingId, VarRef};
 use crate::error::Diagnostic;
 use crate::rast;
 
@@ -43,6 +43,9 @@ pub enum ExprKind {
     Vaddr(MappingId),
     /// `m.paddr`: the physical address of a mapping's region, `Address`.
     Paddr(MappingId),
+    /// `c.ready`: buffered channel `c`'s ring holds a value, `bool`, read by
+    /// its receiver (`rast::ExprKind::Ready`).
+    Ready(ChanId),
     /// `alias.f(args)` with a value: `ret` is the node's type.
     Call(Call),
     /// `expr as T`: the value in another integer type, with Rust's
@@ -101,6 +104,30 @@ pub struct Call {
     pub span: Range<usize>,
 }
 
+/// Check that `c.ready` may be read here: `c` has a ring and this program
+/// is its receiver.
+fn ready(
+    c: ChanId,
+    span: &Range<usize>,
+    cx: &Scope<'_>,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<ChanId> {
+    let ch = &cx.typed().chans[c];
+    let pd = &cx.env.pds[cx.pd()].name;
+    let why = if ch.buffer.is_none() {
+        format!("channel '{}' has no ring to be ready", ch.name)
+    } else if !matches!(ch.end(cx.pd()), Some((Endpoint::Receiver, _))) {
+        format!(
+            "'{pd}' does not receive on channel '{}': only its receiver reads '{}.ready'",
+            ch.name, ch.name
+        )
+    } else {
+        return Some(c);
+    };
+    cx.fail(errors, &why, span);
+    None
+}
+
 /// Type `e`, which must have type `expect` when one is given: a literal
 /// takes an integer expectation, `sizeof` an unsigned one; every other
 /// form is typed on its own and then checked. An error is reported once,
@@ -134,6 +161,7 @@ pub(super) fn expr(
             (ExprKind::Vaddr(*m), Ty::Addr(Some(region)))
         }
         K::Paddr(m) => (ExprKind::Paddr(*m), Ty::Addr(None)),
+        K::Ready(c) => (ExprKind::Ready(ready(*c, &e.span, cx, errors)?), Ty::BOOL),
         K::Sizeof(t) => {
             let size = size_of(t, cx.values, cx.env, &|id| cx.struct_size(id));
             let (size, ty) = match (size, lower(t, cx.values, cx.env)) {

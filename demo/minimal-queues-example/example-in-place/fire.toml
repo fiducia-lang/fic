@@ -1,0 +1,27 @@
+# fire build | run | verify demo/minimal-queues-example/example-in-place/
+
+[project]
+name = "queues"
+src = "."
+
+[run]
+mode = "qemu"
+# {img}: the built image.
+args = [
+    "-machine", "virt,virtualization=on",
+    "-cpu",     "cortex-a53",
+    "-serial",  "mon:stdio",
+    "-device",  "loader,file={img},addr=0x70000000,cpu-num=0",
+    "-m",       "size=2G",
+    "-nographic",
+]
+
+[run.target]
+board   = "qemu_virt_aarch64"
+profile = "debug"
+# Each active queue and its free queue are a channel cycle; spec/queues.q
+# decides deadlock freedom instead.
+allow_wf2_cycles = true
+
+[verify.model_checker]
+mode = "verifyta"  # path defaults to $VERIFYTA, then PATH

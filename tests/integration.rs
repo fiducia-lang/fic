@@ -331,6 +331,40 @@ fn test_emit_img_ring() {
     assert_c_memory_routines("demo/ring");
 }
 
+/// Minimal queues, example 3: a copier that tests both rings with `c.ready`
+/// and leaves what has arrived in its queue builds, its unit calls
+/// `fi_ready`, and fic draws exactly the two warnings of the rule on
+/// receives: a guarded receive at the head, and a receive off it.
+#[test]
+fn test_minimal_queues_in_place() {
+    let project = "demo/minimal-queues-example/example-in-place";
+    build_image(project, &["--allow-wf2-cycles"]);
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(project);
+    let output = Command::new(env!("CARGO_BIN_EXE_fic"))
+        .args([dir.to_str().unwrap(), "--check", "--allow-wf2-cycles"])
+        .output()
+        .expect("Failed to run fic");
+    // fic styles its diagnostics; drop the escapes (`ESC [ … m`).
+    let styled = String::from_utf8_lossy(&output.stderr);
+    let mut stderr = String::new();
+    let mut chars = styled.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            chars.by_ref().find(|&c| c == 'm');
+        } else {
+            stderr.push(ch);
+        }
+    }
+    assert!(output.status.success(), "fic --check {project}: {stderr}");
+    for rule in [
+        "process `Notified` bound to `microkit.notified` is not receive-headed",
+        "a receive (`cli_free?…`) outside the head of the notified body",
+    ] {
+        assert!(stderr.contains(rule), "expected '{rule}': {stderr}");
+    }
+    assert_eq!(stderr.matches("warning:").count(), 2, "{stderr}");
+}
+
 /// The Pancake demo: each PD links a CakeML-compiled object beside its
 /// generated C (#390). Needs `CAKE_ML` besides the cross toolchain.
 #[test]

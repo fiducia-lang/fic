@@ -1,0 +1,25 @@
+// Courtney's version of the copier: it holds nothing between invocations.
+// A frame stays in rx_active until there is room for it, a free client
+// buffer in cli_free, and the copier then takes both and copies at once.
+
+// Copies so far, for the printout; it holds no buffer.
+copied: uint8;
+
+evt copy_frame.|f: uint8, c: uint8|: {
+    copied = copied + 1;
+    dbg("rx buffer ", f, " into client buffer ", c);
+}
+
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}
+
+// `c.ready`: c's ring holds a value, seen without taking it. While either
+// ring is empty no branch is enabled, and the copier sleeps where it is,
+// leaving what has arrived in its queue, until the next notification.
+@bind(microkit.notified)
+proc Notified() {
+    [rx_active.ready && cli_free.ready]
+        rx_active?f -> cli_free?c -> copy_frame.f.c -> cli_active!c -> rx_free!f -> Notified();
+}

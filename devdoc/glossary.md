@@ -66,7 +66,7 @@ output here once the signature table #296 exists). Standard industry
 term, used in its standard sense.
 
 **llts** — Local Labelled Transition System: the planned verification
-IR mirroring `Lean4Corefi/CoreFi/{Llts,Glts}.lean`, capturing CoreFi's
+IR mirroring `fidus/CoreFi/{Llts,Glts}.lean`, capturing CoreFi's
 small-step semantics as structured data (issue #147). The layer the
 Lean translation-validity proof anchors on; not reached yet. The
 `summarise` stage (#149) fills its computation events with

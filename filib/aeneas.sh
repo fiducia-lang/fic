@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Translate filib's index arithmetic (src/arithmetic.rs) to Lean with Charon
-# and Aeneas, and compare with the translation Lean4Corefi has proofs about
+# and Aeneas, and compare with the translation fidus has proofs about
 # (CoreFi/Ring/Filib.lean). They must be the same code: a difference means
 # arithmetic.rs changed, or the tools did, and the Lean file is to be replaced
 # and its proofs (CoreFi/Ring/FilibArithmetic.lean) rebuilt.

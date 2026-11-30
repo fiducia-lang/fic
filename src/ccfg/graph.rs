@@ -1,4 +1,4 @@
-//! A graph and its labels: the object `Lean4CoreFi`'s `Ccfg.lean`
+//! A graph and its labels: the object `fidus`'s `Ccfg.lean`
 //! formalises,
 //!
 //! ```text

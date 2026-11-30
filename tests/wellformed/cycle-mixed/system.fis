@@ -1,5 +1,5 @@
 // WF2 cycle fixture: mixed sync+async 2-cycle.
-// Mirrors the worked example in Lean4Corefi/CoreFi/WellTyped.lean §Wf2 doc comment.
+// Mirrors the worked example in fidus/CoreFi/WellTyped.lean §Wf2 doc comment.
 //
 // async_ab: A --> B  (B depends on A)
 // sync_ba:  B --> A  (A depends on B, sync channel)

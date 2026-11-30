@@ -245,16 +245,16 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    ```
 
    **Aeneas** translates filib's index arithmetic (`filib/src/arithmetic.rs`)
-   to Lean, where Lean4Corefi proves it equal to its model of the ring
+   to Lean, where fidus proves it equal to its model of the ring
    (`CoreFi/Ring/Filib.lean`, the translation; `FilibArithmetic.lean`, the
    proofs). After changing `arithmetic.rs`, check that the two repositories
    still agree, with the Aeneas release `FilibArithmetic.lean` names unpacked
    in `<aeneas-dir>`:
    ```bash
-   filib/aeneas.sh <aeneas-dir> <Lean4Corefi>/CoreFi/Ring/Filib.lean
+   filib/aeneas.sh <aeneas-dir> <fidus>/CoreFi/Ring/Filib.lean
    ```
    If it reports a difference, replace the Lean file with the new translation
-   and rebuild Lean4Corefi. It is run by hand: no CI job runs it.
+   and rebuild fidus. It is run by hand: no CI job runs it.
 
 8. **Address review comments** — for each round of feedback, apply fixes and repeat steps 4–7. Keep the conversation respectful and constructive; once all comments are resolved, ask the reviewer for a final approval.
 

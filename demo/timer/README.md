@@ -13,6 +13,7 @@ fire run demo/timer/
 prints
 
 ```
+timer: init
 timer: timer up: true
 timer: Setting a timeout of 1 second.
 timer: Got timer interrupt! Current time is: 1024476000
@@ -61,7 +62,7 @@ the PD has acked every interrupt it took).
 
 ## Verification results
 
-Measured as in the fic-v2 paper's evaluation table, on an Apple M4 Pro
+Measured as in the evaluation table of *Fiducia: The Program Is the Model*, on an Apple M4 Pro
 (48 GB), fic 2.80.0, Frama-C 33.0 (WP, Z3 4.16.0), UPPAAL 5.0.0; times are
 medians of five runs.
 

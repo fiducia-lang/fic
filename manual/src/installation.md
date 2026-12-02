@@ -74,13 +74,12 @@ and `fire build` report them.
 
 ## Building from source
 
-> ℹ️ The source repository is private while the language is under
-> development; building from source currently requires collaborator
-> access.
+Building needs Rust 1.92 or newer.
 
 ```bash
 git clone https://github.com/fiducia-lang/fic
 cd fic
+rustup target add aarch64-unknown-none   # fic's build compiles its PD runtime for it
 cargo install --path .       # fic
 cargo install --path fire    # fire
 cargo install --path fic-lsp # fic-lsp
@@ -155,9 +154,10 @@ which `fic` uses to read the contracts. For Pancake, `fire verify` runs
 | `LIBCLANG_PATH` | `fic`, with C imports | Directory holding libclang, if it is not found on its own. |
 | `CAKE_ML` | image builds with `.pnk` imports | The CakeML compiler binary. |
 | `FRAMAC` | `fic` and `fire verify`, with ACSL imports | The `frama-c` binary (falls back to `PATH`). |
-| `FIC_ACSL_PLUGIN` | `fic`, with ACSL imports | A `fic-acsl` plugin build that is not installed into Frama-C. |
+| `FIC_ACSL_PLUGIN` | `fic` and `fire verify`, with ACSL imports | A `fic-acsl` plugin build that is not installed into Frama-C. |
 | `VERIFYTA` | `fire verify` | The `verifyta` binary (falls back to `PATH`). |
 | `PANCAKE2VIPER` | `fire verify`, with `.pnk` imports | The `pancake2viper` binary (falls back to `PATH`). |
+| `PANCAKE2VIPER_CAKE` | `fire verify`, with `.pnk` imports | The CakeML compiler `pancake2viper` runs, passed to it as `CAKE_ML`, when it must differ from the one that builds images. |
 | `FIRE_FIC` | `fire` | The `fic` binary `fire` runs (falls back to the `fic` beside `fire`, then `PATH`). |
 
 ```bash

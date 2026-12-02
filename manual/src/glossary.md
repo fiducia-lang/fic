@@ -4,7 +4,7 @@ Design vocabulary used across the fic issues, the papers and the compiler
 source. Use these terms in new issues, PRs and docs.
 
 **orchestration** — the generated per-PD code that owns the event loop
-and all communication: the `init()`/`notified()` bodies, channel
+and all communication: the `init()`/`notified()`/`protected()` bodies, channel
 dispatch, and every `microkit_*`/`seL4_*` call, lowered from the `.fi`
 process algebra via the Ccfg. Matches the `Orchestration` IR type
 (`src/ccfg/system.rs`, one per PD) and `src/ast/process.rs`'s own framing
@@ -31,7 +31,8 @@ are emitters over it.
 
 **emitter** — any backend that walks the Ccfg and produces target text
 (XTA, C). The second half of the *lower once / emit many*
-split, matching `src/emit/` and the `--emit=` flags. The invariant
+split, matching `src/c_backend/`, `src/xta_backend/` and the `--emit=`
+flags. The invariant
 with teeth: emitters make syntax decisions only — if a backend needs
 semantic information the Ccfg does not carry, fix the IR, not the
 backend.

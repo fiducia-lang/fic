@@ -9,7 +9,8 @@ machine for model checking. With autoformalisation, the formal model and the
 implementation evolve together, towards the goal of continuous verification.
 
 The language and the compiler were developed together with a formalisation
-in Lean 4, described in the [CoreFi paper](https://arxiv.org/abs/2611.40661).
+in Lean 4, the [fidus](https://github.com/fiducia-lang/fidus) project,
+described in the [CoreFi paper](https://arxiv.org/abs/2611.40661).
 The implementation is checked against the formalisation informally: no proof
 connects the two yet.
 

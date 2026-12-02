@@ -5,7 +5,7 @@ resolver = "2"
 [workspace.package]
 # Single toolchain version: fic and fire are versioned and released in
 # lockstep (rustc/cargo-style), bumped together by version-bump.yml.
-version = "2.81.5"
+version = "2.81.6"
 edition = "2021"
 rust-version = "1.92"
 

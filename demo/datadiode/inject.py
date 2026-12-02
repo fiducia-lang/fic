@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Host side of the virtio data diode (data-diode#4). Drives real
+"""Host side of the virtio data diode. Drives real
 ethernet frames into eth_outer's NIC over a QEMU dgram netdev and checks
 what comes out eth_inner's NIC.
 
-QEMU is launched (see run.sh / the fixture README) with two virtio-net
+QEMU is launched (see fire.toml / the demo README) with two virtio-net
 devices on dgram netdevs:
   outer NIC: QEMU recv 127.0.0.1:5010, sends guest TX to 5011
   inner NIC: QEMU recv 127.0.0.1:5020, sends guest TX to 5021

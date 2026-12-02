@@ -28,7 +28,7 @@ program where a `High`-labeled value can leak to a `Low` context.
 
 In this system the `eth_outer_output` memory region is `Low` and the
 `eth_inner_input` memory region is `High`; the `dd` (data diode) protection
-domain forwards slots one way, `o2d → d2i`.  Fiducia's type checker statically
+domain forwards frames one way, `o2d → d2i`.  Fiducia's type checker statically
 proves that data moves only from `Low` to `High` — the diode property holds
 by construction.
 
@@ -41,7 +41,7 @@ High MemoryRegion eth_inner_input(0x200000, 0x200000);
 Any attempt to send data back through a channel in the wrong direction would
 be rejected at compile time.
 
-## Design (what this fixture exercises)
+## Design (what this demo exercises)
 
 - **Contracts are proved, and what is not is named**: `fire verify` proves
   `eth.h`'s contracts on `eth.c` and `util.h`'s on `util.c` with Frama-C's
@@ -126,7 +126,7 @@ python3 demo/datadiode/inject.py
 nix develop
 ```
 
-This opens a shell with `fic`, `MICROKIT_SDK`, `GCC`, `LD`, and `qemu-system-aarch64` all configured. Then follow steps 2–4 above.
+This opens a shell with `MICROKIT_SDK`, `GCC`, `LD` and the verification toolchain set. Build `fic` and `fire` with `cargo build --release`, install QEMU (`qemu-system-aarch64`) yourself, then follow steps 2–4 above.
 
 ## Observable events (serial log)
 
@@ -147,7 +147,7 @@ toward the outer side — exactly the one-way guarantee Fiducia enforces.
 
 ## Verification results
 
-Measured as in the fic-v2 paper's evaluation table, on an Apple M4 Pro
+Measured as in the evaluation table of *Fiducia: The Program Is the Model*, on an Apple M4 Pro
 (48 GB), fic 2.80.0, Frama-C 33.0 (WP, Z3 4.16.0), UPPAAL 5.0.0; times are medians of five runs.
 
 | | |

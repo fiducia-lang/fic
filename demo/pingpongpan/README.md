@@ -27,7 +27,7 @@ the exports directly.
 | `ping.fi` | The serving side: prints and counts each round with `io.tally`, serves while `io.keep_playing` |
 | `pong.fi` | The returning side: returns every ball |
 | `pingpong.pnk` | Pancake device code — two `export fun`s, both with contracts |
-| `spec/pingpongpan.q` | The four `demo/pingpong` properties, now resting on the contracts |
+| `spec/pingpongpan.q` | The five `demo/pingpong` properties, now resting on the contracts |
 | `fire.toml` | `fire verify`'s config — `[[verify.code_verifier]]` (`language = "pnk"`) is where `pancake2viper` is configured |
 
 There is no C. `ping` prints each round with `dbg`, which `fic` lowers to
@@ -47,7 +47,7 @@ function: every `requires` clause an `assert`, and the `E` of its unique
 | Pancake contract | Declared function | Fiducia use site | Call becomes |
 |---|---|---|---|
 | `requires 0 <= r && r < ROUNDS`<br>`ensures retval == r + 1` | `int ffi_tally(int r) { assert(...); return (r) + (1); }` | `rounds = io.tally(rounds);` in `evt tally` | `rounds = ffi_tally(rounds);` |
-| `requires 0 <= r`<br>`ensures retval == (r < ROUNDS ? 1 : 0)` | `int ffi_keep_playing(int r) { ... }` | `[io.keep_playing(rounds)]` | `(ffi_keep_playing(rounds)) != (0)` |
+| `requires 0 <= r`<br>`ensures retval == (r < ROUNDS ? 1 : 0)` | `int ffi_keep_playing(int r) { ... }` | `[io.keep_playing(rounds) != 0]` | `(ffi_keep_playing(rounds)) != (0)` |
 
 `ROUNDS` stays symbolic: a contract may name a `.fis` constant besides the
 function's parameters, and the model declares the constant under the same
@@ -145,7 +145,7 @@ code only computes. This demo assumes the second shape.
 
 ## Verification results
 
-Measured as in the fic-v2 paper's evaluation table, on an Apple M4 Pro
+Measured as in the evaluation table of *Fiducia: The Program Is the Model*, on an Apple M4 Pro
 (48 GB), fic 2.80.0, pancake2viper (Viper, Silicon), UPPAAL 5.0.0; times are medians of five runs.
 
 | | |

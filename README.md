@@ -45,7 +45,7 @@ Each demo under [demo/](demo/) has its own README with the walkthrough.
 
 | Demo | What it shows |
 |---|---|
-| [`pingpong/`](demo/pingpong/) | Two PDs bounce a bounded notification; the C code carries ACSL contracts, and `fire verify` proves the rally deadlock-free |
+| [`pingpong/`](demo/pingpong/) | Two PDs bounce a bounded notification; the C code carries ACSL contracts, and `fire verify` proves the rally only stops once it has finished |
 | [`pingpongpan/`](demo/pingpongpan/) | The same rally with the device code in Pancake, carrying Viper contracts |
 | [`datadiode/`](demo/datadiode/) | Information-flow types: one-way data flow, proved by the type checker |
 | [`ring/`](demo/ring/) | A buffered channel: one PD sends five values, the other receives them all from one wake-up |

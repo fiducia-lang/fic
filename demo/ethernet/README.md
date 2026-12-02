@@ -53,7 +53,7 @@ its length clamped to its buffer) and `timer.c` (as in `demo/timer`, plus
 
 ## Verification results
 
-Measured as in the fic-v2 paper's evaluation table, with fic 2.80.0. The
+Measured as in the evaluation table of *Fiducia: The Program Is the Model*, with fic 2.80.0. The
 contracts: Frama-C 33.0 (WP, Z3 4.16.0) on an Apple M4 Pro (48 GB). The model
 checking: verifyta on a 64-core workstation with 1007 GiB of RAM
 ([below](#the-machine)).

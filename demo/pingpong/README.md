@@ -67,7 +67,7 @@ instead of a `#define`: the contract reaches the model as `ROUNDS`, not `5`.
 | ACSL | Declared function | Fiducia use site | Call becomes |
 |---|---|---|---|
 | `requires 0 <= r && r < ROUNDS;`<br>`ensures \result == r + 1` | `int ffi_tally(int r) { assert(...); return (r) + (1); }` | `rounds = io.tally(rounds);` in `evt tally` | `rounds = ffi_tally(rounds);` |
-| `requires 0 <= r;`<br>`ensures \result == (r < ROUNDS ? 1 : 0)` | `int ffi_keep_playing(int r) { ... }` | `[io.keep_playing(rounds)]` | `(ffi_keep_playing(rounds)) != (0)` |
+| `requires 0 <= r;`<br>`ensures \result == (r < ROUNDS ? 1 : 0)` | `int ffi_keep_playing(int r) { ... }` | `[io.keep_playing(rounds) != 0]` | `(ffi_keep_playing(rounds)) != (0)` |
 
 The two contracted functions are the Pancake twin's, clause for clause, and
 the model declares them identically.
@@ -94,11 +94,12 @@ fire run     demo/pingpong/  # boots the image under QEMU
 `fire verify` prints:
 
 ```text
-  ✓ Read 2 C contract(s)
+fire: verifying pingpong
   ✓ Running frama-c: …/frama-c
 
   ACSL: pingpong.c                                         PASS
   ✓ Running verifyta: …/verifyta
+  ✓ Query file: …/spec/pingpong.q
 
   Q1  A[] (deadlock imply ping.rounds == ROUNDS)           PASS
   Q2  E<> ping.rounds == ROUNDS                            PASS
@@ -107,7 +108,7 @@ fire run     demo/pingpong/  # boots the image under QEMU
   Q5  A<> ping.rounds == ROUNDS                            PASS
 ```
 
-and `fire run` prints `ping: ping 0` to `ping: ping 4` (each line after the PD
+and `fire run` prints `pong: init` and `ping: init`, then `ping: ping 0` to `ping: ping 4` (each line after the PD
 that printed it) before both handlers park.
 
 ### Requirements
@@ -126,13 +127,13 @@ cannot overflow under `tally`'s `requires` — and not only the contract.
 These goals are discharged by WP's built-in simplifier, so no external
 prover (Alt-Ergo) has to be installed.
 
-`ping <-> pong` is a 2-cycle in the channel graph, which WF2 rejects; the
-bounce is bounded by `ROUNDS`, so `fire.toml` sets `allow_wf2_cycles = true`
-and deadlock-freedom is checked on the model instead.
+`ping <-> pong` is a 2-cycle in the channel graph, which WF2 warns about; the
+bounce is bounded by `ROUNDS`, so `fire.toml` sets `allow_wf2_cycles = true`,
+which skips the check, and deadlock-freedom is checked on the model instead.
 
 ## Verification results
 
-Measured as in the fic-v2 paper's evaluation table, on an Apple M4 Pro
+Measured as in the evaluation table of *Fiducia: The Program Is the Model*, on an Apple M4 Pro
 (48 GB), fic 2.80.0, Frama-C 33.0 (WP, Qed), UPPAAL 5.0.0; times are medians of five runs.
 
 | | |

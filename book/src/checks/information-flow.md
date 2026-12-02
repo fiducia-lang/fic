@@ -63,8 +63,9 @@ Frames enter on the `Low` side and leave on the `High` side. The rule
 keeps the labelling honest: the `High` ring can never be mapped with a
 `Low` label, by any program. It does not by itself make the diode one-way.
 That direction is the declared topology (`-->`, outer to inner, and no
-channel back), which `fic --emit=dot` draws and the WF2 check keeps
-acyclic, but which the information-flow check does not inspect.
+channel back), which `fic --emit=dot` draws and the WF2 check warns of a
+cycle in, but which the information-flow check does not inspect.
 
 `fic --check` runs this check after typing and the
-[well-formedness](well-formedness.md) checks.
+[well-formedness](well-formedness.md) checks, WF2 excepted, which runs
+after it.

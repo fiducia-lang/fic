@@ -61,7 +61,8 @@ control-flow graph that every backend reads. From that graph it produces:
   that queries about the whole system (deadlock freedom, ordering,
   reachability) can be model-checked.
 
-The same checks run whichever output is asked for. Running the model checker
+Parsing, name resolution, typing, tail recursion and entry-point binding
+run for every output; `fic --check` runs every check. Running the model checker
 and the code verifiers, and building and launching the image, are covered by
 the [manual](https://fiducia-lang.github.io/docs/manual/); this reference
 covers the language those tools read.
@@ -135,7 +136,7 @@ Where a chapter does not settle a point, the inline `///` doc comments in
   — the same conventions as the Rust Reference.
 - Examples render in `text` blocks; Fiducia is not Rust, and `text` keeps
   mdBook's syntax-highlight neutral.
-- Keywords and identifiers are written with backticks in prose (`Event`,
+- Keywords and identifiers are written with backticks in prose (`evt`,
   `eth.send_frame`) and as bare tokens inside grammar productions.
 - An em-dash (—) separates parenthetical asides, matching the existing
   module-doc style.

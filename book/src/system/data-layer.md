@@ -13,7 +13,7 @@ ConstDecl  ::= 'const' ident ':' Type '=' Expr ';'
 The *data layer* is the system-wide vocabulary of payload struct types
 and layout constants. It is shared by every protection domain — and,
 through generated type headers, by the external low-level
-implementations (C, Rust, Pancake) too, so the model and the code agree
+implementations (C, Pancake) too, so the model and the code agree
 on one definition. It lives as flat, top-level items in the `.fis` file:
 like the rest of the system description, declarations are visible to
 every `.fi` program with no import ceremony.
@@ -26,7 +26,7 @@ struct Packet {
     payload: byte[PACKET_BUFFER_SIZE];  // fixed-capacity buffer
 }
 
-const RING_BYTES: int = 64 * sizeof(Packet);
+const RING_BYTES: uint = 64 * sizeof(Packet);
 ```
 
 ## Structs
@@ -85,7 +85,7 @@ other type, for its locals and body variables, and so do the C and
 Pancake files it imports.
 
 `fic` writes the structs and constants to `include/gen/types.h` (and, for
-Pancake, `include/gen/types.pnk`), included as `"gen/types.h"` with
+Pancake, the constants to `include/gen/types.pnk`), included as `"gen/types.h"` with
 `<project>/include` on the include path.
 
 ## Global state

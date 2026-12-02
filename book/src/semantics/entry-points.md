@@ -40,7 +40,8 @@ leaves the call to libmicrokit's default `protected()`; a PD that binds it
 with no `Sync` channel in is reported, since nothing calls it. Each entry
 point binds at most one process.
 
-A `notified` process that receives must be *receive-headed*: it starts by consuming
+A `notified` process that receives should be *receive-headed* (a warning
+otherwise): it starts by consuming
 the message or interrupt that woke it (see
 [Process Definitions](../items/process-blocks.md#annotations-bind)). The
 generated C makes each receive or interrupt await in the process a

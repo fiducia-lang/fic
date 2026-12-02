@@ -3,7 +3,7 @@
 After typing, `fic` checks five structural conditions that no typing rule
 expresses. Each one is a property the later stages rely on, and each is
 reported with the declaration it concerns. They are the checks of the
-CoreFi paper's well-formedness, restricted to what a program text can
+[CoreFi paper](https://arxiv.org/abs/2611.40661)'s well-formedness, restricted to what a program text can
 violate: **WF2** over the whole system, and three conditions on process
 bodies. The fifth, where a `Sync` channel is received, is the platform's:
 Microkit's protected procedure call. (WF1 and the rest of WF3 are not
@@ -19,11 +19,13 @@ A protection domain that receives from another waits for it. Draw an edge
 from each receiver to the sender it waits for: a cycle is a circular wait,
 a deadlock by construction. A unidirectional channel contributes one edge,
 receiver to sender; a bidirectional channel (`<->`) contributes both, so
-**every bidirectional channel fails WF2**. Parallel channels between one
+**every bidirectional channel is a cycle**. Parallel channels between one
 ordered pair of PDs are one edge.
 
+A cycle is a warning, and the program still builds:
+
 ```text
-error: WF2 violation: channel dependency graph contains a cycle:
+warning: WF2 violation: channel dependency graph contains a cycle:
 ping → pong → ping (via channels: ball, ball)
  --> pingpong.fis:9:1
   | Chan ball = ping <-> pong;
@@ -32,20 +34,21 @@ ping → pong → ping (via channels: ball, ball)
 The chain of the data-diode demo, `eth_outer --> dd --> eth_inner`, has no
 cycle and passes.
 
-WF2 is a structural over-approximation: it also rejects programs that are
+WF2 is a structural over-approximation: it also warns on programs that are
 deadlock-free under a fair scheduler. When deadlock-freedom is established
 another way, typically by model-checking the UPPAAL model `fire build`
-writes with `fire verify`, skip the check with `--allow-wf2-cycles` (or
+writes with `fire verify`, silence the warning with `--allow-wf2-cycles` (or
 `allow_wf2_cycles = true` under `[run.target]` in `fire.toml`). The
 `pingpong` and `pingpongpan` demos do exactly this, and their
 `spec/*.q` files state the deadlock property instead.
 
 ## Tail recursion
 
-A process may refer to itself or to another process only as the last thing
-it does. The reference then compiles to a jump back to a process's head
-and the control graph stays finite; a reference followed by more work
-would need a return stack.
+A reference to a process that is already running (itself, or one that
+called it) must be the last thing the process does; a first call to a
+helper may be followed by more work. The reference then compiles to a jump back to a process's head
+and the control graph stays finite; a reference to a running process
+followed by more work would need a return stack.
 
 ```text
 proc Notified() { ball? -> Notified(); ball! -> Skip; }   // rejected
@@ -70,7 +73,7 @@ proc Pick() { c? -> Skip default Skip; }     // warnings: outside the head; no g
 ## The `notified` handler is receive-headed
 
 Microkit invokes `notified` with a message to handle. A process bound to
-`microkit.notified` that receives at all must therefore begin, on every
+`microkit.notified` that receives at all should therefore begin, on every
 path, with a receive (`c?x`) or an interrupt await (`irq?N`), through `[]`,
 the left of `;` and a helper process's body, and with no guard and no
 `default` at the top. Otherwise the handler could run without consuming the
@@ -84,7 +87,7 @@ wakes it.
 
 ```text
 @bind(microkit.notified)
-proc Notified() { ball! -> ball? -> Skip; }   // rejected: starts with a send
+proc Notified() { ball! -> ball? -> Skip; }   // warning: starts with a send
 @bind(microkit.notified)
 proc Notified() { Skip; }                     // accepted: never receives
 @bind(microkit.notified)
@@ -92,7 +95,7 @@ proc Notified() { ball? -> ball! -> Notified(); }   // accepted
 ```
 
 ```text
-error: process `Notified` bound to `microkit.notified` is not receive-headed:
+warning: process `Notified` bound to `microkit.notified` is not receive-headed:
 each path at its head must begin with an unguarded receive (`c?x`) or IRQ
 await (`irq?N`) — the kernel invokes it for a message; a program that
 breaks this rule is outside the deadlock freedom fic guarantees
@@ -158,6 +161,8 @@ proc Init() { req! -> Skip; }                 // rejected: a call from init
 ## Where the checks run
 
 `fic --check` runs all five after typing, and every backend assumes them.
+The other outputs run fewer: WF2 runs only under `--check` and the image
+build.
 The process-body checks run first, then the entry-point binding, the
 contract read and [information flow](information-flow.md); WF2 runs last
 among them. The `Sync` receive check reads the graphs, so it runs once they

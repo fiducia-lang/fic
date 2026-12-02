@@ -53,7 +53,7 @@ as the lexer does.
 ## Inline references
 
 - A *non-terminal* in prose is written in italics (e.g. *event*, *process*).
-- A *literal token* in prose is written in backticks (e.g. `Event`, `->`).
+- A *literal token* in prose is written in backticks (e.g. `evt`, `->`).
 - A *type-level* reference into the AST uses backticks plus the Rust path
   fragment when it disambiguates (`Event::CPEvent`,
   `Process::Choice { branches, default }`).

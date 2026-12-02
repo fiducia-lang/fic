@@ -17,7 +17,8 @@ This repository holds the toolchain, written in Rust:
 - `fic-lsp`, the language server behind the VS Code extension.
 
 The language and the compiler were developed together with a
-formalisation in Lean 4. The implementation is checked against the
+formalisation in Lean 4, described in the
+[CoreFi paper](https://arxiv.org/abs/2611.40661). The implementation is checked against the
 formalisation informally: no proof connects the two yet.
 
 The project's website is [fiducia-lang.github.io](https://fiducia-lang.github.io/).
@@ -72,8 +73,9 @@ Each demo under [demo/](demo/) has its own README with the walkthrough.
 - [User manual](https://fiducia-lang.github.io/docs/manual/): installing,
   configuring, building, running and verifying projects. Its source is the
   mdBook under [manual/](manual/).
-- *CoreFi: A Core Calculus for Embedded Systems with Bounded Shared-Memory
-  Channels*. arXiv link to follow.
+- [*CoreFi: A Core Calculus for Embedded Systems with Bounded Shared-Memory
+  Channels*](https://arxiv.org/abs/2611.40661), the paper on the core
+  calculus.
 - *Fiducia: The Program Is the Model*. arXiv link to follow.
 
 ## Contributing

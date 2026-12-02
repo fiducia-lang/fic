@@ -219,9 +219,10 @@ mdbook clean book/
 ```
 
 The book sources live under `book/src/`. The rendered output (`book/book/`) is
-gitignored. On push to `main`, `.github/workflows/book.yml` rebuilds and
-deploys the book to `https://fiducia-lang.github.io/docs/lang-spec`
-automatically — no manual deploy step is needed. The same workflow deploys
+gitignored. On a push to `main` that touches `book/`, `manual/` or `src/`,
+`.github/workflows/book.yml` rebuilds and deploys the book to
+`https://fiducia-lang.github.io/docs/lang-spec` automatically — no manual
+deploy step is needed. The same workflow deploys
 the user manual to `docs/manual` and the compiler's rustdoc to `docs/api`
 (locally: `cargo doc --open`).
 

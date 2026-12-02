@@ -19,7 +19,7 @@ queue layout, the diagram) before diving into any one tool's model.
 1. [Echo Server Documentation and Codebase](https://github.com/au-ts/sddf/tree/main/examples/echo_server)
 2. [Network Signalling Protocol](https://github.com/au-ts/sddf/blob/main/docs/network/network.md#network-signalling-protocol)
 3. [sDDF Signalling Protocol](https://github.com/au-ts/sddf/blob/main/docs/developing.md#signalling-protocol)
-4. Spin model of the signalling protocol: vendored at [`spin/`](spin/), snapshotted from [au-ts/sddf@5f5b7a1](https://github.com/au-ts/sddf/tree/5f5b7a132ae62b85c17e592c6cfb80f45c4287fd/examples/echo_server/models) (2026-07-01) — see upstream for the live version
+4. Spin model of the signalling protocol: merged into one file at [`spin/`](spin/), derived from [au-ts/sddf@5f5b7a1](https://github.com/au-ts/sddf/tree/5f5b7a132ae62b85c17e592c6cfb80f45c4287fd/examples/echo_server/models) (2026-07-01) — see upstream for the live version
 5. [Using Model Checking to Develop and Verify Inter-Component Signalling Protocols — Courtney Darville](https://www.youtube.com/watch?v=4ESGgf80lcg)
 
 ## Tools and where their work lives
@@ -27,7 +27,7 @@ queue layout, the diagram) before diving into any one tool's model.
 | Tool | Directory | What it covers |
 |---|---|---|
 | Uppaal | [`uppaal/`](uppaal/README.md) | Reference model — all 6 templates (`Client`, `Copy`, `Tx_virt`, `Driver`, `Rx_virt`, `Device`); tx-path deadlock-freedom and buffer-conservation queries at `N=1` |
-| Spin (vendored) | [`spin/`](spin/README.md) | Conformance check of a merged model against 5 original per-component files; `-DBITSTATE` experiments on the two components too large for exact search |
+| Spin (vendored) | [`spin/`](spin/README.md) | Conformance check of a merged model against the 5 original per-component files (upstream, not kept here); `-DBITSTATE` experiments on the two components too large for exact search |
 | Spin (tx-path) | [`spin-updated/`](spin-updated/README.md) | A from-Uppaal tx-path translation (`Client`/`Tx_virt`/`Driver`/`Device`) — built, then verification abandoned (see below) |
 | NuSMV | [`nusmv/`](nusmv/README.md) | Symbolic (BDD-based) translation of the tx-path model, directly from Uppaal |
 | TLA+/PlusCal | [`tla/`](tla/README.md) | Explicit-state (TLC) translation of the tx-path model, directly from Uppaal, single- and two-client |
@@ -204,11 +204,11 @@ of real networking components, as built for `qemu_virt_aarch64`.
 
 | Component | C implementation | Key functions |
 |---|---|---|
-| `eth driver` | [drivers/network/virtio/common/ethernet.c](/drivers/network/virtio/common/ethernet.c) | `notified()` ([:457](/drivers/network/virtio/common/ethernet.c#L457)), `init()` ([:411](/drivers/network/virtio/common/ethernet.c#L411)) |
-| `virt rx` | [network/components/virt_rx.c](/network/components/virt_rx.c) | `notified()` ([:178](/network/components/virt_rx.c#L178)), `init()` ([:184](/network/components/virt_rx.c#L184)) |
-| `virt tx` | [network/components/virt_tx.c](/network/components/virt_tx.c) | `notified()` ([:132](/network/components/virt_tx.c#L132)), `init()` ([:138](/network/components/virt_tx.c#L138)) |
-| `copy` | [network/components/copy.c](/network/components/copy.c) | `notified()` ([:92](/network/components/copy.c#L92)), `init()` ([:97](/network/components/copy.c#L97)) |
-| `client` | [examples/echo_server/echo.c](/examples/echo_server/echo.c) | `notified()` ([:82](/examples/echo_server/echo.c#L82)), `init()` ([:59](/examples/echo_server/echo.c#L59)) |
+| `eth driver` | [drivers/network/virtio/common/ethernet.c](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/drivers/network/virtio/common/ethernet.c) | `notified()` ([:457](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/drivers/network/virtio/common/ethernet.c#L457)), `init()` ([:411](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/drivers/network/virtio/common/ethernet.c#L411)) |
+| `virt rx` | [network/components/virt_rx.c](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/components/virt_rx.c) | `notified()` ([:178](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/components/virt_rx.c#L178)), `init()` ([:184](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/components/virt_rx.c#L184)) |
+| `virt tx` | [network/components/virt_tx.c](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/components/virt_tx.c) | `notified()` ([:132](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/components/virt_tx.c#L132)), `init()` ([:138](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/components/virt_tx.c#L138)) |
+| `copy` | [network/components/copy.c](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/components/copy.c) | `notified()` ([:92](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/components/copy.c#L92)), `init()` ([:97](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/components/copy.c#L97)) |
+| `client` | [examples/echo_server/echo.c](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/examples/echo_server/echo.c) | `notified()` ([:82](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/examples/echo_server/echo.c#L82)), `init()` ([:59](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/examples/echo_server/echo.c#L59)) |
 
 All signal decisions in the C code funnel through
 `net_require_signal_active()`/`net_require_signal_free()` (the shared

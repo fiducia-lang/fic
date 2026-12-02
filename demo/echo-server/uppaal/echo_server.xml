@@ -1480,13 +1480,13 @@ Copiers(const int[0, N-1] i) = Copy(i);
 system Notifications, Clients, Copiers, Driver, Rx_virt, Device;
 
 //Rx Path, no Client (drv_rx/rx_cpy pipeline invariant doesn't touch cpy_cli,
-//so Client's absence can't hide a violation of it -- see project memory)
+//so Client's absence can't hide a violation of it)
 // system Notifications, Copiers, Driver, Rx_virt, Device;</system>
 	<queries>
 		<option key="--hashtable-size" value="27"/>
 		<query>
 			<formula>A[] not deadlock</formula>
-			<comment>system line above is currently scoped to the tx path (Client,
+			<comment>For the tx-path system line above (Client,
 Tx_virt, Driver, Device -- Copiers/Rx_virt left out) and CAP=2, matching
 au-ts/sddf's public TxOnly-SetLoop.pml's parameters:
 https://github.com/au-ts/sddf/blob/2aa6966b807c118653041cec59f0b6b5592ac4da/examples/echo_server/models/virt_tx/TxOnly-SetLoop.pml

@@ -104,13 +104,14 @@ See [Installation — UPPAAL (for `fire verify`)](../../manual/src/installation.
 ### Running the GUI
 
 ```sh
-uppaal echo_server_signalling.xml &
+uppaal echo_server.xml &
 ```
 
 Three tabs along the top:
 
-- **Editor.** Browse the five templates by clicking their names in the
-  left sidebar (`Client`, `Copy`, `TxVirt`, `RxVirt`, `Driver`).
+- **Editor.** Browse the seven templates by clicking their names in the
+  left sidebar (`Client`, `Copy`, `Tx_virt`, `Rx_virt`, `Driver`, `Device`,
+  `Notify`).
   Locations and edges are laid out by hand; you can drag them.
 - **Simulator.** Step the system one transition at a time. The
   "Process" pane shows each PD's current location; the "Variables"
@@ -125,7 +126,7 @@ Three tabs along the top:
 
 ```sh
 cd uppaal/
-verifyta -q echo_server_signalling.xml
+verifyta -q echo_server.xml
 ```
 
 Useful flags:
@@ -136,11 +137,11 @@ Useful flags:
 | `-t0` / `-t1` / `-t2` | trace level: shortest / fastest / no trace (default: -t2)      |
 | `-s`                  | print verification statistics (states explored, time, memory)  |
 | `-u`                  | print summary of unique state space                             |
-| `-o0`                 | depth-first search (default `-o1` is breadth-first)            |
+| `-o1`                 | depth-first search (default `-o0` is breadth-first)            |
 | `-S0` / `-S1` / `-S2` | state-space reduction: none / conservative / aggressive        |
 | `-X`                  | exhaustive even when a counter-example is found                 |
 
 For quick iteration:
 ```sh
-verifyta -s -t0 echo_server_signalling.xml
+verifyta -s -t0 echo_server.xml
 ```

@@ -1,7 +1,7 @@
 # Memory Region Declarations
 
 ```text
-MemoryRegionDecl ::= SecurityLabel? 'MemoryRegion' ident '(' size (',' page_size)? (',' phys_addr)? ')' ';'
+MemoryRegionDecl ::= SecurityLabel? 'MemoryRegion' ident '(' size (',' page_size?)? (',' phys_addr)? ')' ';'
 size             ::= hex
 page_size        ::= hex      // '0x1000' (4 KiB) | '0x200000' (2 MiB)
 phys_addr        ::= hex
@@ -45,7 +45,7 @@ it is equivalent to writing `Low`:
 
 ```text
 MemoryRegion ring_buffer_outer(0x1000, 0x1000);          // Low (default)
-Low MemoryRegion eth0(0x10000, 0x10000, 0x5b040000);     // explicit Low
+Low MemoryRegion eth0(0x10000, 0x1000, 0x5b040000);      // explicit Low
 High MemoryRegion ring_buffer_inner(0x1000, 0x1000);     // High
 High MemoryRegion eth_clk(0x1000, 0x1000, 0x5b200000);   // High MMIO
 ```
@@ -80,8 +80,8 @@ MemoryRegion packet_buffer_outer(0x200000, 0x200000);
 // Memory-mapped device (4 KiB MMIO, fixed physical address).
 Low MemoryRegion eth_outer_register(0x1000, 0x1000, 0xf000000);
 
-// 64 KiB device register window.
-Low MemoryRegion eth0(0x10000, 0x10000, 0x5b040000);
+// 64 KiB device register window, in 4 KiB pages.
+Low MemoryRegion eth0(0x10000, 0x1000, 0x5b040000);
 
 // High-side region (a `Low` mapping of it is rejected by the
 // information-flow check).

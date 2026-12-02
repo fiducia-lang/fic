@@ -22,8 +22,8 @@ evt tally: {
 leaves it out, so no argument may call a function: removing the `dbg` must
 not change what the event does.
 Put a `dbg` in an event that does other work, as above. An event that only
-prints does nothing in the model, and `fic` warns about it when it emits
-the model.
+prints does nothing in the model, and `fic` warns about it in every mode,
+`--check` included.
 
 Each line starts with the name of the protection domain that printed it,
 then `: `, so `dbg("round ", rounds);` in `ping` prints `ping: round 3`.

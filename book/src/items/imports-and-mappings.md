@@ -49,9 +49,9 @@ cached      ::= bool_literal               -- default: true
 ```
 
 A *mapping declaration* installs a `MemoryRegion` into the PD's address
-space. The mapping's name derives the auto-emitted setvar symbols
-(`<mapping>_vaddr`, `_paddr`, `_size`) patched into the PD's ELF — see
-[Boot Initialisation](init-process.md).
+space. The mapping's name derives the symbols the generated C defines for
+it (`<mapping>_vaddr`, `_size`, and `_paddr` where it is read) — see
+[Boot Initialisation](init-process.md#mapping-symbols).
 
 ### Fields
 
@@ -63,7 +63,7 @@ space. The mapping's name derives the auto-emitted setvar symbols
   one region can have multiple mappings under different names.
 - **Region** — the `MemoryRegion` declared in the `.fis` file.
 - **Vaddr** (optional) — pin the mapping at a specific virtual address. If
-  omitted, the loader allocates one. Hex literal.
+  omitted, `fic` allocates one. Hex literal.
 - **Permissions** — a quoted string of `r`/`w`/`x` characters. Order and
   case are insensitive: `"rw"` and `"WR"` are equivalent. Write-only is
   rejected; at least `r` or `x` must be present. The accepted set is

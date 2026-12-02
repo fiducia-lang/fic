@@ -12,9 +12,9 @@ ProcessExpr ::= 'Skip'
              |  'Div'
              |  Event '->' ProcessExpr
              |  '[' Guard ']' ProcessExpr
-             |  ProcessExpr ('[]' ProcessExpr)+ ('default' ProcessExpr)?
+             |  ProcessExpr ('[]' ProcessExpr)* ('default' ProcessExpr)?
              |  ProcessRef
-             |  '(' ProcessExpr (';' ProcessExpr)* ';'? ')'
+             |  '(' ProcessExpr (';' ProcessExpr)* ')'
 ProcessRef  ::= UIdent '(' (ident (',' ident)*)? ')'
 Guard       ::= Expr   -- boolean-shaped: comparison, &&/||/!, boolean
                         -- variable/call/field access; not arithmetic
@@ -30,7 +30,7 @@ each other by name.
 `proc` definitions and `evt` declarations may appear in any order in the
 file.
 
-Following CoreFi paper §4.2, a process expression is one of:
+Following the CoreFi [paper](https://arxiv.org/abs/2611.40661) §4.2, a process expression is one of:
 
 | Form            | Notation                | Meaning                             |
 |-----------------|-------------------------|-------------------------------------|
@@ -45,14 +45,16 @@ Following CoreFi paper §4.2, a process expression is one of:
 
 ## Naming convention
 
-Process names use `UpperCamelCase`. This both signals intent and
-disambiguates process references from computation event references at
-parse time:
+Process names start with an uppercase letter (`UpperCamelCase`); the parser
+requires it. With the parentheses, this sets process references apart from
+computation event references:
 
 - `Reply(pkt)` — sub-process call (`UpperCamelCase`, parentheses required).
-- `send_frame.pkt` — computation-event reference (`snake_case`, dot carrier syntax).
+- `send_frame.pkt` — computation-event reference (`snake_case` by
+  convention, dot carrier syntax).
 
-The disambiguation happens on the leading character of the identifier.
+An uppercase name followed by `(` is a process reference; any other
+identifier before `->` is an event.
 The boot process is the one bound with `@bind(microkit.init)`; `Init` is a
 conventional name but carries no special meaning (see
 [Boot Initialisation](init-process.md)).
@@ -77,8 +79,8 @@ proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }
   boot body), the `microkit.notified`-bound process becomes the
   `notified()` event loop, and a `microkit.protected`-bound process
   becomes `protected()`, which answers a `Sync` channel's call.
-- The process bound to `microkit.notified`, if it receives at all, must be
-  *receive-headed*: every path at its head, through `[]`, the left of `;` and a helper's body,
+- The process bound to `microkit.notified`, if it receives at all, should be
+  *receive-headed* (a warning otherwise): every path at its head, through `[]`, the left of `;` and a helper's body,
   begins with a receive (`c?x`) or an IRQ await (`irq?N`), with no guard
   and no `default` at the top, and no receive sits anywhere else. The
   kernel invokes it for a
@@ -117,7 +119,7 @@ Concrete consequences:
 e -> P() [] e2 -> Q()            ≡ Choice([Prefix(e, P()), Prefix(e2, Q())])
 e -> P() ; Q()                   ≡ (e -> P()) ; Q()
 [b] e -> P() [] e2 -> Q()        ≡ Choice([Guard(b, Prefix(e, P())), Prefix(e2, Q())])
-p1() ; p2() [] p3()              ≡ p1() ; (p2() [] p3())
+P1() ; P2() [] P3()              ≡ P1() ; (P2() [] P3())
 [b] (e -> P() [] e2 -> Q())      ≡ Guard(b, Choice(...))   // outer-guard the choice
 ```
 
@@ -129,8 +131,8 @@ precedence chain.
 Every branch of a `[]` choice must carry a *discriminator* — a
 distinguishing prefix that the surrounding environment can pattern-match
 on. The parser checks structurally and recurses into a branch's first
-sequential item and into nested choices; deferred resolution is required
-only for `ProcessRef` (the validator follows the name).
+sequential item and into nested choices; a `ProcessRef` branch is admitted
+as it is, and the name is not followed.
 
 Common discriminator shapes:
 
@@ -186,10 +188,11 @@ The guard applies only to the first branch.
 
 ## Recursion
 
-A process refers to itself, or to another process, only in *tail
-position*: as the last thing it does, so the reference is a jump back to
-that process's head and the control graph stays finite. A reference
-followed by more work is rejected:
+A process refers to a process that is already running (itself, or one
+that called it) only in *tail position*: as the last thing it does, so the
+reference is a jump back to that process's head and the control graph
+stays finite. Such a reference followed by more work is rejected; a first
+call to a helper may be followed by more work:
 
 ```text
 proc Notified() { ball? -> Notified(); tally -> Skip; }   // error: non-tail
@@ -253,8 +256,8 @@ proc Stuck() { Div; }
 ## Limitations
 
 - Argument lists for `ProcessRef` and computation-event references are
-  restricted to identifiers. Channel-receive RHS accepts identifiers *or*
-  integer literals (so `irq?159` parses).
+  restricted to identifiers. Only `irq?N` and `irq!N` take an integer
+  literal.
 - Currently only variable declarations (`x: int;`) are permitted as inline
   body items alongside process expressions. Assignment statements and external
   calls must live in `evt` declarations. This restriction is planned to be

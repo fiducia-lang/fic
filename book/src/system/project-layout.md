@@ -47,7 +47,8 @@ unless `-o` says so:
 | Path | Written by | Holds |
 | ---- | ---------- | ----- |
 | `include/gen/types.h` | `fic`, `--check` included | the data layer as C: structs with `_Static_assert` layout checks, constants |
-| `include/gen/types.pnk` | the same, when a program imports Pancake | the same constants and structs for Pancake |
+| `include/gen/types.pnk` | the same, when a program imports Pancake | the same constants for Pancake |
+| `include/gen/mem.h` | the same, when a program imports C | the memory routines of a PD's runtime, with their contracts |
 | `build/` | `--emit=c`, `fire build` | the generated C (`build/gen/`), the image and the UPPAAL model |
 | `<dir>.xta`, `<dir>.dot` | `fic --emit=xta`, `--emit=dot` | the UPPAAL model and the topology graph, named after the project directory `<dir>` |
 

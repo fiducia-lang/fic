@@ -141,7 +141,8 @@ Sync Chan<Req> ask = client --> server;
 
 // client.fi
 evt fill: r = mk.req_make();
-proc Init() { fill -> ask!r -> Skip; }
+@bind(microkit.notified)
+proc Notified() { fill -> ask!r -> Skip; }
 
 // server.fi
 @bind(microkit.protected)
@@ -178,14 +179,15 @@ for how channel events sit in a process expression.
 
 ## WF2 and bidirectional channels
 
-`fic` requires the channel dependency graph to be acyclic (WF2): a PD that
+`fic` checks that the channel dependency graph is acyclic (WF2): a PD that
 receives from another waits for it, and a cycle is a circular wait. A
 bidirectional channel adds the edge in both directions, so every `<->`
-channel fails the check unless `--allow-wf2-cycles` is given (or
-`allow_wf2_cycles = true` in `fire.toml`), which defers deadlock-freedom to
-an external authority such as `fire verify`. The demos `pingpong` and
-`pingpongpan` use `<->` this way. See [Well-Formedness](../checks/well-formedness.md#wf2-the-channel-dependency-graph-is-acyclic)
-for the check and its error.
+channel is a cycle. `fic --check` and the image build warn on one and still
+build; `--allow-wf2-cycles` (or `allow_wf2_cycles = true` in `fire.toml`)
+silences the warning, deferring deadlock-freedom to an external authority
+such as `fire verify`. The other `--emit` modes do not run WF2. The demos
+`pingpong` and `pingpongpan` use `<->` this way. See [Well-Formedness](../checks/well-formedness.md#wf2-the-channel-dependency-graph-is-acyclic)
+for the check and its warning.
 
 ## Limitations
 

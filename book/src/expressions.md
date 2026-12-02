@@ -17,6 +17,7 @@ different grammar.
 
 ```text
 Expr    ::= Lit | ident | CExpr | 'sizeof' '(' Type ')'
+          | '(' Expr ')'                  -- grouping
           | UnOp Expr | Expr BinOp Expr
           | FieldBase '.' ident           -- field access
           | Expr 'as' Type                -- cast
@@ -57,7 +58,8 @@ A variable is a program or body variable or a system `const`. A mapping is
 not a value: `m` alone is an error, and only `m.vaddr` and `m.paddr` are
 expressions, the two [addresses of a mapping](items/imports-and-mappings.md#a-mappings-addresses).
 Any other `x.f` is field access on a struct value (a variable, a call, or
-a chain of fields).
+a chain of fields). Field access binds only to those: a unary operator
+does not apply to it directly, so write `!(s.ok)` and `-(s.a)`, not `!s.ok`.
 
 A constant subexpression is folded at compile time in the checked
 arithmetic of its type; a constant that overflows is a compile error, not
@@ -80,8 +82,8 @@ operator and looser than unary: `-x as uint` is `(-x) as uint`. A cast to
 CExpr ::= ident '.' ident '(' (Expr (',' Expr)*)? ')'
 ```
 
-A *call expression* invokes a function defined in an imported `.c`
-file, prefixed with the import alias chosen at the
+A *call expression* invokes a function exported by an imported `.c`, `.h`
+or `.pnk` file, prefixed with the import alias chosen at the
 [`import` declaration](items/imports-and-mappings.md#imports). The alias
 is **required** — there are no local callables in Fiducia, only
 externally-implemented functions reached through an alias.

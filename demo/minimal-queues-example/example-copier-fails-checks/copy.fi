@@ -1,0 +1,34 @@
+// sDDF's copier written as CSP would write its conjunction: take a frame,
+// then wait for a free client buffer to copy it into.
+//
+// sDDF tests the free queue at this point and drops the frame when it is
+// empty. fic has no test of a queue, so the nearest it can say is a receive
+// in the middle of the handler, and that receive is what fic warns about.
+// ../example-internal-buffer/copy.fi is the version that passes.
+
+// The frame taken, and the client buffer it is copied into.
+rx: uint8;
+cli: uint8;
+
+evt hold.|f: uint8|: rx = f;
+
+evt copy_frame.|c: uint8|: {
+    cli = c;
+    dbg("rx buffer ", rx, " into client buffer ", cli);
+}
+
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+    rx_active?f -> hold.f -> Fill();
+}
+
+// The receive fic warns about. The copier waits here for a free buffer, and
+// a frame that arrives meanwhile stays in rx_active.
+proc Fill() {
+    cli_free?c -> copy_frame.c -> cli_active!cli -> rx_free!rx -> Notified();
+}

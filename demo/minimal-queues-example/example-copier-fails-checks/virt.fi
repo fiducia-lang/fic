@@ -1,0 +1,38 @@
+// Stands for the driver and the rx virtualiser: it owns the rx buffers and
+// puts a frame in each one it has, FRAMES in all. After that it keeps the
+// buffers that come back.
+
+sent: uint8;
+home: uint8;
+
+evt first: {
+    dbg("frame ", sent + 1, " in rx buffer ", sent);
+    sent = sent + 1;
+}
+
+evt fill.|b: uint8|: {
+    sent = sent + 1;
+    dbg("frame ", sent, " in rx buffer ", b);
+}
+
+evt retire.|b: uint8|: {
+    home = home + 1;
+    dbg("rx buffer ", b, " is home");
+}
+
+// Every rx buffer starts here, and goes out with a frame in it.
+@bind(microkit.init)
+proc Init() {
+        [sent < RX_BUFS] rx_active!sent -> first -> Init()
+     [] [sent >= RX_BUFS] Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+    rx_free?b -> Refill(b);
+}
+
+proc Refill(b: uint8) {
+        [sent < FRAMES] fill.b -> rx_active!b -> Notified()
+     [] [sent >= FRAMES] retire.b -> Notified();
+}

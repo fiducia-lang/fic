@@ -136,13 +136,12 @@ an ordinary property counterexample — and it aborts the whole verification
 run, not just the query that found it; there is no execution trace, only the
 pointer to the violated clause.
 
-**Why the C keeps the event loop.** Two shapes exist for Pancake under
-Microkit. In micro-pan, Pancake owns `init`/`notified` on a Pancake
-`libmicrokit`; that runtime is RISC-V-only today. In sDDF's components, C
-owns the loop and calls Pancake `export fun`s as leaves; that runs on
-AArch64 now, and it matches Fiducia's own division of labour — the process
-algebra *is* the loop, and foreign code only computes. This demo assumes
-the second shape.
+**Why the C keeps the event loop.** Two shapes are possible for Pancake
+under Microkit. Pancake could own `init`/`notified` itself, on a Pancake
+runtime. Or, as in sDDF's components, C owns the loop and calls Pancake
+`export fun`s as leaves; that runs on AArch64 now, and it matches Fiducia's
+own division of labour — the process algebra *is* the loop, and foreign
+code only computes. This demo assumes the second shape.
 
 ## Verification results
 

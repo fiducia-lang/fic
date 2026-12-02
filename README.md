@@ -13,8 +13,8 @@ in Lean 4, the [fidus](https://github.com/fiducia-lang/fidus) project. The
 implementation is checked against the formalisation informally: no proof
 connects the two yet.
 
-The project's website, [fiducia-lang.github.io](https://fiducia-lang.github.io/),
-has the details and a walk-through of an example.
+Refer to our website, [fiducia-lang.github.io](https://fiducia-lang.github.io/),
+for more details, such as walk-throughs of examples and the manual.
 
 ![What fic implements today](manual/src/architecture.png)
 

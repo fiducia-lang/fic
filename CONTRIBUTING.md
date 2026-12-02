@@ -51,7 +51,7 @@ tar -xJf arm-gnu-toolchain.tar.xz
 export GCC=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-gcc
 export LD=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-ld
 
-# 4. libclang (foreign/c.rs, #351 — loaded lazily, only when a
+# 4. libclang (src/foreign/c/, #351 — loaded lazily, only when a
 #    project imports a `.h`/`.c` file; not needed to build fic itself)
 brew install llvm
 export LIBCLANG_PATH="$(brew --prefix llvm)/lib"
@@ -78,7 +78,7 @@ tar -xJf arm-gnu-toolchain.tar.xz
 export GCC=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-gcc
 export LD=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-ld
 
-# 4. libclang (foreign/c.rs, #351 — loaded lazily, only when a
+# 4. libclang (src/foreign/c/, #351 — loaded lazily, only when a
 #    project imports a `.h`/`.c` file; not needed to build fic itself)
 sudo apt install libclang-dev clang
 export LIBCLANG_PATH=/usr/lib/llvm-<version>/lib   # find with: llvm-config --libdir
@@ -144,7 +144,7 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    fire build demo/datadiode/ --target=xta && fire verify demo/datadiode/ -o report.txt; grep '^verify' report.txt
    ```
 
-6. **Update documentation** — update any affected docs: `README.md` and `CHEATSHEET.md` for CLI changes, `CLAUDE.md`'s architecture table for structural changes, `editors/vscode/README.md` for editor-related changes, and the Fiducia Language Reference under `book/` for any `.fis` / `.fi` syntax or semantics changes (an `ast/` node's doc keeps its syntax and examples, kept in step with the parser, and links the book's page) (build locally with `mdbook build book/` — see [CHEATSHEET.md → Language Reference](CHEATSHEET.md#language-reference)).
+6. **Update documentation** — update any affected docs: `README.md` and `CHEATSHEET.md` for CLI changes, `CLAUDE.md`'s architecture table for structural changes, `editors/vscode/README.md` for editor-related changes, the user manual under `manual/` for CLI, `fire.toml` or glossary changes, and the Fiducia Language Reference under `book/` for any `.fis` / `.fi` syntax or semantics changes (an `ast/` node's doc keeps its syntax and examples, kept in step with the parser, and links the book's page) (build locally with `mdbook build book/` — see [CHEATSHEET.md → Language Reference](CHEATSHEET.md#language-reference)).
 
 7. **Submit for review** — run the full check locally, then mark the PR ready, confirm all CI checks pass, and request reviewers.
 
@@ -152,7 +152,7 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    # Nix
    nix flake check -L
    # Local machine
-   cargo test && cargo clippy -p fic -p fire -p benchmark --all-targets -- -D warnings && cargo fmt --check
+   cargo test && cargo build && cargo test -p fire -p benchmark && cargo clippy -p fic -p fire -p benchmark --all-targets -- -D warnings && cargo fmt --check && cargo doc
    ```
 
    Some integration tests are gated on optional environment variables:
@@ -168,9 +168,11 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
 
    `fic` itself needs no toolchain to read `.pnk` imports or their Viper
    contracts: `src/foreign/pnk/pnk.rs` is a plain scanner, and the
-   `pancake2viper` *crate* parses the contracts — a git dependency with its
-   Viper backend compiled out (no JVM), pinned to the revision
-   `nix/pancake2viper.nix` builds the verifier from. Every `cargo test`
+   `pancake2viper` *crate* parses the contracts — a git dependency on a fork
+   of au-ts/pancake-transpiler that carries the feature gates of the open
+   upstream PR au-ts/pancake-transpiler#2 (so the crate is the annotation
+   parser alone, no JVM), based on the revision `nix/pancake2viper.nix`
+   builds the verifier from. Every `cargo test`
    above runs without the toolchain, and `fire`'s one prover test skips when
    it is absent. Proving the contracts is `fire verify`'s job, and it needs
    three external pieces; see [`demo/pingpongpan/`](demo/pingpongpan/).
@@ -306,7 +308,11 @@ Aim to open, iterate, and merge a PR within one week. PRs that stay open longer 
 
 ## GitHub Actions
 
-- **Every merged PR** — a version tag is created automatically. All tags are visible in the [Tags history](https://github.com/fiducia-lang/fic/tags).
+- **Every push to a PR that is not a draft** — `nix flake check -L` (`firs.yml`, the "Test PR" job); skipped when the PR touches only `*.md`, `editors/`, `book/`, `manual/` or `fic-lsp/`.
+- **Every PR opened or marked ready for review** — the benchmarks run against `main` and are posted as a PR comment (`benchmark.yml`).
+- **Every merged PR** — a version tag is created automatically (`version-bump.yml`); `benchmark.yml` then records the release's row in `METRICS.md`. All tags are visible in the [Tags history](https://github.com/fiducia-lang/fic/tags).
 - **Every PR that touches `filib/`** — Kani checks the ring's harnesses (`kani.yml`).
-- **Weekly** — Dependabot opens PRs to update Cargo crate and GitHub Actions dependencies. When merging a Dependabot cargo PR, `Cargo.lock` is updated automatically; the version-bump workflow runs immediately after and regenerates `Cargo.lock` via `cargo generate-lockfile` so the Nix build stays in sync. No manual action is needed.
-- **Official releases** — manually triggered via Actions → Release → Run workflow. Builds binaries (linux, macOS) and the VSCode extension, then publishes to [GitHub Releases](https://github.com/fiducia-lang/fic/releases).
+- **Every push to `main` that touches `book/` or `manual/`** — the Language Reference and the user manual are rebuilt and deployed to the website (`book.yml`).
+- **Every push to `main` that changes `flake.nix`, `flake.lock`, `Cargo.lock` or `nix/`** — the caches PRs restore are rebuilt (`nix-cache.yml`).
+- **Weekly** — Dependabot opens PRs to update Cargo crate and GitHub Actions dependencies. When merging a Dependabot cargo PR, `Cargo.lock` is updated automatically; the version-bump workflow runs immediately after, bumps the version and refreshes only the workspace's own `Cargo.lock` entries (`cargo update --workspace`) so the Nix build stays in sync. No manual action is needed.
+- **Official releases** — on the 1st of each month, and manually via Actions → Release → Run workflow (`release.yml`). Checks `fic-lsp` (clippy and tests), builds binaries (linux x86-64, macOS arm64) and the VSCode extension, then publishes to [GitHub Releases](https://github.com/fiducia-lang/fic/releases) and to [fiducia-lang.github.io/releases](https://fiducia-lang.github.io/releases/).

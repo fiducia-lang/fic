@@ -2,7 +2,7 @@
 
 ## Installation (for users)
 
-Pre-built binaries are published monthly (and on manual dispatch) to the [website](https://fiducia-lang.github.io/releases/) — the public download channel while the source repository is private. Collaborators can also use [GitHub Releases](https://github.com/fiducia-lang/fic/releases).
+Pre-built binaries are published monthly (and on manual dispatch) to the [website](https://fiducia-lang.github.io/releases/) and to [GitHub Releases](https://github.com/fiducia-lang/fic/releases).
 
 ```bash
 # Download and extract (replace <version> and <platform> accordingly)
@@ -82,7 +82,8 @@ fire verify demo/datadiode/ -o results.txt
 
 ```bash
 # Remove build/ (the image, the model, and anything the UPPAAL GUI saved
-# beside it, such as .ugi files) and include/gen/; sources stay
+# beside it, such as .ugi files) and include/gen/, then include/ if that
+# leaves it empty; sources stay
 fire clean demo/datadiode/
 ```
 
@@ -92,6 +93,7 @@ fire --help
 fire build --help
 fire run --help
 fire verify --help
+fire clean --help
 fire --version
 ```
 
@@ -156,8 +158,14 @@ files are involved — C with no ACSL never invokes Frama-C, stays opaque in the
 model, and needs no verifier entry. Contracts are read only for the model
 (`--emit=xta`) and `--check`; an image build never invokes Frama-C. A contract may name a `.fis` constant
 through `#include "gen/types.h"`, with each constant a named `static const`
-under `__FRAMAC__` (a `#define` would reach the model as its value). See
-[`demo/pingpong/`](demo/pingpong/).
+under `__FRAMAC__` (a `#define` would reach the model as its value).
+`nix develop` provides the plugin; without nix, build and install it once:
+
+```bash
+cd fic-acsl && dune build @install && dune install   # into Frama-C's plugins site
+```
+
+See [`demo/pingpong/`](demo/pingpong/).
 
 ### Generated headers: `include/gen/`
 
@@ -171,13 +179,6 @@ A project that imports C also gets `include/gen/mem.h`: `memcpy`, `memmove`,
 `memset`, `memcmp`, `bcmp` and `fi_memcpy_u8` (a `uint8_t *` copy), which
 fic links into every PD, each with an ACSL contract Frama-C has proved of
 its body.
-Build and install the plugin once:
-
-```bash
-cd fic-acsl && dune build @install && dune install   # into Frama-C's plugins site
-```
-
-See [`demo/pingpong/`](demo/pingpong/).
 
 ### Environment variables
 
@@ -189,7 +190,7 @@ these environment variables (`nix develop` sets all of them but `FIRE_FIC` and
 
 | Variable        | Subcommand              | Description |
 |-----------------|--------------------------|-------------|
-| `FIRE_FIC`      | all                      | Override the path to the `fic` binary |
+| `FIRE_FIC`      | all                      | Override the path to the `fic` binary (default: `fic` beside `fire`, then PATH) |
 | `MICROKIT_SDK`  | `build` / `run`          | Fallback when `[run.target] sdk` is not set |
 | `GCC` / `LD`    | `build` / `run`          | Cross compiler/linker for image builds. Fallback when `[run.target] gcc`/`ld` are not set |
 | `VERIFYTA`      | `verify`                | Fallback when `[verify.model_checker] path` is not set |
@@ -198,6 +199,8 @@ these environment variables (`nix develop` sets all of them but `FIRE_FIC` and
 | `PANCAKE2VIPER_CAKE` | `verify` | The CakeML compiler `pancake2viper` parses with — rev 2960, the transpiler's own pin. It cannot read 3440's output, and `verify` fails, naming the functions it never saw, if given one it cannot read |
 | `FRAMAC`        | `build` / `run` / `verify` | The `frama-c` binary, for reading and proving ACSL. Fallback when the `language = "c"` `[[verify.code_verifier]]` entry's `path` is not set — needed only by projects whose imported C carries ACSL |
 | `FIC_ACSL_PLUGIN` | `build` / `run` / `verify` | A built but uninstalled `fic_acsl.cmxs` (see [`fic-acsl/`](fic-acsl/)); `fic` passes it to Frama-C with `-load-module`. Unset once the plugin is installed into Frama-C's plugins site |
+| `VIPER_HOME` / `Z3_EXE` | `verify`          | ViperTools' backends directory and its z3, read by `pancake2viper` — needed only by projects that `import "*.pnk"` |
+| `LIBCLANG_PATH` | all                      | Directory containing `libclang`, for projects that import a `.h`/`.c` file; usually auto-detected |
 
 ## Language Reference
 
@@ -281,6 +284,9 @@ fire verify demo/pingpong/
 # file's exported functions
 fic path/to/project/ --board=qemu_virt_aarch64 --build-profile=debug -o output.img
 
+# Skip the WF2 channel-cycle check (deadlock-freedom established by verifyta instead)
+fic path/to/project/ --check --allow-wf2-cycles
+
 # Search another directory for the headers imported C includes (repeatable)
 fic path/to/project/ --check -I "$VENDOR/include"
 
@@ -322,8 +328,9 @@ nix store gc
 ### Option B: Manual
 
 ```bash
-# 1. Install Rust
+# 1. Install Rust, with the bare-metal target fic's build compiles filib for
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+rustup target add aarch64-unknown-none
 
 # 2. Download and extract the Microkit SDK
 # macOS (Apple Silicon):
@@ -353,7 +360,6 @@ tar -xJf arm-gnu-toolchain.tar.xz
 | `MICROKIT_SDK` | integration tests, image generation | Path to the extracted Microkit SDK |
 | `GCC` | image generation | Full path to the AArch64 cross-compiler binary |
 | `LD` | image generation | Full path to the AArch64 cross-linker binary |
-| `RUST_LOG` | debugging | Log verbosity (`debug`, `info`, `warn`) |
 | `RUST_BACKTRACE` | debugging | Show backtraces on panic (`1` or `full`) |
 
 ```bash
@@ -362,8 +368,7 @@ export MICROKIT_SDK=<path-to-microkit-sdk>
 export GCC=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-gcc
 export LD=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-ld
 
-# Debug logging
-RUST_LOG=debug cargo run -- path/to/project/
+# Backtraces on panic
 RUST_BACKTRACE=1 cargo test
 ```
 
@@ -396,14 +401,14 @@ cargo install --path fire --force    # fire
 # Integration tests
 cargo test --test integration
 
-# Lowering tests
-cargo test lower::tests
+# Well-formedness tests
+cargo test --test wellformed
 
 # Parser tests
 cargo test parser::program::tests
 
 # Single test by name
-cargo test test_memory_region_basic
+cargo test test_parse_import_c_file
 
 # With output
 cargo test -- --nocapture
@@ -434,11 +439,14 @@ rustup update
 
 ## Git CI Workflow
 
-CI runs on PRs to `main` via one job in `.github/workflows/firs.yml`:
+The PR gate is one job in `.github/workflows/firs.yml`, skipped for drafts and
+for PRs touching only `*.md`, `editors/`, `book/`, `manual/` or `fic-lsp/`;
+`kani.yml` also runs for `filib/` changes, and `benchmark.yml` comments once
+the PR is ready for review:
 
 | Job | Runs on | Steps |
 |-----|---------|-------|
-| `nix (ubuntu)` | ubuntu | `nix flake check -L` — runs `cargo test`, `cargo test -p fire -p benchmark`, `cargo clippy -p fic -p fire -p benchmark --all-targets -- -D warnings`, and `cargo fmt --check` as flake checks (`flake.nix`'s `tests`/`fire-tests`/`clippy`/`fmt` outputs) in a hermetic Nix sandbox |
+| `nix (ubuntu)` | ubuntu | `nix flake check -L` — runs `cargo test`, `cargo test -p fire -p benchmark`, `cargo clippy -p fic -p fire -p benchmark --all-targets -- -D warnings`, `cargo fmt --check`, `cargo doc`, the `fic-acsl` plugin build and the package build as flake checks (`flake.nix`'s `tests`/`fire-tests`/`clippy`/`fmt`/`doc`/`fic-acsl`/`default` outputs) in a hermetic Nix sandbox |
 
 ### Replicate CI locally
 
@@ -448,9 +456,10 @@ export MICROKIT_SDK=<path-to-microkit-sdk>
 
 # Replicate the underlying checks directly (faster than the full Nix sandbox)
 cargo test
-cargo build && cargo test -p fire
+cargo build && cargo test -p fire -p benchmark
 cargo clippy -p fic -p fire -p benchmark --all-targets -- -D warnings
 cargo fmt --check
+cargo doc
 
 # Or replicate the nix job exactly
 nix flake check -L
@@ -477,6 +486,6 @@ fire build demo/datadiode/ --target=xta && fire verify demo/datadiode/ -o report
 cargo build --release --timings
 
 # Runtime timing
-time ./target/release/fic demo/datadiode/
+time ./target/release/fic demo/datadiode/ --board=qemu_virt_aarch64 --build-profile=debug
 ```
 

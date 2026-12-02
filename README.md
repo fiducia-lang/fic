@@ -18,15 +18,12 @@ for more details, such as walk-throughs of examples and the manual.
 
 ![What fic implements today](manual/src/architecture.png)
 
-## Installation
+## Quick Start
 
-Pre-built binaries for Linux (x86-64) and macOS (Apple Silicon) are on the
-[releases page](https://fiducia-lang.github.io/releases/). The
-[installation page](https://fiducia-lang.github.io/docs/manual/installation.html)
-of the user manual has the steps, the editor extension, building from
-source, and the tools a project needs to build an image and to verify.
-
-## Usage
+Install the pre-built binaries from the
+[releases page](https://fiducia-lang.github.io/releases/), following the
+manual's [installation page](https://fiducia-lang.github.io/docs/manual/installation.html).
+Then build a demo, and run or verify it:
 
 ```bash
 # Build the image and the UPPAAL model of the data-diode demo
@@ -37,9 +34,6 @@ fire run demo/datadiode/
 
 # Check the model `fire build` wrote, with verifyta
 fire verify demo/datadiode/
-
-# Front-end check only, no output (the `cargo check` of Fiducia)
-fic demo/datadiode/ --check
 ```
 
 [CHEATSHEET.md](CHEATSHEET.md) is the full command reference: every `fire`
@@ -51,12 +45,12 @@ Each demo under [demo/](demo/) has its own README with the walkthrough.
 
 | Demo | What it shows |
 |---|---|
-| [`datadiode/`](demo/datadiode/) | Information-flow types: one-way data flow, proved by the type checker |
 | [`pingpong/`](demo/pingpong/) | Two PDs bounce a bounded notification; the C code carries ACSL contracts, and `fire verify` proves the rally deadlock-free |
 | [`pingpongpan/`](demo/pingpongpan/) | The same rally with the device code in Pancake, carrying Viper contracts |
+| [`datadiode/`](demo/datadiode/) | Information-flow types: one-way data flow, proved by the type checker |
 | [`ring/`](demo/ring/) | A buffered channel: one PD sends five values, the other receives them all from one wake-up |
 | [`timer/`](demo/timer/) | A device driver: Microkit's `example/timer` on QEMU's Arm generic timer |
-| [`ethernet/`](demo/ethernet/) | Four PDs: Microkit's `example/ethernet` on QEMU, with synchronous and buffered channels |
+| [`ethernet/`](demo/ethernet/) | Under construction. Four PDs: Microkit's `example/ethernet` on QEMU, with synchronous and buffered channels |
 
 ## References
 
@@ -74,12 +68,11 @@ Each demo under [demo/](demo/) has its own README with the walkthrough.
 ## Contributing
 
 [CONTRIBUTING.md](CONTRIBUTING.md) covers the development setup, the tests
-and the pull-request workflow; the manual's
-[glossary](https://fiducia-lang.github.io/docs/manual/glossary.html) has
-the project's vocabulary. Each compiler
-module's opening `//!` block says why it is shaped as it is.
+and the pull-request workflow. Each compiler module's opening `//!` block
+says why it is shaped as it is.
 
 ## Licence
 
-Fiducia is released under the [MIT licence](LICENSE.md). Release notes are
+Fiducia is released under the [Apache License 2.0](LICENSE.md), as the
+[fidus](https://github.com/fiducia-lang/fidus) project is. Release notes are
 on the [GitHub Releases](https://github.com/fiducia-lang/fic/releases) page.

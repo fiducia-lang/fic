@@ -1,11 +1,27 @@
 # Fiducia Compiler (fic)
 
 **Fiducia** is a language for building embedded applications on
-[seL4 Microkit](https://github.com/seL4/microkit) systems. A project
-describes a system of *protection domains* (PDs) connected by *channels*.
-Each PD's behaviour is a CSP-style process, which calls imported C or
-Pancake code. From this one description the toolchain builds a bootable
-Microkit image, and a UPPAAL model to check the system against.
+[seL4 Microkit](https://github.com/seL4/microkit) systems, secure and
+deadlock-free by construction. It closes the trust gap between the formally
+verified seL4 kernel and the applications built on top, and catches at
+compile time whole classes of bugs that are invisible at run time.
+
+- **Process-oriented programming.** A project describes a system of
+  *protection domains* (PDs) connected by *channels*. Each PD is a CSP-style
+  process that orchestrates channel communication and computation events,
+  with guarded choice, and calls into C or Pancake.
+- **Secure by design.** A two-level security type system (Low/High)
+  statically enforces that sensitive data never leaks to a lower-security
+  domain. No run-time checks are needed.
+- **Deadlock-free by design.** Every well-formed system, with acyclic
+  communication dependencies and guarded choices that partition the state
+  space, is deadlock-free and deterministic.
+- **Design by contract.** Computation stays in C or Pancake. Its ACSL or
+  Viper contracts are proved with Frama-C or Viper, and each contract
+  becomes the event's specification in the system model.
+- **Continuous verification.** Every build is also a verification run: `fic`
+  derives a UPPAAL model of the whole system from the program itself, so the
+  model never drifts from the code that ships.
 
 This repository holds the toolchain, written in Rust:
 
@@ -21,7 +37,8 @@ formalisation in Lean 4, described in the
 [CoreFi paper](https://arxiv.org/abs/2611.40661). The implementation is checked against the
 formalisation informally: no proof connects the two yet.
 
-The project's website is [fiducia-lang.github.io](https://fiducia-lang.github.io/).
+The project's website, [fiducia-lang.github.io](https://fiducia-lang.github.io/),
+has a walk-through of an example and the releases.
 
 ![What fic implements today](manual/src/architecture.png)
 

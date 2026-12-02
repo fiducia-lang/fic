@@ -50,7 +50,8 @@ Each demo under [demo/](demo/) has its own README with the walkthrough.
 | [`datadiode/`](demo/datadiode/) | Information-flow types: one-way data flow, proved by the type checker |
 | [`ring/`](demo/ring/) | A buffered channel: one PD sends five values, the other receives them all from one wake-up |
 | [`timer/`](demo/timer/) | A device driver: Microkit's `example/timer` on QEMU's Arm generic timer |
-| [`ethernet/`](demo/ethernet/) | Under construction. Four PDs: Microkit's `example/ethernet` on QEMU, with synchronous and buffered channels |
+| [`ethernet/`](demo/ethernet/) | Four PDs: Microkit's `example/ethernet` on QEMU, with synchronous and buffered channels |
+| [`echo-server/`](demo/echo-server/) | Under construction: sDDF's echo server |
 
 ## References
 

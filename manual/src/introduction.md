@@ -7,6 +7,8 @@ Each PD's behaviour is a CSP-style process, which calls imported C or
 Pancake code. From this one description the toolchain builds a bootable
 Microkit image, and a UPPAAL model to check the system against.
 
+![What fic implements today: the inputs, the passes, and the verification and image outputs](architecture.png)
+
 This manual covers installing, configuring, building, running and
 verifying projects. The syntax and semantics of the language are in the
 [Fiducia Language Reference](https://fiducia-lang.github.io/docs/lang-spec).

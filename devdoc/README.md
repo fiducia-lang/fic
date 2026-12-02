@@ -7,9 +7,9 @@ Design and reference material for the Fiducia language and its compiler, `fic`. 
 | File | What it is |
 |---|---|
 | [arXiv:2611.40661](https://arxiv.org/abs/2611.40661) | The CoreFi paper: the core calculus, its syntax and semantics |
-| [fiducia_arc_current.png](fiducia_arc_current.png) | What `fic` implements today: the inputs, the passes, and the verification and image outputs |
+| [architecture.png](../manual/src/architecture.png) | What `fic` implements today: the inputs, the passes, and the verification and image outputs |
 
-![What fic implements today](fiducia_arc_current.png)
+![What fic implements today](../manual/src/architecture.png)
 
 ## Elsewhere
 

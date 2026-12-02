@@ -23,7 +23,7 @@ formalisation informally: no proof connects the two yet.
 
 The project's website is [fiducia-lang.github.io](https://fiducia-lang.github.io/).
 
-![What fic implements today](devdoc/fiducia_arc_current.png)
+![What fic implements today](manual/src/architecture.png)
 
 ## Installation
 

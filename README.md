@@ -80,8 +80,10 @@ Each demo under [demo/](demo/) has its own README with the walkthrough.
 
 ## Contributing
 
-[CONTRIBUTING.md](CONTRIBUTING.md) covers the development setup, the tests,
-the pull-request workflow and the project's glossary. Each compiler
+[CONTRIBUTING.md](CONTRIBUTING.md) covers the development setup, the tests
+and the pull-request workflow; the manual's
+[glossary](https://fiducia-lang.github.io/docs/manual/glossary.html) has
+the project's vocabulary. Each compiler
 module's opening `//!` block says why it is shaped as it is.
 
 ## Licence

@@ -12,7 +12,6 @@ on:
       - "**/*.md"
       - "editors/**"
       - "book/**"
-      - "devdoc/**"
       - "manual/**"
       - "fic-lsp/**"
   workflow_dispatch:

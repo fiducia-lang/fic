@@ -50,13 +50,7 @@ surface languages (Fiducia→Pancake as a standalone translation;
 verification model isn't transpiling, and compiling direct to a binary
 is precisely not source-to-source.
 
-**shim** — a generated thin adapter reconciling two calling
-conventions at the FFI boundary; concretely, the per-function
-marshalling code a Pancake foreign call needs, generated from the
-function's signature. Standard industry term, used in its standard
-sense.
-
-**llts** — Local Labelled Transition System: the planned verification
-IR mirroring `fidus/CoreFi/{Llts,Glts}.lean`, capturing CoreFi's
-small-step semantics as structured data. The layer the Lean
-translation-validity proof anchors on; not reached yet.
+**llts** — Local Labelled Transition System: a concept from the CoreFi
+paper, mechanised in `fidus/CoreFi/{Llts,Glts}.lean`, capturing CoreFi's
+small-step semantics. The compiler has no llts of its own; its closest
+counterpart is the Ccfg.

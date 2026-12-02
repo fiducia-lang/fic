@@ -13,10 +13,8 @@ in Lean 4, the [fidus](https://github.com/fiducia-lang/fidus) project. The
 implementation is checked against the formalisation informally: no proof
 connects the two yet.
 
-This repository holds the toolchain: `fic`, the project runner `fire`, and
-the language server `fic-lsp`. The project's website,
-[fiducia-lang.github.io](https://fiducia-lang.github.io/), has the details
-and a walk-through of an example.
+The project's website, [fiducia-lang.github.io](https://fiducia-lang.github.io/),
+has the details and a walk-through of an example.
 
 ![What fic implements today](manual/src/architecture.png)
 

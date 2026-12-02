@@ -1,0 +1,38 @@
+// Two queues that depend on each other, cut down from sDDF's echo server:
+// `copy` can do nothing with a frame until it also has a free client
+// buffer, and nothing with a free client buffer until it has a frame.
+//
+//   virt --rx_active--> copy --cli_active--> client
+//   virt <--rx_free---- copy <--cli_free---- client
+//
+// A buffer is its number and there is no frame data: what is passed is the
+// descriptor, as by reference in sDDF.
+
+// Buffers in each pool. copy.fi holds its frames in two variables, so
+// RX_BUFS is 2 there too.
+const RX_BUFS: uint8 = 2;
+const CLI_BUFS: uint8 = 1;
+
+// Frames `virt` sends before it stops, at least RX_BUFS.
+const FRAMES: uint8 = 6;
+
+MemoryRegion q_rx_active(0x1000);
+MemoryRegion q_rx_free(0x1000);
+MemoryRegion q_cli_active(0x1000);
+MemoryRegion q_cli_free(0x1000);
+
+// Priorities as sDDF's echo server orders its rx virtualiser, copier and
+// client.
+ProtectionDomain virt(99);
+ProtectionDomain copy(98);
+ProtectionDomain client(97);
+
+// Each pool has an active queue forward and a free queue back, so each pair
+// is a cycle (WF2 is skipped in fire.toml). A ring has as many slots as
+// buffers travel on it, so no send ever finds it full.
+Chan rx_active = virt --> copy via q_rx_active<uint8, RX_BUFS>;
+Chan rx_free = copy --> virt via q_rx_free<uint8, RX_BUFS>;
+Chan cli_active = copy --> client via q_cli_active<uint8, CLI_BUFS>;
+Chan cli_free = client --> copy via q_cli_free<uint8, CLI_BUFS>;
+
+System = virt ||| copy ||| client;

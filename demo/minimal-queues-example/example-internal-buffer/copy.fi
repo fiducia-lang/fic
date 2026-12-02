@@ -1,0 +1,70 @@
+// sDDF's copier (network/components/copy.c): each frame is copied into a
+// free client buffer, and its rx buffer goes back.
+//
+// sDDF's copier reads the client's free queue while it handles a frame: it
+// takes a free buffer if there is one, and drops the frame if there is
+// none. Here both receives are at the head and unconditional, so the copier
+// takes whatever arrives and holds it in its own variables. Whether it can
+// copy is then a guard on those variables, and no guard looks at a queue. A
+// frame that finds no free buffer is kept until one comes back, not dropped.
+
+// The frames taken and not yet copied, oldest first, and how many.
+oldest: uint8;
+newest: uint8;
+frames: uint8;
+
+// The free client buffer taken and not yet used, and how many (CLI_BUFS).
+spare: uint8;
+spares: uint8;
+
+// The pair being copied.
+rx: uint8;
+cli: uint8;
+
+evt hold_first.|f: uint8|: {
+    oldest = f;
+    frames = 1;
+}
+
+evt hold_second.|f: uint8|: {
+    newest = f;
+    frames = 2;
+}
+
+evt keep.|c: uint8|: {
+    spare = c;
+    spares = 1;
+}
+
+evt copy_frame: {
+    rx = oldest;
+    oldest = newest;
+    frames = frames - 1;
+    cli = spare;
+    spares = 0;
+    dbg("rx buffer ", rx, " into client buffer ", cli);
+}
+
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+        rx_active?f -> Hold(f)
+     [] cli_free?c -> keep.c -> Pair();
+}
+
+// At most RX_BUFS frames exist, so one held already is the only one.
+proc Hold(f: uint8) {
+        [frames == 0] hold_first.f -> Pair()
+     [] [frames != 0] hold_second.f -> Pair();
+}
+
+// A copy needs one of each. The rx buffer goes back and the client buffer
+// goes on: each into a ring with a slot for every buffer of its pool.
+proc Pair() {
+        [frames > 0 && spares > 0] copy_frame -> cli_active!cli -> rx_free!rx -> Pair()
+     [] [frames == 0 || spares == 0] Notified();
+}

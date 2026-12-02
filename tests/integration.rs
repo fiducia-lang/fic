@@ -331,6 +331,18 @@ fn test_emit_img_ring() {
     assert_c_memory_routines("demo/ring");
 }
 
+/// Two dependent queues: a PD that receives on two buffered channels at its
+/// head and holds what it takes, on rings of a declared capacity. Each
+/// active queue and its free queue are a WF2 cycle by design (its queries
+/// are the deadlock authority).
+#[test]
+fn test_emit_img_minimal_queues() {
+    build_image(
+        "demo/minimal-queues-example/example-internal-buffer",
+        &["--allow-wf2-cycles"],
+    );
+}
+
 /// The Pancake demo: each PD links a CakeML-compiled object beside its
 /// generated C (#390). Needs `CAKE_ML` besides the cross toolchain.
 #[test]

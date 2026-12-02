@@ -20,13 +20,12 @@ capability built on top of that: a genuinely two-client tx path, following
 the Uppaal model's `Tx_virt` template (`../uppaal/echo_server.xml`) for the
 routing design. Kept as its own file/directory rather than a new `MODEL_*`
 branch in the merged file, to keep zero risk to that file's existing
-conformance guarantee. See [`investigate.md`](investigate.md) for the full
-debugging trail -- several failed approaches (`active [N] proctype`,
+conformance guarantee. Several approaches failed (`active [N] proctype`,
 `run`-spawned parametrized processes) before landing on the design below.
 
 ## File
 
-One file, [`echo_server_tx_multi.pml`](echo_server_tx_multi.pml) -- models
+The main file, [`echo_server_tx_multi.pml`](echo_server_tx_multi.pml) -- models
 `CLIENT0`, `CLIENT1`, `VIRT_TX`, and an abstracted `ETH` device (same
 abstraction level as `spin/echo_server.pml`'s `MODEL_VIRT_TX`: `COPY`/
 `VIRT_RX` are out of scope, `ETH` stands in for the real hardware/`DEV`
@@ -118,16 +117,18 @@ and swap at 9.6/10.24GB used — a real risk of exhausting swap. Rather than
 retry under a memory-bounded flag (`-DCOLLAPSE`, bitstate, an explicit
 hash-table cap), the decision was to drop Spin verification of this design
 entirely and rely on the NuSMV/TLA+ translations of the same Uppaal model
-instead (`../nusmv/`, `../tla/` — both verified clean). The two-client file
+instead (`../nusmv/`, `../tla/` — TLA+ verified at `N=1`, NuSMV abandoned; see
+the parent README). The two-client file
 ([`echo_server_tx_multi.pml`](echo_server_tx_multi.pml)) was never rebuilt
 to match this design either, for the same reason — it still reflects the
 earlier merged-`ETH` abstraction and is not being updated further.
 
 ## Consistency with the Uppaal model
 
-This file's design is deliberately matched to `../uppaal/echo_server.xml`,
-currently configured `N = 2`, `CAP = 2`, scoped to the tx path (`system
-Notifications, Clients, Copiers, Tx_virt, Driver, Device;`):
+This file's design is deliberately matched to `../uppaal/echo_server.xml`
+as configured with `N = 2`, `CAP = 2`, scoped to the tx path (`system
+Notifications, Clients, Copiers, Tx_virt, Driver, Device;`; the file as
+committed has `N = 1` and the rx-path `system` line active):
 
 | | Uppaal (`Tx_virt`/`Client`) | This file (`VIRT_TX`/`CLIENT0`/`CLIENT1`) |
 |---|---|---|
@@ -141,6 +142,5 @@ Notifications, Clients, Copiers, Tx_virt, Driver, Device;`):
 | Scope | Tx path only (`Copiers`/`Rx_virt` present but idle) | Tx path only (`COPY`/`VIRT_RX` not modelled at all) |
 
 Not yet cross-checked numerically: the state counts aren't expected to
-match (different tools, different dedup/compression/optimizer semantics --
-see the parent [README](../README.md)'s "Compare with SPIN" section), only
+match (different tools, different dedup/compression/optimizer semantics), only
 the *design* above.

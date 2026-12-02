@@ -336,9 +336,9 @@ described above, which is what's actually in `echo_server.xml` now.
   device on the (virtual) PCI bus. Pure device-discovery plumbing, no
   protocol content.
 
-## Sharpening an open question from `echo_server_notes.md` §5
+## Sharpening an open question
 
-§5's last bullet flags an unverified assumption: the UPPAAL model's
+One assumption is unverified: the UPPAAL model's
 `Tx_virt` ownership-recovery (`select c`, see that template's `tx_return_one`)
 implicitly needs the driver to return `tx_queue_drv` buffers in *some*
 tractable order for the "any state reachable is reachable via a

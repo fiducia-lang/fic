@@ -4,12 +4,12 @@
     SPDX-License-Identifier: BSD-2-Clause
 -->
 
-# Known issues: building and using SpinS/LTSmin on this machine
+# Known issues: building and using SpinS/LTSmin on Apple Silicon macOS
 
 Collected here so the next attempt doesn't have to rediscover any of
 these. All found empirically while getting
 [`echo_server_tx_single_ltsmin.pml`](echo_server_tx_single_ltsmin.pml)
-through SpinS on this machine (Apple Silicon macOS).
+through SpinS on Apple Silicon macOS.
 
 ## Building LTSmin (which vendors SpinS) on Apple Silicon
 
@@ -105,7 +105,7 @@ built.
 - LTSmin's own bundled installer, `contrib/install_opaal_osx.sh`, depends
   on `bzr` (Bazaar VCS) and Python 2.7 to fetch and build `opaal`/`pydbm`/
   `pyuppaal` from Launchpad (`bzr branch lp:opaal`, etc.) — neither `bzr`
-  nor `python2` is installed on this machine, and both are effectively
+  nor `python2` ships with current macOS, and both are effectively
   deprecated (Python 2 EOL since 2020; Bazaar itself long since
   superseded).
 - No real GitHub mirror exists. The only GitHub hit,

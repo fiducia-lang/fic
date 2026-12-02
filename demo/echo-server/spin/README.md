@@ -15,7 +15,8 @@ and running Spin.
 One merged model, [`echo_server.pml`](echo_server.pml), replaces the 5
 per-focus models this directory used to hold (`driver/RxTx.pml`,
 `client/RxTx.pml`, `copy/RxOnly.pml`, `virt_rx/RxOnly.pml`,
-`virt_tx/TxOnly.pml` — see git history for the originals). Each proctype
+`virt_tx/TxOnly.pml` — the originals are upstream, at
+[au-ts/sddf@5f5b7a1](https://github.com/au-ts/sddf/tree/5f5b7a132ae62b85c17e592c6cfb80f45c4287fd/examples/echo_server/models)). Each proctype
 name (`CLIENT`, `COPY`, `VIRT_RX`, `VIRT_TX`, `ETH`, `DEV`) now has exactly
 one declaration; which abstraction level each uses is selected at compile
 time with a `spin -DMODEL_*` flag — the closest the C preprocessor gets to

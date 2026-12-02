@@ -61,7 +61,7 @@ invariant).
 To regenerate the translation after editing the PlusCal source:
 
 ```sh
-java -cp /Applications/TLA+/tla2tools.jar pcal.trans echo_server_tx.tla
+java -cp <path-to>/tla2tools.jar pcal.trans echo_server_tx.tla
 ```
 
 **The translator does not append the closing `====` module delimiter** —
@@ -71,8 +71,8 @@ pointing nowhere useful.
 To check:
 
 ```sh
-java -cp /Applications/TLA+/tla2tools.jar tlc2.TLC echo_server_tx.tla
-java -cp /Applications/TLA+/tla2tools.jar tlc2.TLC echo_server_tx_2client.tla
+java -cp <path-to>/tla2tools.jar tlc2.TLC echo_server_tx.tla
+java -cp <path-to>/tla2tools.jar tlc2.TLC echo_server_tx_2client.tla
 ```
 
 ## Design notes
@@ -126,7 +126,7 @@ plain English: *no buffer is ever silently created or destroyed*. The
 total count across every tx-path queue — including `hw_tx`/`hw_tx_used`,
 since a buffer in flight through the modelled hardware is still a real
 buffer (omitting them was a real gap found and fixed in the Uppaal model
-this session; these files are built with them from the start) — always
+earlier; these files are built with them from the start) — always
 adds up to `N*CAP`, no matter how buffers get passed around. This isn't
 the property we're actually trying to prove — it's a sanity check that
 rules out a model that's "deadlock-free" only because it quietly leaked
@@ -146,7 +146,7 @@ it.
 ### Single client (`echo_server_tx.tla`)
 
 ```sh
-java -cp /Applications/TLA+/tla2tools.jar tlc2.TLC echo_server_tx.tla
+java -cp <path-to>/tla2tools.jar tlc2.TLC echo_server_tx.tla
 ```
 
 ```
@@ -201,6 +201,6 @@ No installation needed beyond a JVM — `tla2tools.jar` is a
 self-contained CLI (includes TLC, the PlusCal translator, and SANY):
 
 ```sh
-curl -sL -o "/Applications/TLA+/tla2tools.jar" \
+curl -sL -o "<path-to>/tla2tools.jar" \
   https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
 ```

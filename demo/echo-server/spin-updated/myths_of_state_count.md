@@ -35,7 +35,7 @@ the hoisted-out file — POR wasn't reducing anything either way, consistent
 with this whole model family's established POR-does-nothing finding).
 
 **Tested the obvious hypothesis directly**: built a minimal, isolated
-2-process/2-queue slice (`channel_struct_investigation/`) with two
+2-process/2-queue slice (not kept in this repository) with two
 variants — channel-in-struct vs. channel-standalone — diffed to confirm
 they're identical except for that one change. Result: the two variants
 have **bit-for-bit identical state counts (2,471) and depth (536)**. The
@@ -51,8 +51,7 @@ doesn't survive controlled isolation. Something about the *real* model's
 scale — 4 channels relocated at once (not 1 pair), 3 processes (not 2),
 meaningfully more control-flow complexity per process (arm/disarm/recheck
 idioms, multiple notification channels per process) — is the actual cause,
-and hasn't been identified. See `channel_struct_investigation/README.md`
-for the full experiment and result table. **Open**: a medium-scale repro
+and hasn't been identified. **Open**: a medium-scale repro
 (all 4 queues, 3 processes, same simplified logic style as the minimal
 one) would be the natural next step if this is worth pinning down further
 — not yet built.
@@ -92,8 +91,8 @@ specific to something about the hoisted-out-channel design"). **Open**.
 Neither myth blocks anything — every configuration discussed here passed
 its actual deadlock-freedom check with 0 errors, under both exact and
 `-DBITSTATE` search. Consistent with this project's established practice
-(`../spin-updated/investigate.md`'s handling of a similar unexplained
-state-count sensitivity): document precisely, verify the property of
+(the handling of a similar unexplained
+state-count sensitivity earlier): document precisely, verify the property of
 interest still holds under every configuration, and don't block on a full
 byte-level explanation unless it starts actively interfering with drawing
 conclusions from a specific comparison. Myth #2 in particular is worth

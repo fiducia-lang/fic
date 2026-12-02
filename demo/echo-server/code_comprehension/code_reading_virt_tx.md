@@ -252,8 +252,7 @@ buffer.oid = oid;
 ```
 
 Same "trust the invariant" pattern PD 1 and PD 2 both hit, this time without
-the conservation argument that makes those safe — see
-[echo_server_notes.md](echo_server_notes.md)'s §2.
+the conservation argument that makes those safe.
 
 Once ownership is recovered, `tx_return()` enqueues the buffer onto
 `state.tx_queue_clients[client].free` and defers a per-client notify flag

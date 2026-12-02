@@ -12,9 +12,8 @@ are the same defect appearing more than once. **Scope: confirmed findings
 in the real sDDF C source only** (bugs, dead code, anything established as
 fact by reading/tracing the code) — unverified assumptions, open
 questions, design suggestions, not-a-bug contrast examples, and bugs/gaps
-found in our own UPPAAL model (rather than the C source) live in
-[echo_server_notes.md](echo_server_notes.md) instead: skepticism goes to
-notes, confirmations go here. A C-source bug surfaced *via* model checking
+found in our own UPPAAL model (rather than the C source) are not recorded
+here: only confirmations go here. A C-source bug surfaced *via* model checking
 still belongs here, if one ever is; none of the findings below were found
 that way yet.
 
@@ -157,8 +156,7 @@ client would be more exposed).
 
 Not a behavior-changing bug like Findings 1-4 above — removing it changes
 nothing. Confirmed dead control flow, not a stylistic guess, so it
-belongs here rather than in `echo_server_notes.md`'s design-quality
-section.
+belongs here rather than among design-quality remarks.
 
 [`virt_rx.c:84-97`](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/components/virt_rx.c#L84-L97):
 

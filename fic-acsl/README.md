@@ -38,7 +38,7 @@ dune install            # into Frama-C's plugins site: auto-loaded by every fram
 Without installing, point fic at the built module instead:
 
 ```sh
-export FIC_ACSL_PLUGIN=$PWD/_build/install/default/lib/frama-c/plugins/fic-acsl/fic_acsl.cmxs
+export FIC_ACSL_PLUGIN=$PWD/_build/install/default/lib/frama-c-fic-acsl/core/fic_acsl.cmxs
 ```
 
 fic then passes `-load-module $FIC_ACSL_PLUGIN`.

@@ -27,5 +27,6 @@ Local machine:
 - [ ] Unit tests pass (`cargo test --lib`)
 - [ ] Integration tests pass (`cargo test --test '*'`)
 - [ ] Doc-tests pass (`cargo test --doc`)
+- [ ] `fire`'s and `benchmark`'s tests pass (`cargo build && cargo test -p fire -p benchmark`)
 - [ ] `cargo clippy -p fic -p fire -p benchmark --all-targets -- -D warnings` — zero warnings
 - [ ] `cargo fmt --check` — no formatting issues

@@ -25,7 +25,7 @@ Follow this workflow for every issue or task:
 - Update `README.md`, `CONTRIBUTING.md`, and `CHEATSHEET.md` for any new or changed CLI options, usage, or project structure
 
 ### Phase 5: Deliver
-- **Mandatory before every push to a PR**: run `nix flake check -L` locally and let it finish green — also for nix-only changes. The one exception: a push whose diff is comment or doc text only (no code, no new or renamed files, so `flake.nix`'s source filter can't be involved) skips this gate and the verifyta checks below. It is the exact "Test PR" job (`.github/workflows/firs.yml`): `cargo clippy -p fic -p fire -p benchmark --all-targets -- -D warnings` (tests and benches included), `treefmt`, `cargo doc`, full `cargo test`. `cargo test` passing is not a substitute: the nix build sees only what `flake.nix`'s source filter admits, so a new file extension can pass locally and fail CI
+- **Mandatory before every push to a PR**: run `nix flake check -L` locally and let it finish green — also for nix-only changes. The one exception: a push whose diff is comment or doc text only (no code, no new or renamed files, so `flake.nix`'s source filter can't be involved) skips this gate and the verifyta checks below. It is the exact "Test PR" job (`.github/workflows/firs.yml`): `cargo clippy -p fic -p fire -p benchmark --all-targets -- -D warnings` (tests and benches included), `cargo fmt --check`, `treefmt`, `cargo doc`, full `cargo test` (then `-p fire -p benchmark`), the `fic-acsl` build. `cargo test` passing is not a substitute: the nix build sees only what `flake.nix`'s source filter admits, so a new file extension can pass locally and fail CI
 - **Also before every push: the verifyta checks**, which CI cannot run (no UPPAAL licence, #389), so they run only here. With `VERIFYTA` set to the local verifyta: (1) host `cargo test` — without `VERIFYTA` the gated tests skip silently, and the nix sandbox never sees verifyta; (2) the benchmark's verification rows, `cargo build --release -p fic -p fire`, then `nix develop --command target/release/fire build --target=xta demo/pingpong` and `… fire verify demo/pingpong`, likewise for `demo/pingpongpan` and `demo/datadiode` (`fire verify` only verifies the model `fire build` wrote; delete `build/<name>.xta` first after changing fic, since `fire build` keeps a model newer than the sources) (built on the host: the dev shell's `CC` is the cross compiler). Every query passes in all three demos, and datadiode's eth.c contracts are proved
 - Summarise what was built and any decisions made
 - Send a PR (`gh pr create`) using `.github/PULL_REQUEST_TEMPLATE.md`; first body line: "Drafted by `<agent>`; reviewed and submitted by `@<submitter>`", with the submitter's GitHub handle
@@ -48,7 +48,7 @@ When asked to address PR review comments:
 - **Use `seq!` macro**: Prefer winnow's `seq!` macro for struct-building parsers
 - **`cut_err` after disambiguation**: Commit to a parse branch only after the disambiguating keyword
 - **Short, meaningful names**: Descriptive function names (e.g., `reserved` over `res` or `token`)
-- **Parser entry point**: Each parser submodule exposes its top-level entry as `pub fn parse`. `mod.rs` re-exports with a descriptive alias (e.g. `pub use channel::parse as parse_channel`).
+- **Parser entry point**: Each parser submodule exposes its top-level entry as `pub fn parse`. `mod.rs` re-exports with a descriptive alias (e.g. `pub use event::parse as parse_event`).
 - **PD-to-file binding**: Filename convention — `eth_outer.fi` implements PD `eth_outer`
 - **Design prose lives in the module's opening doc**, not here: this table says what a file is for and names its entry points; the `//!` block says why it is shaped that way.
 
@@ -59,7 +59,7 @@ When asked to address PR review comments:
 - **Tests**: a module's unit tests stay inline (`#[cfg(test)] mod tests`); a test that runs the whole pipeline or an external tool (verifyta) is an integration test, `tests/*.rs`, sharing `tests/common/`
 
 ## Compiler Architecture (`src/`)
-Pipeline: `discover → parse → pass → codegen → emit`, driven by `frontend.rs`'s `front_end()`: `rast::build → tast::build → infoflow → wfcheck (tailRec)`, every pass after `rast::build` reading `tast`; then `middle.rs`'s `middle()`: `ccfg::build → wfcheck (the notified graph)`; the backends read `tast` and the Ccfg. Layers: `ast → rast → tast → ccfg`. Read a module's opening `//!` block before changing it: it says why the module is shaped as it is, and the index below only says where things are.
+Pipeline: `parse → resolve → type → ccfg → backend → emit`, driven by `frontend.rs`'s `front_end()`: `resolve` (`rast`) `→ tast::build_programs → wfcheck (tailRec) →` the entry-point binding; `main.rs` then runs `infoflow`, WF2 and `contracts` for the targets that need them; then `middle.rs`'s `middle()`: `ccfg::build → check_protected → check_graphs` (the notified and protected graphs); the backends read `tast` and the Ccfg. Layers: `ast → rast → tast → ccfg`. Read a module's opening `//!` block before changing it: it says why the module is shaped as it is, and the index below only says where things are.
 
 | Dir/File | Role |
 |---|---|
@@ -68,7 +68,7 @@ Pipeline: `discover → parse → pass → codegen → emit`, driven by `fronten
 | `rast/` | The resolved AST: every name an id (`Env`, `Bodies`), the vaddr layout |
 | `tast/` | The typed AST (`TyEnv`, `Tast`); `infoflow.rs`, the information-flow check |
 | `ty/`, `base/` | What `tast`'s types are built from; the ids, `TypeRef` and `VarRef` every layer after resolution shares |
-| `wfcheck/` | The `WellFormed.lean` checks, a file per check: on `tast` (`check_wf2`, `check_tail_rec`), on the notified Ccfg (`check_graphs`) |
+| `wfcheck/` | The `WellFormed.lean` checks, a file per check: on `tast` (`check_wf2`, `check_tail_rec`), on the Ccfg (`check_protected`, every graph; `check_graphs`, the notified and protected ones) |
 | `ccfg/` | The IR every backend reads (`Ccfg`, `Orchestration`) |
 | `foreign/` (`pnk/`, `c/`) | What `import "file" as alias;` makes callable: `load`, `extract`, `export`; the Pancake and C readers |
 | `fic-acsl/` | The Frama-C plugin (OCaml, dune) printing ACSL specifications as JSON |

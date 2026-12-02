@@ -16,6 +16,10 @@ This repository holds the toolchain, written in Rust:
   driven by a `fire.toml` manifest.
 - `fic-lsp`, the language server behind the VS Code extension.
 
+The language and the compiler were developed together with a
+formalisation in Lean 4. The implementation is checked against the
+formalisation informally: no proof connects the two yet.
+
 The project's website is [fiducia-lang.github.io](https://fiducia-lang.github.io/).
 
 ![What fic implements today](devdoc/fiducia_arc_current.png)

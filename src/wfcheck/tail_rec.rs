@@ -42,7 +42,7 @@ fn tail_rec(
     errors: &mut Vec<Diagnostic>,
 ) {
     match term {
-        Proc::Skip | Proc::Div | Proc::Decl(_) => {}
+        Proc::Skip | Proc::Div => {}
         Proc::Ref { process, span, .. } => {
             if let Some((_, non_tail)) = open.iter().find(|(p, _)| p == process) {
                 if *non_tail {

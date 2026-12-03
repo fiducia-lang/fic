@@ -59,8 +59,6 @@ pub enum Proc {
         /// Byte span of the reference.
         span: Range<usize>,
     },
-    /// `x: T;`: declares the body var.
-    Decl(BodyVarId),
 }
 
 /// The event a prefix fires.
@@ -216,7 +214,6 @@ pub(super) fn process(
     Some(match p {
         rast::Proc::Skip => Proc::Skip,
         rast::Proc::Div => Proc::Div,
-        rast::Proc::Decl(id) => Proc::Decl(*id),
         rast::Proc::Prefix(evt, rest) => {
             let evt = event(evt, cx, errors);
             let rest = process(rest, cx, errors);

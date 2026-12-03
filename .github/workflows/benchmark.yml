@@ -1,16 +1,9 @@
 name: Benchmark
 
-# Two modes (see "Determine run mode"):
-#
-#   * PR review — pull_request opened/reopened/ready_for_review, or
-#     workflow_dispatch on a non-main branch: benchmark the PR against a
-#     main baseline and post the comparison as a PR comment. Pushes do not
-#     re-run it; to re-bench, mark the PR draft, push, and mark it ready.
-#
-#   * Record — workflow_run after "Version Bump", or workflow_dispatch on
-#     main: benchmark main's tip and write its METRICS.md row. A tag-push
-#     trigger would never fire: version-bump.yml pushes the tag with
-#     GITHUB_TOKEN, whose events start no workflows.
+# pull_request opened/reopened/ready_for_review, or workflow_dispatch on a
+# branch: benchmark the PR against a main baseline and post the comparison as
+# a PR comment. Pushes do not re-run it; to re-bench, mark the PR draft,
+# push, and mark it ready.
 on:
   pull_request:
     branches: [main]
@@ -23,9 +16,6 @@ on:
       - "book/**"
       - "manual/**"
       - "fic-lsp/**"
-  workflow_run:
-    workflows: ["Version Bump"]
-    types: [completed]
   workflow_dispatch:
 
 concurrency:
@@ -33,33 +23,26 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
   pull-requests: write
 
 jobs:
   benchmark:
     name: Run benchmarks
     runs-on: ubuntu-latest
-    # A draft PR is skipped even on opened/reopened; workflow_run only after
-    # a successful Version Bump.
+    # A draft PR is skipped even on opened/reopened.
     if: |
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
+      (github.event_name == 'pull_request' && github.event.pull_request.draft == false)
     # The dev shell's `CC` is the AArch64 cross compiler, which cc-rs would
     # build host dependencies (criterion's `alloca`) with.
     env:
       CC_x86_64_unknown_linux_gnu: cc
 
     steps:
-      - name: Determine run mode
-        id: mode
-        run: echo "record=${{ github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && github.ref_name == 'main') }}" >> "$GITHUB_OUTPUT"
-
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          ref: ${{ steps.mode.outputs.record == 'true' && 'main' || github.ref }}
 
       - uses: cachix/install-nix-action@v31
 
@@ -70,26 +53,12 @@ jobs:
           # Test PR's store, warmed on main by nix-cache.yml: the dependency
           # layer and the dev shell with its Pancake toolchain (nix/).
           gc-max-store-size-linux: 5G
-          # Record mode runs on workflow_run, whose token cannot write caches.
-          save: ${{ steps.mode.outputs.record != 'true' }}
 
       # Third-party crates only, in effect: each side cleans the workspace's
       # own crates before building, so fic, fire and filib always compile
       # from the commit under test.
       - name: Cache cargo
-        if: steps.mode.outputs.record != 'true'
         uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: benchmark-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'flake.lock') }}
-          restore-keys: benchmark-cargo-${{ runner.os }}-
-
-      - name: Restore cargo cache (record mode saves none)
-        if: steps.mode.outputs.record == 'true'
-        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry
@@ -113,7 +82,6 @@ jobs:
       # Both sides run the PR's bench file (falling back to main's own).
       # `--bench`: a test harness in the run would reject `--save-baseline`.
       - name: Save main baseline
-        if: steps.mode.outputs.record != 'true'
         run: |
           cp benchmark/src/benchmark.rs /tmp/bench_pr.rs
           nix develop --command bash -c '
@@ -174,31 +142,17 @@ jobs:
           git restore .
           git checkout -
 
-      # Record mode only: METRICS.md's Build(s) column. Before the suite,
-      # whose results in target/ a clean would delete.
-      - name: Measure clean build time
-        if: steps.mode.outputs.record == 'true'
-        run: |
-          nix develop --command cargo clean
-          START=$(date +%s)
-          nix develop --command cargo build --release
-          echo "BUILD_SECS=$(( $(date +%s) - START ))" >> "$GITHUB_ENV"
-
       # A failing criterion run still leaves valid output for the checkpoints
       # that ran, so its exit code is reported, not fatal.
       - name: Run benchmark suite
         run: |
           nix develop --command cargo clean --release -p fic -p fire -p filib -p fic-lsp
-          # The cargo cache restores target/criterion; in PR review the
-          # baseline step has already emptied it.
-          if [ "${{ steps.mode.outputs.record }}" = 'true' ]; then rm -rf target/criterion; fi
           # `--baseline-lenient`: a checkpoint new in the PR has no main
-          # baseline, which the strict `--baseline` aborts on. Record mode
-          # saves no baseline, so BASELINE_OK is unset there.
+          # baseline, which the strict `--baseline` aborts on.
           baseline=()
           if [ "${BASELINE_OK:-false}" = "true" ]; then
             baseline=(--baseline-lenient main)
-          elif [ "${{ steps.mode.outputs.record }}" != 'true' ]; then
+          else
             echo "::notice::no main baseline available — reporting PR-only numbers, no comparison"
           fi
           set +e
@@ -209,17 +163,14 @@ jobs:
           if [ "$BENCH_STATUS" -ne 0 ]; then
             echo "::warning::cargo bench exited non-zero — see job output above for the failing checkpoint"
           fi
-          # The image, then (PR review) `fire verify` on the same demo; its -o
-          # report ends in the tools' statistics lines. A failing query must
-          # not fail the job.
-          export RECORD="${{ steps.mode.outputs.record }}"
+          # The image, then `fire verify` on the same demo; its -o report
+          # ends in the tools' statistics lines. A failing query must not
+          # fail the job.
           nix develop --command bash -c '
             cargo build --release -p fic -p fire &&
               /tmp/benchmark image bench_image.json
-            if [ "$RECORD" != true ]; then
-              target/release/fire build demo/datadiode --target=xta &&
-                target/release/fire verify demo/datadiode -o bench_verify.txt
-            fi
+            target/release/fire build demo/datadiode --target=xta &&
+              target/release/fire verify demo/datadiode -o bench_verify.txt
           ' || true
 
       # GC roots for the cache save, which collects garbage down to its size
@@ -238,7 +189,6 @@ jobs:
             .#checks.x86_64-linux.tests.cargoVendorDir
 
       - name: Post PR comment
-        if: steps.mode.outputs.record != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -256,19 +206,3 @@ jobs:
           nix develop --command /tmp/benchmark comment ${MAIN_SLOC:+--main-sloc "$MAIN_SLOC"} --run-url "$RUN_URL" > /tmp/comment.md
           gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md --edit-last 2>/dev/null || \
           gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md
-
-      # --- Everything below is record mode only ---
-
-      - name: Append METRICS.md row
-        if: steps.mode.outputs.record == 'true'
-        run: |
-          VERSION=$(nix develop --command /tmp/benchmark record --build-secs "$BUILD_SECS" --date "$(date -u +%F)")
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add METRICS.md
-          if git diff --cached --quiet; then
-            echo "No METRICS.md changes to commit"
-          else
-            git commit -m "docs(metrics): record v${VERSION} build/perf/SLOC metrics"
-            git push origin HEAD:main
-          fi

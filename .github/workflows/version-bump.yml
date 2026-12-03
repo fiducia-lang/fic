@@ -4,6 +4,11 @@ name: Version Bump
 # pull request from a fork that run has a read-only token and cannot push the
 # bump. A push run is always the repository's own. A direct push to main
 # belongs to no pull request and bumps nothing.
+#
+# The bump is pushed as the version bot, a GitHub App that main's protection
+# rule lets past its pull-request requirement; nothing else is. The app's
+# client id is the variable VERSION_BOT_CLIENT_ID, its private key the secret
+# VERSION_BOT_PRIVATE_KEY.
 on:
   push:
     branches: [main]
@@ -15,13 +20,12 @@ concurrency:
 
 jobs:
   bump-version:
-    # The bump's own push starts no workflow (it is made with GITHUB_TOKEN);
-    # this covers a bump pushed any other way.
-    if: github.actor != 'github-actions[bot]' && !startsWith(github.event.head_commit.message, 'bump version:')
+    # The bump's own push starts this workflow again (it is made with the
+    # bot's token, not GITHUB_TOKEN); this is what stops it there.
+    if: "!startsWith(github.event.head_commit.message, 'bump version:')"
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      actions: write
+      contents: read
       pull-requests: read
 
     steps:
@@ -54,12 +58,21 @@ jobs:
           echo "found=true" >> "$GITHUB_OUTPUT"
           echo "type=$bump" >> "$GITHUB_OUTPUT"
 
+      - name: Token for the version bot
+        id: bot
+        if: steps.pr.outputs.found == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.VERSION_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.VERSION_BOT_PRIVATE_KEY }}
+          permission-contents: write
+
       - uses: actions/checkout@v7
         if: steps.pr.outputs.found == 'true'
         with:
           ref: main
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ steps.bot.outputs.token }}
 
       - uses: dtolnay/rust-toolchain@stable
         if: steps.pr.outputs.found == 'true'
@@ -99,14 +112,7 @@ jobs:
       - name: Push
         if: steps.pr.outputs.found == 'true'
         run: |
+          # This push changes Cargo.lock, so it starts nix-cache.yml, which
+          # rebuilds the caches that key on it.
           git push origin HEAD:main
           git push origin --tags
-
-      # Every bump on main rebuilds main's caches, which key on the Cargo.lock
-      # it just rewrote. A push made with this token starts no workflow; a
-      # dispatch does.
-      - name: Rebuild main's caches
-        if: steps.pr.outputs.found == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run nix-cache.yml --ref main

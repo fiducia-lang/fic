@@ -310,7 +310,7 @@ Aim to open, iterate, and merge a PR within one week. PRs that stay open longer 
 
 - **Every push to a PR that is not a draft** — `nix flake check -L` (`firs.yml`, the "Test PR" job); skipped when the PR touches only `*.md`, `editors/`, `book/`, `manual/` or `fic-lsp/`.
 - **Every PR opened or marked ready for review** — the benchmarks run against `main` and are posted as a PR comment (`benchmark.yml`).
-- **Every PR merged into `main`** — a version tag is created automatically (`version-bump.yml`, on the push the merge makes; the PR title's `[major]` or `[minor]` picks the bump, otherwise a patch). A direct push to `main` creates none. All tags are visible in the [Tags history](https://github.com/fiducia-lang/fic/tags).
+- **Every PR merged into `main`** — a version tag is created automatically (`version-bump.yml`, on the push the merge makes; the PR title's `[major]` or `[minor]` picks the bump, otherwise a patch). A direct push to `main` creates none. The bump commit is pushed by the version bot, a GitHub App that `main`'s protection rule lets past its pull-request requirement. All tags are visible in the [Tags history](https://github.com/fiducia-lang/fic/tags).
 - **Every PR that touches `filib/`** — Kani checks the ring's harnesses (`kani.yml`).
 - **Every push to `main` that touches `book/`, `manual/` or `src/`** — the Language Reference, the user manual and the compiler's rustdoc are rebuilt and deployed to the website (`book.yml`).
 - **Every push to `main` that changes `flake.nix`, `flake.lock`, `Cargo.lock` or `nix/`** — the caches PRs restore are rebuilt (`nix-cache.yml`).

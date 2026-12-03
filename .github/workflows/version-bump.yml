@@ -1,53 +1,89 @@
 name: Version Bump
 
+# Runs on the push a merge makes, not on the pull request's own event: for a
+# pull request from a fork that run has a read-only token and cannot push the
+# bump. A push run is always the repository's own. A direct push to main
+# belongs to no pull request and bumps nothing.
 on:
-  pull_request:
-    types: [closed]
-    branches:
-      - '**'
+  push:
+    branches: [main]
+
+# One bump at a time, each from the main it finds.
+concurrency:
+  group: version-bump
+  cancel-in-progress: false
 
 jobs:
   bump-version:
-    if: github.event.pull_request.merged == true
+    # The bump's own push starts no workflow (it is made with GITHUB_TOKEN);
+    # this covers a bump pushed any other way.
+    if: github.actor != 'github-actions[bot]' && !startsWith(github.event.head_commit.message, 'bump version:')
     runs-on: ubuntu-latest
     permissions:
       contents: write
       actions: write
+      pull-requests: read
 
     steps:
+      # The title is data here: it is read into a shell variable and matched,
+      # never pasted into the script, so a title cannot run as a command.
+      - name: Find the merged pull request and its bump type
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          title=""
+          for _ in 1 2 3; do
+            title=$(gh api "repos/$REPO/commits/$SHA/pulls" \
+              --jq '[.[] | select(.merged_at != null and .base.ref == "main")][0].title // empty')
+            [ -n "$title" ] && break
+            sleep 5
+          done
+          if [ -z "$title" ]; then
+            echo "No merged pull request for $SHA: nothing to bump."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          case "$title" in
+            *"[major]"*) bump="major" ;;
+            *"[minor]"*) bump="minor" ;;
+            *) bump="patch" ;;
+          esac
+          echo "found=true" >> "$GITHUB_OUTPUT"
+          echo "type=$bump" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v7
+        if: steps.pr.outputs.found == 'true'
         with:
+          ref: main
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.pr.outputs.found == 'true'
 
       - name: Install cargo-edit
+        if: steps.pr.outputs.found == 'true'
         uses: taiki-e/install-action@v2.90.3
         with:
           tool: cargo-edit
 
       - name: Configure git
+        if: steps.pr.outputs.found == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Determine bump type from PR title
-        id: bump-type
-        run: |
-          PR_TITLE="${{ github.event.pull_request.title }}"
-          if [[ "$PR_TITLE" =~ \[major\] ]]; then
-            echo "type=major" >> $GITHUB_OUTPUT
-          elif [[ "$PR_TITLE" =~ \[minor\] ]]; then
-            echo "type=minor" >> $GITHUB_OUTPUT
-          else
-            echo "type=patch" >> $GITHUB_OUTPUT
-          fi
-
       - name: Bump version
-        run: cargo set-version --bump ${{ steps.bump-type.outputs.type }}
+        if: steps.pr.outputs.found == 'true'
+        env:
+          BUMP: ${{ steps.pr.outputs.type }}
+        run: cargo set-version --bump "$BUMP"
 
       - name: Read new version and commit
+        if: steps.pr.outputs.found == 'true'
         run: |
           # Version lives in [workspace.package]; read it via cargo metadata
           # (fic and fire inherit it, so either package reports the same value).
@@ -61,15 +97,16 @@ jobs:
           git tag "v${VERSION}"
 
       - name: Push
+        if: steps.pr.outputs.found == 'true'
         run: |
-          git push origin ${{ github.event.pull_request.base.ref }}
+          git push origin HEAD:main
           git push origin --tags
 
       # Every bump on main rebuilds main's caches, which key on the Cargo.lock
       # it just rewrote. A push made with this token starts no workflow; a
       # dispatch does.
       - name: Rebuild main's caches
-        if: github.event.pull_request.base.ref == 'main'
+        if: steps.pr.outputs.found == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run nix-cache.yml --ref main

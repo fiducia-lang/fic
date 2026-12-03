@@ -67,7 +67,7 @@ Each demo under [demo/](demo/) has its own README with the walkthrough.
 - [*CoreFi: A Core Calculus for Embedded Systems with Bounded Shared-Memory
   Channels*](https://arxiv.org/abs/2611.40661), the paper on the core
   calculus.
-- *Fiducia: The Program Is the Model*. arXiv link to follow.
+- *Fiducia: The Program Is the Model*, the paper on the compiler. In preparation.
 
 ## Contributing
 

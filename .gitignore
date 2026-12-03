@@ -74,11 +74,6 @@ tests/**/*.xml
 report.txt
 test.img
 
-# Untracked local investigation notes (kept on disk, not in history)
-demo/echo-server/spin-updated/investigate.md
-demo/echo-server/PINS/channel_struct_investigation/
-demo/echo-server/code_comprehension/echo_server_notes.md
-
 # GC roots CI registers for its nix cache
 /.gcroots/
 fic-acsl/_build/

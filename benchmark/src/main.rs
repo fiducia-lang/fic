@@ -9,13 +9,11 @@
 //! - `fire build`'s image, timed by `image` ([`PR_IMAGE`], [`MAIN_IMAGE`]);
 //! - `fire verify -o`'s report ([`PR_VERIFY`], [`MAIN_VERIFY`]).
 //!
-//! `comment` sets the two sides against each other for the PR; `record`
-//! writes main's figures as its METRICS.md row.
+//! `comment` sets the two sides against each other for the PR.
 
 mod comment;
 mod criterion;
 mod image;
-mod record;
 mod sloc;
 mod verify;
 
@@ -46,14 +44,6 @@ enum Cmd {
         #[arg(long, default_value = "")]
         run_url: String,
     },
-    /// Write this version's row to METRICS.md, and print the version.
-    Record {
-        #[arg(long)]
-        build_secs: u64,
-        /// Today, `YYYY-MM-DD`.
-        #[arg(long)]
-        date: String,
-    },
 }
 
 fn main() -> Result<()> {
@@ -67,6 +57,5 @@ fn main() -> Result<()> {
             print!("{}", comment::render(main_sloc, &run_url)?);
             Ok(())
         }
-        Cmd::Record { build_secs, date } => record::write(build_secs, &date),
     }
 }

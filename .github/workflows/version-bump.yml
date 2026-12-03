@@ -85,9 +85,15 @@ jobs:
 
       - name: Configure git
         if: steps.pr.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          SLUG: ${{ steps.bot.outputs.app-slug }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          # The bump is the bot's commit as well as its push. The bot's
+          # account id is part of its no-reply address.
+          id=$(gh api "/users/${SLUG}[bot]" --jq .id)
+          git config user.name "${SLUG}[bot]"
+          git config user.email "${id}+${SLUG}[bot]@users.noreply.github.com"
 
       - name: Bump version
         if: steps.pr.outputs.found == 'true'

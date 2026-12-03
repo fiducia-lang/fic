@@ -19,8 +19,8 @@ license.workspace = true
 authors = ["Fiducia Lang Contributors"]
 description = "Fiducia language compiler for seL4 Microkit systems"
 repository = "https://github.com/fiducia-lang/fic"
-homepage = "https://github.com/fiducia-lang/fic"
-documentation = "https://docs.rs/fic"
+homepage = "https://fiducia-lang.github.io/"
+documentation = "https://fiducia-lang.github.io/docs/api/fic/"
 publish = false
 
 [lints]

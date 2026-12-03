@@ -32,6 +32,7 @@ use std::process::Command;
 
 use serde::Deserialize;
 
+use crate::framac::cpp_args;
 use crate::verify::{print_row, CheckResult, Report, GREEN, YELLOW};
 
 /// How the first line of every header fic generates starts.
@@ -145,20 +146,20 @@ pub(crate) struct Counts {
 }
 
 /// Print one row per header that declares a contract for a function none
-/// of `files` defines. `src` is the project directory, `include` its include
-/// directory, and `assumed` the functions the project does not prove.
+/// of `files` defines. `src` is the project directory, `includes` its include
+/// path, and `assumed` the functions the project does not prove.
 pub(crate) fn report(
     tool: &Path,
     files: &[PathBuf],
     assumed: &[Vec<String>],
     src: &Path,
-    include: &Path,
+    includes: &[PathBuf],
     report: &mut Report,
 ) -> Counts {
     let mut defined = BTreeSet::new();
     let mut declared: BTreeMap<String, PathBuf> = BTreeMap::new();
     for file in files {
-        let specified = match specified(tool, file, include) {
+        let specified = match specified(tool, file, includes) {
             Ok(specified) => specified,
             Err(why) => {
                 report.note(format!(
@@ -222,19 +223,15 @@ pub(crate) fn report(
 /// Run the `fic-acsl` plugin on `file` and return every function that has
 /// a contract in its translation unit. The plugin is `$FIC_ACSL_PLUGIN` if
 /// set, else the one installed in Frama-C.
-fn specified(tool: &Path, file: &Path, include: &Path) -> Result<Vec<Specified>, String> {
+fn specified(tool: &Path, file: &Path, includes: &[PathBuf]) -> Result<Vec<Specified>, String> {
     let mut cmd = Command::new(tool);
     cmd.arg("-quiet").arg("-no-unicode");
     if let Ok(plugin) = env::var("FIC_ACSL_PLUGIN") {
         cmd.arg("-load-module").arg(plugin);
     }
     cmd.arg("-fic-acsl-json");
-    if let Some(dir) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
-        cmd.arg(format!("-cpp-extra-args=-I{}", dir.display()));
-    }
-    cmd.arg(format!("-cpp-extra-args=-I{}", include.display()));
-    cmd.arg("-cpp-extra-args=-std=c17");
     let out = cmd
+        .args(cpp_args(file, includes))
         .arg(file)
         .output()
         .map_err(|e| format!("could not run {}: {e}", tool.display()))?;

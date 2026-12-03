@@ -27,6 +27,21 @@ use anyhow::{bail, Context, Result};
 use crate::external;
 use crate::verify::{print_row, CheckResult, CodeVerifier, Report, Verifier, YELLOW};
 
+/// What Frama-C's preprocessor is given for `file`, as `fic` gives it when
+/// it reads the contracts: the file's own directory, then `includes` in
+/// order. C17, since Frama-C's libc defines `bool` only up to there and
+/// GCC 15 preprocesses as C23 by default.
+pub(crate) fn cpp_args(file: &Path, includes: &[PathBuf]) -> Vec<String> {
+    let own = file.parent().filter(|d| !d.as_os_str().is_empty());
+    let mut args: Vec<String> = own
+        .into_iter()
+        .chain(includes.iter().map(PathBuf::as_path))
+        .map(|dir| format!("-cpp-extra-args=-I{}", dir.display()))
+        .collect();
+    args.push("-cpp-extra-args=-std=c17".to_string());
+    args
+}
+
 struct FramaCResult {
     file: String,
     ok: bool,
@@ -98,7 +113,7 @@ impl Verifier for FramaC<'_> {
 }
 
 impl FramaC<'_> {
-    /// Run Frama-C's WP plugin over each annotated file, with `include` on
+    /// Run Frama-C's WP plugin over each annotated file, with `includes` on
     /// the include path. A row names its file by its path in the project,
     /// `src`.
     ///
@@ -111,7 +126,7 @@ impl FramaC<'_> {
         &self,
         files: &[PathBuf],
         src: &Path,
-        include: &Path,
+        includes: &[PathBuf],
         report: &mut Report,
     ) -> Result<()> {
         let tool = self.find().inspect_err(|_| {
@@ -136,14 +151,7 @@ impl FramaC<'_> {
             }
             // `-wp-rte` and the prover are the project's call, through `args`.
             cmd.arg("-wp");
-            if let Some(dir) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
-                cmd.arg(format!("-cpp-extra-args=-I{}", dir.display()));
-            }
-            // `gen/types.h`, which `fic` wrote there.
-            cmd.arg(format!("-cpp-extra-args=-I{}", include.display()));
-            // Frama-C's libc defines `bool` only up to C17, and GCC 15
-            // preprocesses as C23 by default.
-            cmd.arg("-cpp-extra-args=-std=c17");
+            cmd.args(cpp_args(file, includes));
             cmd.args(self.0.args).arg(file);
 
             let output = cmd
@@ -178,7 +186,7 @@ impl FramaC<'_> {
                 );
             }
         }
-        let external = external::report(&tool, files, &assumed, src, include, report);
+        let external = external::report(&tool, files, &assumed, src, includes, report);
         if external.edited {
             failed += 1;
         }
@@ -354,6 +362,25 @@ mod tests {
             (4, 4)
         );
         assert_eq!(goals_proved(b"[kernel] Parsing x.c\n"), (0, 0));
+    }
+
+    #[test]
+    fn the_preprocessor_searches_the_files_directory_then_each_include() {
+        let includes = [PathBuf::from("p/include"), PathBuf::from("/vendor/inc")];
+        assert_eq!(
+            cpp_args(Path::new("p/src/eth.c"), &includes),
+            [
+                "-cpp-extra-args=-Ip/src",
+                "-cpp-extra-args=-Ip/include",
+                "-cpp-extra-args=-I/vendor/inc",
+                "-cpp-extra-args=-std=c17",
+            ]
+        );
+        // A bare file name has no directory of its own to add.
+        assert_eq!(
+            cpp_args(Path::new("eth.c"), &[]),
+            ["-cpp-extra-args=-std=c17"]
+        );
     }
 
     #[test]

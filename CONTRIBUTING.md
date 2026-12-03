@@ -310,9 +310,9 @@ Aim to open, iterate, and merge a PR within one week. PRs that stay open longer 
 
 - **Every push to a PR that is not a draft** — `nix flake check -L` (`firs.yml`, the "Test PR" job); skipped when the PR touches only `*.md`, `editors/`, `book/`, `manual/` or `fic-lsp/`.
 - **Every PR opened or marked ready for review** — the benchmarks run against `main` and are posted as a PR comment (`benchmark.yml`).
-- **Every merged PR** — a version tag is created automatically (`version-bump.yml`); `benchmark.yml` then records the release's row in `METRICS.md`. All tags are visible in the [Tags history](https://github.com/fiducia-lang/fic/tags).
+- **Every merged PR** — a version tag is created automatically (`version-bump.yml`). All tags are visible in the [Tags history](https://github.com/fiducia-lang/fic/tags).
 - **Every PR that touches `filib/`** — Kani checks the ring's harnesses (`kani.yml`).
-- **Every push to `main` that touches `book/` or `manual/`** — the Language Reference and the user manual are rebuilt and deployed to the website (`book.yml`).
+- **Every push to `main` that touches `book/`, `manual/` or `src/`** — the Language Reference, the user manual and the compiler's rustdoc are rebuilt and deployed to the website (`book.yml`).
 - **Every push to `main` that changes `flake.nix`, `flake.lock`, `Cargo.lock` or `nix/`** — the caches PRs restore are rebuilt (`nix-cache.yml`).
 - **Weekly** — Dependabot opens PRs to update Cargo crate and GitHub Actions dependencies. When merging a Dependabot cargo PR, `Cargo.lock` is updated automatically; the version-bump workflow runs immediately after, bumps the version and refreshes only the workspace's own `Cargo.lock` entries (`cargo update --workspace`) so the Nix build stays in sync. No manual action is needed.
 - **Official releases** — on the 1st of each month, and manually via Actions → Release → Run workflow (`release.yml`). Checks `fic-lsp` (clippy and tests), builds binaries (linux x86-64, macOS arm64) and the VSCode extension, then publishes to [GitHub Releases](https://github.com/fiducia-lang/fic/releases) and to [fiducia-lang.github.io/releases](https://fiducia-lang.github.io/releases/).

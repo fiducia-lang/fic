@@ -336,7 +336,11 @@ fn run_checks(
             }
             Language::C => {
                 let proved = proved_on(&annotated, &files)?;
-                FramaC(verifier).verify(&proved, &sources.src, &include, report)?;
+                // `fic`'s include path: the project's own, where it wrote
+                // `gen/types.h`, then `project.include`.
+                let mut includes = vec![include.clone()];
+                includes.extend(sources.include.iter().cloned());
+                FramaC(verifier).verify(&proved, &sources.src, &includes, report)?;
             }
         }
     }

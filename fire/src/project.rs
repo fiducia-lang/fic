@@ -160,7 +160,7 @@ pub struct Sources {
     pub fi_files: Vec<PathBuf>,
     pub foreign: HashMap<String, Vec<PathBuf>>,
     pub all_files: Vec<PathBuf>,
-    /// `project.include`, resolved: passed to fic as `-I`.
+    /// `project.include`, resolved: passed to fic as `-I`, and to Frama-C.
     pub include: Vec<PathBuf>,
 }
 

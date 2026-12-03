@@ -61,6 +61,9 @@ Each demo under [demo/](demo/) has its own README with the walkthrough.
 - [User manual](https://fiducia-lang.github.io/docs/manual/): installing,
   configuring, building, running and verifying projects. Its source is the
   mdBook under [manual/](manual/).
+- [API documentation](https://fiducia-lang.github.io/docs/api/fic/): the
+  compiler's rustdoc, built from `main`. Each module's opening block says why
+  it is shaped as it is.
 - [*CoreFi: A Core Calculus for Embedded Systems with Bounded Shared-Memory
   Channels*](https://arxiv.org/abs/2611.40661), the paper on the core
   calculus.
@@ -77,3 +80,7 @@ says why it is shaped as it is.
 Fiducia is released under the [Apache License 2.0](LICENSE.md), as the
 [fidus](https://github.com/fiducia-lang/fidus) project is. Release notes are
 on the [GitHub Releases](https://github.com/fiducia-lang/fic/releases) page.
+
+A file that carries its own `SPDX-License-Identifier` header keeps that
+licence: `flake.nix`, and the models under `demo/echo-server/` that derive
+from other projects.

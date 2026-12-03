@@ -192,6 +192,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           # Under workflow_dispatch there is no pull_request event: the PR is
@@ -204,5 +205,12 @@ jobs:
             fi
           fi
           nix develop --command /tmp/benchmark comment ${MAIN_SLOC:+--main-sloc "$MAIN_SLOC"} --run-url "$RUN_URL" > /tmp/comment.md
+          # The tables are on the run's summary page in every case.
+          cat /tmp/comment.md >> "$GITHUB_STEP_SUMMARY"
+          # A run for a fork's PR has a read-only token and cannot comment.
+          if [ -n "$HEAD_REPO" ] && [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
+            echo "::notice::PR from a fork ($HEAD_REPO): the benchmark tables are on this run's summary page, not in a PR comment"
+            exit 0
+          fi
           gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md --edit-last 2>/dev/null || \
           gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md

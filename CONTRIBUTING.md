@@ -102,6 +102,13 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
 
 ## Development Workflow
 
+**Contributing from a fork.** Without write access to this repository, fork it, push your branch to the fork and open the pull request against `main` here; the steps below are otherwise the same. A few things differ for a fork's pull request:
+
+- Labels, the project board, the milestone and assignment (step 2) are the maintainers' to set.
+- CI runs with a read-only token: the tests run as usual, and the benchmark tables appear on the workflow run's summary page instead of as a comment on the pull request.
+- The checks that need UPPAAL's `verifyta` (step 7) are not run by CI for anyone; a maintainer runs them before merging if you cannot.
+- `main` accepts changes only through pull requests, and the version is bumped automatically when yours merges; do not change the version yourself.
+
 1. **Sync with main** — run `cargo test` on the latest `main` to confirm a clean baseline before starting.
 
 2. **Pick or write an issue** — choose an existing issue or open a new one with at least a problem description and one or more expected goals. Create sub-issues if needed. Aim for a scope that is reviewable in one sitting (typically under ~400 lines changed, 5–10 commits) but meaningful enough to stand on its own. Apply the appropriate labels, link it to the relevant project board, assign it to a milestone, and assign yourself.

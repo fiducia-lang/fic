@@ -226,6 +226,67 @@ fn an_assumed_function_is_reported_and_not_proved() {
     );
 }
 
+/// A header found only through `project.include` reaches Frama-C, as it
+/// reaches `fic`: the contracts are proved, where the preprocessor would
+/// otherwise stop at the `#include`.
+#[test]
+fn a_header_on_project_include_reaches_frama_c() {
+    if !frama_c_available() {
+        eprintln!("skipping: frama-c with fic-acsl not found ($FRAMAC, $FIC_ACSL_PLUGIN)");
+        return;
+    }
+    let Some(fic) = fic() else {
+        eprintln!("skipping: no fic binary beside fire and $FIRE_FIC unset");
+        return;
+    };
+    let project = fresh_project(
+        "verify-false-ensures",
+        "include",
+        &["keep_playing"],
+        &[],
+        &fic,
+    );
+    let vendor = project.with_extension("vendor");
+    fs::create_dir_all(&vendor).unwrap();
+    fs::write(vendor.join("bonus.h"), "#define BONUS 0\n").unwrap();
+    let c = project.join("pingpong.c");
+    let body = fs::read_to_string(&c).unwrap();
+    fs::write(&c, format!("#include \"bonus.h\"\n{body}")).unwrap();
+    let toml = project.join("fire.toml");
+    let manifest = fs::read_to_string(&toml).unwrap().replace(
+        "src = \".\"\n",
+        &format!("src = \".\"\ninclude = [\"{}\"]\n", vendor.display()),
+    );
+    fs::write(&toml, manifest).unwrap();
+
+    let fire = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_fire"))
+            .env("FIRE_FIC", &fic)
+            .args(args)
+            .output()
+            .expect("fire runs")
+    };
+    let dir = project.to_str().unwrap();
+    let built = fire(&["build", "--target=xta", dir]);
+    let report = project.join("report.txt");
+    let verified = fire(&["verify", dir, "-o", report.to_str().unwrap()]);
+    let text = fs::read_to_string(&report).unwrap_or_default();
+    let _ = fs::remove_dir_all(&project);
+    let _ = fs::remove_dir_all(&vendor);
+
+    assert!(
+        built.status.success(),
+        "expected fire build to find bonus.h:\n{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    assert!(
+        text.lines()
+            .any(|l| l.starts_with("verify contracts") && l.contains("result: PASS")),
+        "expected the contracts to PASS with bonus.h on the include path:\n{text}\n{}",
+        String::from_utf8_lossy(&verified.stderr)
+    );
+}
+
 /// A name no file defines is refused before Frama-C runs: a misspelt
 /// `assume` must not read as an assumption.
 #[test]

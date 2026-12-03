@@ -1,0 +1,109 @@
+// TOKENS
+
+MEMORY_REGION := "MemoryRegion";
+SECURITY_LABEL := "High" | "Low";
+PROTECTION_DOMAIN := "ProtectionDomain";
+
+ID := ([a-zA-Z] | '_') ([a-zA-Z1-9] | '_')+;
+NUMBER := [0-9]+;
+HEX_NUMBER := '0x' [a-fA-F0-9]+;
+WHITE_SPACE := [ \t\n\r\f\b\u000b];
+SYSTEM := "System";
+ASSIGN := '=';
+INTERLEAVE := '|||';
+SYNC := "Sync";
+ASYNC := "Async";
+CHANNEL := "Chan";
+BIDIRECTION := '<->';
+UNIDIRECTION := "-->";
+STRUCT := "struct";
+
+BOR := '|';
+LOR := "||";
+BAND := "&";
+LAND := "&&";
+XOR := '^';
+EQEQ := "==";
+NEQ := "!=";
+ADD := '+';
+SUB := '-';
+MUL := '*';
+DIV := '/';
+MOD := '%';
+NOT := '!';
+BNOT := '~';
+GT := '>';
+GTE := ">=";
+LT := '<';
+LTE := "<=";
+BSL := "<<";
+BSR := ">>";
+
+
+// RESERVED IDENTIFIERS
+
+SIZEOF := "sizeof";
+TRUE := "true";
+FALSE := "false";
+
+INT := "int";
+INT8 := "int8";
+INT16 := "int16";
+INT32 := "int32";
+INT64 := "int64";
+
+UINT := "uint";
+UINT8 := "uint8";
+UINT16 := "uint16";
+UINT32 := "uint32";
+UINT64 := "uint64";
+
+BOOL := "bool";
+BYTE := "byte";
+ADDRESS := "Address";
+
+
+// DECLARATIONS
+
+system := decl*;
+decl := (mr | pd | composition | channel | struct | constant) ';';
+
+mr := SECURITY_LABEL MEMORY_REGION ID '(' (HEX_NUMBER | NUMBER) (',' HEX_NUMBER)? (',' HEX_NUMBER)? ')';
+
+pd := PROTECTION_DOMAIN ID '(' NUMBER (',' NUMBER)? (',' NUMBER)? (',' NUMBER)? ')';
+
+composition := SYSTEM ASSIGN ID (INTERLEAVE ID)*;
+
+channel := (SYNC | ASYNC)? CHANNEL ID ASSIGN ID (UNIDIRECTION | BIDIRECTION) ID;
+
+type := ID ('[' NUMBER | ID ']')?;
+structField := ID ':' type ';';
+struct := STRUCT ID '{' structField* '}';
+
+constant := CONST ID ':' type ASSIGN expr;
+
+expr := orExpr;
+orExpr := andExpr (OROR andExpr)*;
+andExpr := bitorExpr (ANDAND bitorExpr)*;
+bitorExpr := bitxorExpr (OR bitxorExpr)*;
+bitxorExpr := bitandExpr (CARET bitandExpr)*;
+bitandExpr := eqExpr (AND eqExpr)*;
+eqExpr := compExpr (eqop compExpr)*;
+compExpr := bsExpr (compop bsExpr)*;
+bsExpr := addExpr (bsop addExpr)*;
+addExpr := mulExpr (addop mulExpr)*;
+mulExpr := unaryExpr (mulop unaryExpr)*;
+unaryExpr := unaryop* selectorExpr;
+selectorExpr := primaryExpr selector*;
+primaryExpr := ID | NUMBER | HEX_NUMBER | '(' expr ')' | sizeOfCall;
+
+selector := ('.' ID);
+
+sizeOfCall := SIZEOF '(' type ')';
+
+eqop = EQEQ | NEQ;
+compop := GT | GTE | LT | LTE;
+bsop := BSL | BSR;
+addop := ADD | SUB;
+mulop := MUL | DIV | MOD;
+unaryop := BNOT | NOT | SUB;

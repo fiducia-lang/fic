@@ -189,6 +189,47 @@ such as `fire verify`. The other `--emit` modes do not run WF2. The demos
 `pingpong` and `pingpongpan` use `<->` this way. See [Well-Formedness](../checks/well-formedness.md#wf2-the-channel-dependency-graph-is-acyclic)
 for the check and its warning.
 
+## Belts and conveyors
+
+Buffered channels can be grouped so that a fixed set of buffers goes round
+them: a queue of full buffers one way, a queue of empty ones back, between
+each pair of neighbours. The channels are declared as any others; two
+further declarations say how they are joined.
+
+```text
+belt rx_active = { rx_used, rx_drv_active, cpy_rx0_active | cpy_rx1_active };
+belt rx_free   = { cpy_rx0_free | cpy_rx1_free, rx_drv_free, rx_avail };
+
+Conveyor rx = { rx_active, rx_free };
+```
+
+A **belt** is a set of buffered channels, its *queues*. The order they are
+written in means nothing: a queue is *followed by* another of the same belt
+when its receiver is the other's sender. A bar joins the branches of a fork
+or of a merge, which are the queues that leave one protection domain or
+arrive at one. A **conveyor** is a set of belts; a belt hands on to another
+at a protection domain where the one ends and the other starts. The
+trailing `;` of each is optional.
+
+`fic` checks every belt and conveyor, and a failure is an error:
+
+| On | Condition |
+|---|---|
+| a belt | Its queues are buffered channels, each in no other belt |
+| a belt | Following its queues never comes back to one already passed |
+| a belt | It is in one piece |
+| a belt | Two queues are joined by a bar exactly when they share a sender or a receiver |
+| a conveyor | Every belt ends where another of its belts starts, and starts where one ends |
+| a conveyor | From wherever a buffer goes next, a way leads back to where it was |
+| a conveyor | It is in one piece, and each belt is in one conveyor |
+| a belt, a conveyor | All its queues carry one payload type |
+| a conveyor | None of its protection domains is on a `Sync` channel |
+
+Round one conveyor, WF2 allows the cycle its queues make (see
+[Well-Formedness](../checks/well-formedness.md#wf2-the-channel-dependency-graph-is-acyclic)).
+`fic` does not yet check the sizes of the queues, nor that a program passes
+on each buffer it receives.
+
 ## Limitations
 
 - The `Sync` modifier rejects bidirectional `<->` syntactically; sync

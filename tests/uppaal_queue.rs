@@ -112,10 +112,12 @@ fn a_receiver_takes_while_awake_parks_asking_and_wakes_on_pend() {
     }
 }
 
-/// A guard that reads `d.ready` asks on `d` too when the receiver parks,
-/// as filib's `fi_ready` asks on an empty ring: a send on `d` then wakes it.
+/// A join parks asking on its first empty ring, in the order the C tests
+/// them: a ring that holds a value is not asked on, so the model shows no
+/// wake-up the C would not get. The second receive is a take, and nothing
+/// parks at its location.
 #[test]
-fn a_receiver_parked_on_a_ready_guard_asks_on_that_ring_too() {
+fn a_join_parks_asking_on_its_first_empty_ring() {
     let fis = "
         MemoryRegion r(0x1000);
         MemoryRegion s(0x1000);
@@ -135,7 +137,44 @@ fn a_receiver_parked_on_a_ready_guard_asks_on_that_ring_too() {
         @bind(microkit.init)
         proc Init() { Skip; }
         @bind(microkit.notified)
-        proc Notified() { [d.ready] c?v -> d?w -> Notified(); }
+        proc Notified() { [c.ready && d.ready] c?v -> d?w -> Notified(); }
+    ";
+    let rx = labels(template(&model_of(fis, tx, rx), "Rx"));
+    let parks: Vec<&String> = rx.iter().filter(|l| l.contains("awake = false")).collect();
+    assert_eq!(
+        parks,
+        ["awake && !(((q_c.length > 0) && (q_d.length > 0)) && (q_c.length > 0)) | awake = false, \
+          q_c.signalled = q_c.signalled && !(q_c.length == 0), \
+          q_d.signalled = q_d.signalled && !(q_c.length > 0 && q_d.length == 0)"],
+        "{rx:?}"
+    );
+}
+
+/// A guard that is more than `ready`s is outside what fic accepts at the
+/// head; the park asks on its own ring and on every ring the guard reads.
+#[test]
+fn a_receiver_parked_on_another_guard_asks_on_every_ring_it_reads() {
+    let fis = "
+        MemoryRegion r(0x1000);
+        MemoryRegion s(0x1000);
+        ProtectionDomain tx(100);
+        ProtectionDomain rx(101);
+        Chan c = tx --> rx via r<uint64>;
+        Chan d = tx --> rx via s<uint64>;
+        System = tx ||| rx;
+    ";
+    let tx = "
+        @bind(microkit.init)
+        proc Init() { c!1 -> d!2 -> Skip; }
+        @bind(microkit.notified)
+        proc Notified() { Skip; }
+    ";
+    let rx = "
+        n: uint64;
+        @bind(microkit.init)
+        proc Init() { Skip; }
+        @bind(microkit.notified)
+        proc Notified() { [d.ready && n == 0] c?v -> d?w -> Notified(); }
     ";
     let rx = labels(template(&model_of(fis, tx, rx), "Rx"));
     assert!(

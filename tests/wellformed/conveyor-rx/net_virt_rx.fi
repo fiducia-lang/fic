@@ -1,0 +1,10 @@
+// Filled buffers go to a copier; returned ones go back to the driver.
+@bind(microkit.init)
+proc Init() { Skip; }
+
+@bind(microkit.notified)
+proc Notified() {
+        rx_drv_active?t -> cpy_rx0_active!t -> Notified()
+     [] cpy_rx0_free?t -> rx_drv_free!t -> Notified()
+     [] cpy_rx1_free?t -> rx_drv_free!t -> Notified();
+}

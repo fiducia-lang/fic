@@ -1,0 +1,15 @@
+// A conveyor with an open end: `out` ends at b, where no belt of `v` starts.
+ProtectionDomain a(20);
+ProtectionDomain b(10);
+
+MemoryRegion r_ab(0x1000);
+MemoryRegion r_ba(0x1000);
+
+Chan ab = a --> b via r_ab<uint64>;
+Chan ba = b --> a via r_ba<uint64>;
+
+belt out = { ab };
+
+Conveyor v = { out };
+
+System = a ||| b;

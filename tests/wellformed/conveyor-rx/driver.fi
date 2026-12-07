@@ -1,0 +1,9 @@
+// Empty buffers go to the device, filled ones on to the virtualiser.
+@bind(microkit.init)
+proc Init() { Skip; }
+
+@bind(microkit.notified)
+proc Notified() {
+        rx_drv_free?t -> rx_avail!t -> Notified()
+     [] rx_used?t -> rx_drv_active!t -> Notified();
+}

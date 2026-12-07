@@ -89,38 +89,7 @@ pub fn check_conveyors(system: &System, tenv: &TyEnv) -> Result<Conveyors, Diagn
             err(format!("belt `{}` is declared twice", decl.name), &name);
             continue;
         }
-        let mut queues = Vec::new();
-        for (group, members) in decl.groups.iter().enumerate() {
-            for member in members {
-                let Some(&id) = chan_named.get(member.name.as_str()) else {
-                    err(
-                        format!("belt `{}`: `{}` is not a channel", decl.name, member.name),
-                        member,
-                    );
-                    continue;
-                };
-                let ch = &tenv.chans[id];
-                if ch.kind != ChannelKind::AsyncUni || ch.payload.is_none() {
-                    err(
-                        format!(
-                            "belt `{}`: `{}` is not a buffered channel; a queue of a belt carries a value, `via region<T>`",
-                            decl.name, member.name
-                        ),
-                        member,
-                    );
-                } else if let Some(other) = belt_of.insert(id.index(), &decl.name) {
-                    err(
-                        format!(
-                            "`{}` is already a queue of belt `{other}`; a channel is in at most one belt",
-                            member.name
-                        ),
-                        member,
-                    );
-                } else {
-                    queues.push((id, member, group));
-                }
-            }
-        }
+        let queues = queues_of(decl, &chan_named, &mut belt_of, tenv, &mut err);
         let belt = Belt { decl, queues };
         check_belt(&belt, tenv, &mut err);
         belts.push(belt);
@@ -186,6 +155,50 @@ pub fn check_conveyors(system: &System, tenv: &TyEnv) -> Result<Conveyors, Diagn
     }
 
     Diagnostics::finish(errors, Conveyors::new(names, queue_of))
+}
+
+/// The queues of the belt `decl`, resolved: each a buffered channel in no
+/// other belt, which `belt_of` records.
+fn queues_of<'a>(
+    decl: &'a BeltDecl,
+    chan_named: &BTreeMap<&str, ChanId>,
+    belt_of: &mut BTreeMap<usize, &'a str>,
+    tenv: &TyEnv,
+    err: &mut impl FnMut(String, &Member),
+) -> Vec<(ChanId, &'a Member, usize)> {
+    let mut queues = Vec::new();
+    for (group, members) in decl.groups.iter().enumerate() {
+        for member in members {
+            let Some(&id) = chan_named.get(member.name.as_str()) else {
+                err(
+                    format!("belt `{}`: `{}` is not a channel", decl.name, member.name),
+                    member,
+                );
+                continue;
+            };
+            let ch = &tenv.chans[id];
+            if ch.kind != ChannelKind::AsyncUni || ch.payload.is_none() {
+                err(
+                    format!(
+                        "belt `{}`: `{}` is not a buffered channel; a queue of a belt carries a value, `via region<T>`",
+                        decl.name, member.name
+                    ),
+                    member,
+                );
+            } else if let Some(other) = belt_of.insert(id.index(), &decl.name) {
+                err(
+                    format!(
+                        "`{}` is already a queue of belt `{other}`; a channel is in at most one belt",
+                        member.name
+                    ),
+                    member,
+                );
+            } else {
+                queues.push((id, member, group));
+            }
+        }
+    }
+    queues
 }
 
 /// The conditions on one belt.
@@ -335,8 +348,10 @@ fn check_conveyor(
     let mut open = false;
     for i in 0..n {
         let (at, belt) = (queues[i].1, &members[queues[i].2].decl.name);
-        if last[i] && feeds[i].is_empty() {
-            open = true;
+        let fed = feeds.iter().any(|out| out.contains(&i));
+        let (ends, starts) = (last[i] && feeds[i].is_empty(), first_q[i] && !fed);
+        open |= ends || starts;
+        if ends {
             err(
                 format!(
                     "conveyor `{name}`: belt `{belt}` ends at `{}`, after `{}`, where no belt of `{name}` starts; a buffer that arrives there cannot go on",
@@ -345,8 +360,7 @@ fn check_conveyor(
                 at,
             );
         }
-        if first_q[i] && !feeds.iter().any(|out| out.contains(&i)) {
-            open = true;
+        if starts {
             err(
                 format!(
                     "conveyor `{name}`: belt `{belt}` starts at `{}`, before `{}`, where no belt of `{name}` ends; no buffer ever arrives there",
@@ -382,10 +396,25 @@ fn check_conveyor(
         }
     }
 
-    // No synchronous channel at a protection domain of the conveyor.
+    check_async(name, name_at, &ids, tenv, err);
+}
+
+/// No synchronous channel at a protection domain of the conveyor `name`,
+/// whose queues are `ids`.
+fn check_async(
+    name: &str,
+    name_at: &Member,
+    ids: &[ChanId],
+    tenv: &TyEnv,
+    err: &mut impl FnMut(String, &Member),
+) {
+    let pd = |p: PdId| tenv.pds[p].name.as_str();
     let on: BTreeSet<usize> = ids
         .iter()
-        .flat_map(|&c| [snd(c).index(), rcv(c).index()])
+        .flat_map(|&c| {
+            let ch = &tenv.chans[c];
+            [ch.sender.pd.index(), ch.receiver.pd.index()]
+        })
         .collect();
     for ch in tenv.chans.iter() {
         if ch.kind != ChannelKind::SyncUni {
@@ -457,6 +486,8 @@ fn stray(graph: &[Vec<usize>]) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write;
+
     use super::*;
     use crate::parser::parse_system;
     use crate::tast::env::built;
@@ -466,12 +497,14 @@ mod tests {
     fn system(pds: &[&str], chans: &[(&str, &str, &str)]) -> String {
         let mut src = String::new();
         for (i, pd) in pds.iter().enumerate() {
-            src += &format!("ProtectionDomain {pd}({});\n", 10 + i);
+            writeln!(src, "ProtectionDomain {pd}({});", 10 + i).unwrap();
         }
         for (name, sender, receiver) in chans {
-            src += &format!(
-                "MemoryRegion r_{name}(0x1000);\nChan {name} = {sender} --> {receiver} via r_{name}<uint64>;\n"
-            );
+            writeln!(
+                src,
+                "MemoryRegion r_{name}(0x1000);\nChan {name} = {sender} --> {receiver} via r_{name}<uint64>;"
+            )
+            .unwrap();
         }
         src
     }

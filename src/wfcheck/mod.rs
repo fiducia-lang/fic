@@ -2,13 +2,14 @@
 //! hypotheses of the flattening theorem and the backends that no typing rule
 //! states.
 //!
-//! On `tast`, before the Ccfg: [`tail_rec`] (`tailRec`, which flatten needs)
-//! and [`chan_cycle`] (Wf2). After it, entered through [`wellformed`]:
+//! On `tast`, before the Ccfg: [`conveyor`] (the belts and conveyors a
+//! system declares, whose queues Wf2 then reads), [`tail_rec`] (`tailRec`,
+//! which flatten needs) and [`chan_cycle`] (Wf2). After it, entered through [`wellformed`]:
 //! [`recv_head`] on the notified graph, [`guarded_choice`] on the notified
 //! and the protected term; on every graph, [`protected`] (where a `Sync`
 //! channel is received). Wf1 is not checked.
 //!
-//! A failed `tailRec` or [`protected`] is an error. The rest are warnings:
+//! A failed `tailRec`, [`protected`] or [`conveyor`] is an error. The rest are warnings:
 //! a finding is a program the theorem does not cover, not a rejected one.
 
 pub mod chan_cycle;

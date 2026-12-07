@@ -761,3 +761,25 @@ fn wf2_allow_flag_suppresses_cycle_warning() {
         "expected no WF2 diagnostic with --allow-wf2-cycles:\n{stderr}"
     );
 }
+
+// ── Belts and conveyors, through the CLI ────────────────────────────
+
+/// The receive path of a network stack: its protection domains wait on each
+/// other in pairs, round one conveyor, so WF2 has nothing to report.
+#[test]
+fn a_cycle_round_one_conveyor_is_not_a_wf2_cycle() {
+    let (ok, stderr) = check("conveyor-rx");
+    assert!(ok, "{stderr}");
+    assert!(stderr.contains("Checked belts and conveyors"), "{stderr}");
+    assert!(!stderr.contains("WF2 violation"), "{stderr}");
+    assert!(!stderr.contains("warning"), "{stderr}");
+}
+
+/// A conveyor that is not well formed is an error, not a warning.
+#[test]
+fn an_open_conveyor_is_rejected() {
+    let (ok, stderr) = check("conveyor-open");
+    assert!(!ok, "{stderr}");
+    assert!(stderr.contains("belt `out` ends at `b`"), "{stderr}");
+    assert!(stderr.contains("belt `out` starts at `a`"), "{stderr}");
+}

@@ -1,0 +1,8 @@
+// Stands for the device: every empty buffer comes back filled.
+@bind(microkit.init)
+proc Init() { Skip; }
+
+@bind(microkit.notified)
+proc Notified() {
+    rx_avail?t -> rx_used!t -> Notified();
+}

@@ -7,11 +7,17 @@
 //! bidirectional channel fails Wf2. Parallel channels between one ordered pair
 //! are one edge: dependency is a relation.
 //!
+//! One kind of cycle is allowed: one whose every edge is of the queues of a
+//! single conveyor and of nothing else. Its protection domains do wait on
+//! each other, but a fixed set of buffers goes round it, so one of them
+//! always has a buffer to act on. A cycle that leaves the conveyor on any
+//! edge, or that an ordinary channel could close as well, is still reported.
+//!
 //! Each cycle is found once, by a DFS from its least PD that enters only
 //! greater PDs: O(n · (n + E)), ample at embedded scale; Johnson's algorithm
 //! if graphs grow.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::ChannelKind;
 use crate::base::{ChanId, Idx};
@@ -53,13 +59,30 @@ type Cycle = (Vec<usize>, Vec<ChanId>);
 /// assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20); Chan ab = A <-> B;").is_err());
 /// ```
 pub fn check_wf2(tenv: &TyEnv) -> Result<(), Diagnostics> {
-    // `adj[r][s]`: the first channel on which `r` receives from `s`.
-    let mut adj: Vec<BTreeMap<usize, ChanId>> = vec![BTreeMap::new(); tenv.pds.len()];
+    // `adj[r][s]`: the first channel on which `r` receives from `s`, an
+    // ordinary one if there is one. `classes[r][s]`: what the channels of
+    // that edge are, `None` for an ordinary channel and its conveyor for a
+    // queue.
+    let n = tenv.pds.len();
+    let mut adj: Vec<BTreeMap<usize, ChanId>> = vec![BTreeMap::new(); n];
+    let mut classes: Vec<BTreeMap<usize, BTreeSet<Option<usize>>>> = vec![BTreeMap::new(); n];
+    let mut edge = |r: usize, s: usize, id: ChanId| {
+        let class = tenv.conveyors.of(id);
+        if class.is_none()
+            && adj[r]
+                .get(&s)
+                .is_some_and(|&c| tenv.conveyors.of(c).is_some())
+        {
+            adj[r].insert(s, id);
+        }
+        adj[r].entry(s).or_insert(id);
+        classes[r].entry(s).or_default().insert(class);
+    };
     for (id, ch) in tenv.chans.iter_enumerated() {
         let (s, r) = (ch.sender.pd.index(), ch.receiver.pd.index());
-        adj[r].entry(s).or_insert(id);
+        edge(r, s, id);
         if ch.kind == ChannelKind::AsyncBi {
-            adj[s].entry(r).or_insert(id);
+            edge(s, r, id);
         }
     }
 
@@ -67,6 +90,14 @@ pub fn check_wf2(tenv: &TyEnv) -> Result<(), Diagnostics> {
     for start in 0..adj.len() {
         cycles_from(&adj, &mut vec![start], &mut Vec::new(), &mut cycles);
     }
+    // A cycle round one conveyor: every edge is of that conveyor's queues only.
+    cycles.retain(|(pds, _)| {
+        let mut all: BTreeSet<Option<usize>> = BTreeSet::new();
+        for (i, &r) in pds.iter().enumerate() {
+            all.extend(&classes[r][&pds[(i + 1) % pds.len()]]);
+        }
+        !(all.len() == 1 && all.iter().all(Option::is_some))
+    });
 
     let pd = |i: usize| tenv.pds[Idx::new(i)].name.as_str();
     let errors = cycles
@@ -161,6 +192,37 @@ mod tests {
         ] {
             assert!(wf2(src).is_err(), "{src}");
         }
+    }
+
+    /// A ring of two queues between A and B, as a conveyor, then `more`.
+    fn ring(more: &str) -> Result<(), Diagnostics> {
+        let src = format!(
+            "ProtectionDomain A(10); ProtectionDomain B(20); ProtectionDomain C(30);
+             MemoryRegion r1(0x1000); MemoryRegion r2(0x1000);
+             Chan ab = A --> B via r1<uint64>; Chan ba = B --> A via r2<uint64>;
+             belt out = {{ ab }}; belt back = {{ ba }}; Conveyor v = {{ out, back }};
+             {more}"
+        );
+        let system = crate::parser::parse_system(&src).expect("parses");
+        let (mut tast, _) = built(&src, &[]).expect("builds");
+        tast.tenv.conveyors =
+            crate::wfcheck::check_conveyors(&system, &tast.tenv).expect("a conveyor");
+        check_wf2(&tast.tenv)
+    }
+
+    #[test]
+    fn wf2_accepts_a_cycle_round_one_conveyor() {
+        assert!(ring("").is_ok());
+        // A channel that closes no cycle changes nothing.
+        assert!(ring("Chan bc = B --> C;").is_ok());
+    }
+
+    #[test]
+    fn wf2_rejects_a_cycle_that_leaves_the_conveyor() {
+        // An ordinary channel beside a queue closes the cycle as well.
+        assert!(ring("Chan ping = A --> B;").is_err());
+        // Through C and back: the queue `ab`, then two ordinary channels.
+        assert!(ring("Chan bc = B --> C; Chan ca = C --> A;").is_err());
     }
 
     #[test]

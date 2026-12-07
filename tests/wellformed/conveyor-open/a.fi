@@ -1,0 +1,7 @@
+@bind(microkit.init)
+proc Init() { Skip; }
+
+@bind(microkit.notified)
+proc Notified() {
+    ba?t -> ab!t -> Notified();
+}

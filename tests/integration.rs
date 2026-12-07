@@ -331,6 +331,96 @@ fn test_emit_img_ring() {
     assert_c_memory_routines("demo/ring");
 }
 
+/// Minimal queues: the copier that waits in place, a join at its head,
+/// builds and is accepted as it stands: no warning, and no
+/// `--allow-wf2-cycles`, since each cycle of rings is carried.
+#[test]
+fn test_minimal_queues_in_place() {
+    let project = "demo/minimal-queues-example/example-in-place";
+    build_image(project, &[]);
+    let stderr = check(&Path::new(env!("CARGO_MANIFEST_DIR")).join(project));
+    assert_eq!(stderr.matches("warning:").count(), 0, "{stderr}");
+}
+
+/// Minimal queues: the copier that drops, a take off its head, likewise.
+#[test]
+fn test_minimal_queues_drop() {
+    let project = "demo/minimal-queues-example/example-drop";
+    build_image(project, &[]);
+    let stderr = check(&Path::new(env!("CARGO_MANIFEST_DIR")).join(project));
+    assert_eq!(stderr.matches("warning:").count(), 0, "{stderr}");
+}
+
+/// The in-place example with a `virt` that stops after six frames and keeps
+/// the buffers that come home: the cycle of rx rings is no longer carried,
+/// and fic says which PD stops passing on.
+#[test]
+fn test_minimal_queues_a_virt_that_keeps_its_buffers_is_not_carried() {
+    let from =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/minimal-queues-example/example-in-place");
+    let dir = std::env::temp_dir().join("fic_test_minimal_queues_finite_virt");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp project");
+    for file in ["queues.fis", "copy.fi", "client.fi"] {
+        std::fs::copy(from.join(file), dir.join(file)).expect("copy the example");
+    }
+    std::fs::write(
+        dir.join("virt.fi"),
+        "sent: uint8;
+         home: uint8;
+         evt first: sent = sent + 1;
+         evt fill.|b: uint8|: sent = sent + 1;
+         evt retire.|b: uint8|: home = home + 1;
+         @bind(microkit.init)
+         proc Init() { rx_active!0 -> first -> Rest(); }
+         proc Rest() {
+                 [sent < RX_BUFS] rx_active!sent -> first -> Rest()
+              [] [sent >= RX_BUFS] Skip;
+         }
+         @bind(microkit.notified)
+         proc Notified() { rx_free?b -> Refill(b); }
+         proc Refill(b: uint8) {
+                 [sent < 6] fill.b -> rx_active!b -> Notified()
+              [] [sent >= 6] retire.b -> Notified();
+         }",
+    )
+    .expect("write virt.fi");
+    let stderr = check(&dir);
+    assert!(
+        stderr.contains(
+            "this one is not: `virt` does not pass on: after `rx_free?` it can be back at its head without `rx_active!`"
+        ),
+        "{stderr}"
+    );
+    assert_eq!(stderr.matches("warning:").count(), 1, "{stderr}");
+}
+
+/// `fic --check <dir>`: its stderr, unstyled. The check succeeds: a finding
+/// of the well-formedness checks is a warning.
+fn check(dir: &Path) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_fic"))
+        .args([dir.to_str().unwrap(), "--check"])
+        .output()
+        .expect("Failed to run fic");
+    // fic styles its diagnostics; drop the escapes (`ESC [ … m`).
+    let styled = String::from_utf8_lossy(&output.stderr);
+    let mut stderr = String::new();
+    let mut chars = styled.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            chars.by_ref().find(|&c| c == 'm');
+        } else {
+            stderr.push(ch);
+        }
+    }
+    assert!(
+        output.status.success(),
+        "fic --check {}: {stderr}",
+        dir.display()
+    );
+    stderr
+}
+
 /// The Pancake demo: each PD links a CakeML-compiled object beside its
 /// generated C (#390). Needs `CAKE_ML` besides the cross toolchain.
 #[test]

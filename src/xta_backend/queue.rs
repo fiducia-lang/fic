@@ -3,8 +3,8 @@
 //! Microkit's pending notification; its values beside it, `q_c_val`, slot 0
 //! the head, shifted down on a receive (no indices). A send that goes in claims the
 //! receiver's request (filib's swap); a receiver parks in one atomic step that
-//! asks again for each buffered arm it waits on, and wakes on a pending
-//! notification. Each ring holds at most [`MODEL_CAPACITY`] in the model,
+//! asks again where the C's tests of its buffered arms ask ([`asks`]), and
+//! wakes on a pending notification. Each ring holds at most [`MODEL_CAPACITY`] in the model,
 //! which is sound once #601's obligation 6 (a small N) is proved.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,8 +12,9 @@ use std::iter::once;
 
 use crate::base::{ChanId, IdVec};
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location};
+use crate::ccfg::ready::{join, reads};
 use crate::ccfg::Ring;
-use crate::tast::{Comm, Event, ProgramView, Ty, TyEnv};
+use crate::tast::{self, Comm, Event, ProgramView, Ty, TyEnv};
 
 use super::func::Func;
 use super::types::uppaal_type;
@@ -233,8 +234,9 @@ pub(super) fn awake_decl() -> ProcLocalDecl {
 }
 
 /// At location `id` of the notified graph, with buffered arms `arms`: park,
-/// when no arm is enabled, asking on each arm's channel; wake, on a pending
-/// notification on any channel in `received`, delivering them all.
+/// when no arm is enabled, asking where the C's tests of those arms ask
+/// ([`asks`]); wake, on a pending notification on any channel in
+/// `received`, delivering them all.
 pub(super) fn park_and_wake(
     id: &str,
     arms: &[&Edge],
@@ -248,13 +250,12 @@ pub(super) fn park_and_wake(
         let Some(chan) = receives(names, edge) else {
             continue;
         };
-        let c = &names.chan(chan).name;
         let guard = edge
             .guard
             .as_ref()
             .map(|g| func.guard(names, edge.process, g));
-        enabled.push(format!("!({})", and(guard, &ready(c))));
-        ask.insert(format!("{}.signalled = false", queue(c)));
+        enabled.push(format!("!({})", and(guard, &ready(&names.chan(chan).name))));
+        ask.extend(asks(names, chan, edge.guard.as_ref()));
     }
     let park = Transition {
         source: id.to_owned(),
@@ -289,13 +290,52 @@ pub(super) fn park_and_wake(
     [park, wake]
 }
 
-/// The out-edges of `l` that receive on a buffered channel.
+/// The park's updates for an arm that receives on `chan` under `guard`:
+/// the rings its test in the C asks on when it fails.
+///
+/// With no guard the receive finds its ring empty and asks on it. A guard
+/// of `ready`s alone (a join, `wfcheck/recv_head.rs`) is tested left to
+/// right, the receive after it, and the test stops at the first empty ring,
+/// which is the one it asks on: a ring that holds a value is not asked on,
+/// so its sender's next send notifies nobody, and the model must not show
+/// a wake-up there. Any other guard is outside what the head check accepts;
+/// it is taken to ask on its own ring and on every ring it reads.
+fn asks(names: ProgramView<'_>, chan: ChanId, guard: Option<&tast::Expr>) -> Vec<String> {
+    let name = |c: &ChanId| names.chan(*c).name.as_str();
+    let always = |c: &ChanId| format!("{}.signalled = false", queue(name(c)));
+    let Some(guard) = guard else {
+        return vec![always(&chan)];
+    };
+    let Some(mut rings) = join(guard) else {
+        let mut read = BTreeSet::from([chan]);
+        reads(guard, &mut read);
+        return read.iter().map(always).collect();
+    };
+    if !rings.contains(&chan) {
+        rings.push(chan);
+    }
+    (0..rings.len())
+        .map(|i| {
+            let q = queue(name(&rings[i]));
+            let first_empty = rings[..i]
+                .iter()
+                .map(|r| ready(name(r)))
+                .chain(once(format!("{q}.length == 0")))
+                .collect::<Vec<_>>()
+                .join(" && ");
+            format!("{q}.signalled = {q}.signalled && !({first_empty})")
+        })
+        .collect()
+}
+
+/// The out-edges of `l` that wait on a buffered channel: its receives but
+/// for a take (`ccfg/ready.rs`), which is a step and parks nothing.
 pub(super) fn buffered_arms<'g>(
     names: ProgramView<'_>,
     ccfg: &'g Ccfg,
     l: Location,
 ) -> Vec<&'g Edge> {
     ccfg.out_edges(l)
-        .filter(|e| receives(names, e).is_some())
+        .filter(|e| e.blocks() && receives(names, e).is_some())
         .collect()
 }

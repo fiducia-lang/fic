@@ -122,7 +122,7 @@ fn primary(input: &mut Input<'_>) -> PResult<Expr> {
     .parse_next(input)
 }
 
-/// Parse a unary expression: (`-` | `!` | `~`) primary.
+/// Parse a unary expression: (`-` | `!` | `~`) operand.
 fn unary_expr(input: &mut Input<'_>) -> PResult<ExprKind> {
     seq!(ExprKind::Unary {
         op: alt((
@@ -131,9 +131,51 @@ fn unary_expr(input: &mut Input<'_>) -> PResult<ExprKind> {
             '~'.value(UnaryOp::BitNot),
         )),
         _: ws,
-        operand: primary.map(Box::new),
+        operand: operand.map(Box::new),
     })
     .parse_next(input)
+}
+
+/// A unary operator's operand: a primary and its `.field`s, which bind
+/// tighter than the operator, as in C: `!c.ready` is `!(c.ready)`.
+fn operand(input: &mut Input<'_>) -> PResult<Expr> {
+    let mut base = primary.parse_next(input)?;
+    loop {
+        let before = *input;
+        let _ = ws.parse_next(input);
+        match field_access(base, input)? {
+            Ok(field) => base = field,
+            Err(base) => {
+                *input = before;
+                return Ok(base);
+            }
+        }
+    }
+}
+
+/// `base.field`, when a `.field` is next; else `base` back, as `Err`.
+fn field_access(base: Expr, input: &mut Input<'_>) -> PResult<Result<Expr, Expr>> {
+    let Some((field, field_span)) =
+        opt(preceded(('.', ws), identifier).with_span()).parse_next(input)?
+    else {
+        return Ok(Err(base));
+    };
+    if !is_fieldable(&base.kind) {
+        return cut_err(fail::<_, Result<Expr, Expr>, _>)
+            .context(StrContext::Label("field access"))
+            .context(StrContext::Expected(StrContextValue::Description(
+                field_base_error_msg(&base.kind),
+            )))
+            .parse_next(input);
+    }
+    let start = base.span.start;
+    Ok(Ok(Expr {
+        kind: ExprKind::Field {
+            expr: Box::new(base),
+            field: field.to_string(),
+        },
+        span: start..field_span.end,
+    }))
 }
 
 /// Try to parse a binary operator.
@@ -223,26 +265,12 @@ fn pratt<'i>(min_prec: u8) -> impl FnMut(&mut Input<'i>) -> PResult<Expr> + 'i {
             let _ = ws.parse_next(input);
 
             // Postfix field access: `expr.field` — tighter than any binary op.
-            if let Some((field, field_span)) =
-                opt(preceded(('.', ws), identifier).with_span()).parse_next(input)?
-            {
-                if !is_fieldable(&lhs.kind) {
-                    return cut_err(fail::<_, Expr, _>)
-                        .context(StrContext::Label("field access"))
-                        .context(StrContext::Expected(StrContextValue::Description(
-                            field_base_error_msg(&lhs.kind),
-                        )))
-                        .parse_next(input);
+            match field_access(lhs, input)? {
+                Ok(field) => {
+                    lhs = field;
+                    continue;
                 }
-                let start = lhs.span.start;
-                lhs = Expr {
-                    kind: ExprKind::Field {
-                        expr: Box::new(lhs),
-                        field: field.to_string(),
-                    },
-                    span: start..field_span.end,
-                };
-                continue;
+                Err(base) => lhs = base,
             }
 
             // A cast: `expr as T` — tighter than any binary op, so it binds
@@ -794,6 +822,35 @@ mod tests {
     }
 
     // --- Field access ---
+
+    /// A field binds tighter than a unary operator: `!c.ready` is
+    /// `!(c.ready)`, and what follows it is still the operator's.
+    #[test]
+    fn a_field_binds_tighter_than_a_unary_operator() {
+        let expr = parse_expr("!c.ready && -s.n.m < 0");
+        let ExprKind::Binary { lhs, rhs, .. } = expr.kind else {
+            panic!("expected `&&`");
+        };
+        let ExprKind::Unary {
+            op: UnaryOp::Not,
+            operand,
+        } = lhs.kind
+        else {
+            panic!("expected `!`, got {:?}", lhs.kind);
+        };
+        assert!(matches!(&operand.kind, ExprKind::Field { field, .. } if field == "ready"));
+        let ExprKind::Binary { lhs: neg, .. } = rhs.kind else {
+            panic!("expected `<`");
+        };
+        let ExprKind::Unary {
+            op: UnaryOp::Neg,
+            operand,
+        } = neg.kind
+        else {
+            panic!("expected `-`, got {:?}", neg.kind);
+        };
+        assert!(matches!(&operand.kind, ExprKind::Field { field, .. } if field == "m"));
+    }
 
     #[test]
     fn test_field_access() {

@@ -15,6 +15,7 @@
 //! invocation of its entry point; re-invocation is the scheduler's.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Not;
 
 use serde::Serialize;
 
@@ -67,13 +68,18 @@ pub struct Edge {
     pub label: Option<Label>,
     /// Target location.
     pub target: Location,
+    /// A receive that cannot wait: its guard saw the ring ready
+    /// (`ready.rs`). No part of `fidus`'s edge, whose guards read no ring.
+    #[serde(skip_serializing_if = "Not::not")]
+    pub take: bool,
 }
 
 impl Edge {
-    /// Whether the edge parks the invocation (its label does).
+    /// Whether the edge parks the invocation: its label does, and it is no
+    /// take.
     #[must_use]
     pub fn blocks(&self) -> bool {
-        self.label.as_ref().is_some_and(Label::blocks)
+        !self.take && self.label.as_ref().is_some_and(Label::blocks)
     }
 }
 

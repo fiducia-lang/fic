@@ -3,7 +3,10 @@
 //! and notifies through the platform's hooks; the image build hides all of
 //! them from foreign code. A send notifies only if the value went in (else
 //! `CoreFi`'s Loss) and the receiver asked; a receive that finds the ring
-//! empty asks. The backend calls them only on a channel with a ring.
+//! empty asks. `c.ready` is two calls: where the PD waits on the ring
+//! (`ready_or_ask`) an empty ring is asked on, as by a receive; anywhere else
+//! (`ready`) it is only looked at. The backend calls them only on a channel
+//! with a ring.
 
 use core::slice::{from_raw_parts, from_raw_parts_mut};
 
@@ -45,6 +48,29 @@ pub unsafe extern "C" fn recv(ch: u32, dst: *mut u8, len: usize) -> bool {
     };
     let ring = platform::ring(ch);
     ring.deq(dst) || (!ring.request_signal() && ring.deq(dst))
+}
+
+/// `c.ready` where nothing waits on it: whether `ch`'s ring holds a value,
+/// without taking it and without asking. The receiver alone takes values, so
+/// one seen stays until it receives it.
+///
+/// # Safety
+/// `ch` has a ring.
+#[export_name = "fi_ready"]
+pub unsafe extern "C" fn ready(ch: u32) -> bool {
+    !platform::ring(ch).is_empty()
+}
+
+/// `c.ready` in the guard of a receive the PD waits on: as [`ready`], and on
+/// an empty ring it asks to be notified, as an empty `recv` does: a PD that
+/// parks on the false guard is woken by the next send.
+///
+/// # Safety
+/// `ch` has a ring.
+#[export_name = "fi_ready_or_ask"]
+pub unsafe extern "C" fn ready_or_ask(ch: u32) -> bool {
+    let ring = platform::ring(ch);
+    !ring.is_empty() || !ring.request_signal()
 }
 
 /// Microkit: every unit defines `fic_rings`, its rings by channel id (zero
@@ -110,7 +136,7 @@ mod tests {
 
     use super::platform::ring;
     use super::platform::{NOTIFIED, RINGS};
-    use super::{recv, send};
+    use super::{ready, ready_or_ask, recv, send};
     use crate::ring::{Ring, HEADER};
 
     /// One test, so nothing else notifies meanwhile.
@@ -147,6 +173,32 @@ mod tests {
             );
             assert!(send(3, v.as_ptr(), 8));
             assert_eq!(count(), before + 2, "asked: notified");
+        }
+    }
+
+    /// `ready` sees a value without taking it and never asks; `ready_or_ask`
+    /// asks on an empty ring, so the next send notifies.
+    #[test]
+    fn ready_sees_a_value_without_taking_it() {
+        let mem = Box::leak(vec![0u32; (HEADER + 8) / 4].into_boxed_slice());
+        // SAFETY: as in the test above.
+        let ring = Box::leak(Box::new(unsafe {
+            Ring::new(mem.as_mut_ptr().cast(), 1, 8)
+        }));
+        RINGS[4].store(ring, Ordering::Relaxed);
+        let v = 7u64.to_le_bytes();
+        let mut out = [0u8; 8];
+        // SAFETY: `v` and `out` are 8 bytes.
+        unsafe {
+            // A zeroed ring asks; claim that, so only what follows asks.
+            assert!(ring.take_signal());
+            assert!(!ready(4));
+            assert!(ring.enq(&v));
+            assert!(!ring.take_signal(), "a look did not ask");
+            assert!(ready(4) && ready_or_ask(4) && ready(4), "still there");
+            assert!(recv(4, out.as_mut_ptr(), 8));
+            assert!(!ready_or_ask(4));
+            assert!(ring.enq(&v) && ring.take_signal(), "asked");
         }
     }
 

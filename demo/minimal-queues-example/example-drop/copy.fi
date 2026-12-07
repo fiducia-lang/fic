@@ -1,0 +1,36 @@
+// The copier that drops: it waits for frames only. A free client buffer it
+// looks for, and takes if one is there; if none is, the frame is dropped
+// and its rx buffer goes straight home. It holds nothing between
+// invocations.
+
+// A frame has been copied; a frame has been dropped.
+copied: bool;
+dropped: bool;
+
+evt copy_frame.|f: uint8, c: uint8|: {
+    copied = true;
+    dbg("rx buffer ", f, " into client buffer ", c);
+}
+
+evt drop.|f: uint8|: {
+    dropped = true;
+    dbg("rx buffer ", f, " dropped: no client buffer");
+}
+
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+    rx_active?f -> Have(f);
+}
+
+// A take. `cli_free.ready` looks at the ring and asks for nothing: the
+// copier never sleeps on cli_free. Under `[cli_free.ready]` the receive
+// cannot wait, since only the copier empties that ring.
+proc Have(f: uint8) {
+        [cli_free.ready] cli_free?c -> copy_frame.f.c -> cli_active!c -> rx_free!f -> Notified()
+     [] [!cli_free.ready] drop.f -> rx_free!f -> Notified();
+}

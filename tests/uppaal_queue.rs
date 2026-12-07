@@ -41,7 +41,11 @@ const RX: &str = "
     ";
 
 fn model(fis: &str) -> Nta {
-    let rawast = project(fis, &[("tx", TX), ("rx", RX)]);
+    model_of(fis, TX, RX)
+}
+
+fn model_of(fis: &str, tx: &str, rx: &str) -> Nta {
+    let rawast = project(fis, &[("tx", tx), ("rx", rx)]);
     let (env, _) = build_data(&rawast).expect("data layer resolves");
     let (tenv, _) = type_data(&env).expect("data layer types");
     let (rast, _) = build_rast(&rawast, env, &mut ForeignModules::new()).expect("rast builds");
@@ -106,6 +110,79 @@ fn a_receiver_takes_while_awake_parks_asking_and_wakes_on_pend() {
     ] {
         assert!(rx.contains(&expected.to_owned()), "{expected} in {rx:?}");
     }
+}
+
+/// A join parks asking on its first empty ring, in the order the C tests
+/// them: a ring that holds a value is not asked on, so the model shows no
+/// wake-up the C would not get. The second receive is a take, and nothing
+/// parks at its location.
+#[test]
+fn a_join_parks_asking_on_its_first_empty_ring() {
+    let fis = "
+        MemoryRegion r(0x1000);
+        MemoryRegion s(0x1000);
+        ProtectionDomain tx(100);
+        ProtectionDomain rx(101);
+        Chan c = tx --> rx via r<uint64>;
+        Chan d = tx --> rx via s<uint64>;
+        System = tx ||| rx;
+    ";
+    let tx = "
+        @bind(microkit.init)
+        proc Init() { c!1 -> d!2 -> Skip; }
+        @bind(microkit.notified)
+        proc Notified() { Skip; }
+    ";
+    let rx = "
+        @bind(microkit.init)
+        proc Init() { Skip; }
+        @bind(microkit.notified)
+        proc Notified() { [c.ready && d.ready] c?v -> d?w -> Notified(); }
+    ";
+    let rx = labels(template(&model_of(fis, tx, rx), "Rx"));
+    let parks: Vec<&String> = rx.iter().filter(|l| l.contains("awake = false")).collect();
+    assert_eq!(
+        parks,
+        ["awake && !(((q_c.length > 0) && (q_d.length > 0)) && (q_c.length > 0)) | awake = false, \
+          q_c.signalled = q_c.signalled && !(q_c.length == 0), \
+          q_d.signalled = q_d.signalled && !(q_c.length > 0 && q_d.length == 0)"],
+        "{rx:?}"
+    );
+}
+
+/// A guard that is more than `ready`s is outside what fic accepts at the
+/// head; the park asks on its own ring and on every ring the guard reads.
+#[test]
+fn a_receiver_parked_on_another_guard_asks_on_every_ring_it_reads() {
+    let fis = "
+        MemoryRegion r(0x1000);
+        MemoryRegion s(0x1000);
+        ProtectionDomain tx(100);
+        ProtectionDomain rx(101);
+        Chan c = tx --> rx via r<uint64>;
+        Chan d = tx --> rx via s<uint64>;
+        System = tx ||| rx;
+    ";
+    let tx = "
+        @bind(microkit.init)
+        proc Init() { c!1 -> d!2 -> Skip; }
+        @bind(microkit.notified)
+        proc Notified() { Skip; }
+    ";
+    let rx = "
+        n: uint64;
+        @bind(microkit.init)
+        proc Init() { Skip; }
+        @bind(microkit.notified)
+        proc Notified() { [d.ready && n == 0] c?v -> d?w -> Notified(); }
+    ";
+    let rx = labels(template(&model_of(fis, tx, rx), "Rx"));
+    assert!(
+        rx.iter().any(|l| l
+            .ends_with("| awake = false, q_c.signalled = false, q_d.signalled = false")
+            && l.contains("q_d.length > 0")),
+        "{rx:?}"
+    );
 }
 
 #[test]

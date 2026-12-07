@@ -50,16 +50,27 @@ Loosest to tightest:
 | 10    | `*`, `/`, `%`          |
 | 11    | `as`                   |
 | 12    | unary `-`, `!`, `~`    |
-| 13    | primary atoms          |
+| 13    | field access `.f`      |
+| 14    | primary atoms          |
 
 ## Names, mappings and fields
 
 A variable is a program or body variable or a system `const`. A mapping is
 not a value: `m` alone is an error, and only `m.vaddr` and `m.paddr` are
 expressions, the two [addresses of a mapping](items/imports-and-mappings.md#a-mappings-addresses).
+A channel is not a value either: only `c.ready` is, a `bool` that says
+whether buffered channel `c`'s ring holds a value, without taking it. Only
+the ring's receiver may read it. In a guard it lets a receive stand where
+no other may: guarded at the head, as a *join*, and off the head, as a
+*take* ([Ring Tests and Carried Cycles](checks/carried-cycles.md)); a
+receive guarded by it in any other way draws the usual
+[warning](checks/well-formedness.md#the-notified-handler-is-receive-headed).
+In the guard of a join, a test that finds its ring empty also asks the
+sender for a notification, as a receive on an empty ring does; everywhere
+else `c.ready` only looks.
 Any other `x.f` is field access on a struct value (a variable, a call, or
-a chain of fields). Field access binds only to those: a unary operator
-does not apply to it directly, so write `!(s.ok)` and `-(s.a)`, not `!s.ok`.
+a chain of fields). Field access binds tighter than a unary operator:
+`!s.ok` is `!(s.ok)`, `!c.ready` is `!(c.ready)` and `-s.a` is `-(s.a)`.
 
 A constant subexpression is folded at compile time in the checked
 arithmetic of its type; a constant that overflows is a compile error, not

@@ -5,6 +5,11 @@
 //!   a value with padding is first copied field by field (`copy`).
 //! - `c?x` is enabled when `fi_recv` takes a value, whatever notification
 //!   woke the PD; `machine.rs` loops, so the PD drains the ring.
+//! - `c.ready` is `fi_ready`: the ring holds a value, which stays until the
+//!   receiver takes it. In the guard of a receive the PD waits on it is
+//!   `fi_ready_or_ask`, which on an empty ring has asked to be notified, as
+//!   an empty `fi_recv` has, so a PD parked on the false guard wakes on a
+//!   send; anywhere else nothing waits on the answer, and it only looks.
 
 use std::fmt::Write as _;
 
@@ -15,16 +20,26 @@ use crate::foreign::c::header::c_decl;
 use crate::tast::Ty;
 
 use super::copy;
+use super::machine::Reads;
 use super::names::CView;
 
 /// What filib needs from a unit and the calls it makes: the image build
 /// hides them from foreign code.
-pub(crate) const HIDDEN: [&str; 4] = ["fi_send", "fi_recv", "fic_notify", "fic_rings"];
+pub(crate) const HIDDEN: [&str; 6] = [
+    "fi_send",
+    "fi_recv",
+    "fi_ready",
+    "fi_ready_or_ask",
+    "fic_notify",
+    "fic_rings",
+];
 
 /// The channel calls, by Microkit channel id.
 const CALLS: &str = "\
 bool fi_send(microkit_channel ch, const void *src, size_t len);
 bool fi_recv(microkit_channel ch, void *dst, size_t len);
+bool fi_ready(microkit_channel ch);
+bool fi_ready_or_ask(microkit_channel ch);
 ";
 
 /// Microkit's hooks for filib, in every unit (filib is linked whole): the
@@ -135,6 +150,16 @@ pub(super) fn send(
          (void)fi_send({channel}, &fic_v, sizeof fic_v);\n}}\n",
         c_decl(tenv, payload, "fic_v")
     )
+}
+
+/// `c.ready`: `c`'s ring holds a value, read as `reads` says.
+pub(super) fn ready(names: CView<'_>, chan: ChanId, reads: Reads) -> String {
+    let channel = names.c_chan(chan);
+    match reads {
+        Reads::Look => format!("fi_ready({channel})"),
+        Reads::Ask => format!("fi_ready_or_ask({channel})"),
+        Reads::Seen => format!("fic_ready_{channel}"),
+    }
 }
 
 /// `c?x`'s test: take the head into `binder` (or drop it if `c?` binds

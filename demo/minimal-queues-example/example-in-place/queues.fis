@@ -1,0 +1,36 @@
+// `copy` can do nothing with a frame until it also has a free client
+// buffer.
+//
+//   virt --rx_active--> copy --cli_active--> client
+//   virt <--rx_free---- copy <--cli_free---- client
+//
+// A buffer is its number and there is no frame data: what is passed is the
+// descriptor, as by reference in sDDF. The system runs for ever: a buffer
+// that comes home goes out again with the next frame.
+
+// Buffers in each pool.
+const RX_BUFS: uint8 = 2;
+const CLI_BUFS: uint8 = 1;
+
+MemoryRegion q_rx_active(0x1000);
+MemoryRegion q_rx_free(0x1000);
+MemoryRegion q_cli_active(0x1000);
+MemoryRegion q_cli_free(0x1000);
+
+// Priorities as sDDF's echo server orders its rx virtualiser, copier and
+// client.
+ProtectionDomain virt(99);
+ProtectionDomain copy(98);
+ProtectionDomain client(97);
+
+// Each pool has an active queue forward and a free queue back, so each pair
+// is a cycle of rings. fic accepts both, because each is carried: its owner
+// puts a buffer in at boot, and every PD on it sends on what it receives
+// before it waits again. A ring has as many slots as buffers travel on it,
+// so no send ever finds it full.
+Chan rx_active = virt --> copy via q_rx_active<uint8, RX_BUFS>;
+Chan rx_free = copy --> virt via q_rx_free<uint8, RX_BUFS>;
+Chan cli_active = copy --> client via q_cli_active<uint8, CLI_BUFS>;
+Chan cli_free = client --> copy via q_cli_free<uint8, CLI_BUFS>;
+
+System = virt ||| copy ||| client;

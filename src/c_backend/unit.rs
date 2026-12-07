@@ -1381,6 +1381,93 @@ mod tests {
         assert_eq!(calls, 2, "{c}");
     }
 
+    /// `c.ready` in the guard of a receive the PD waits on asks on an empty
+    /// ring (`fi_ready_or_ask`), so a send wakes the PD; as a value it only
+    /// looks (`fi_ready`).
+    #[test]
+    fn a_ready_in_the_guard_of_a_wait_asks_and_elsewhere_looks() {
+        let files = emit(&project(
+            BUFFERED_JOIN_FIS,
+            &[(
+                "dd",
+                "seen: bool;
+                 evt note: seen = left.ready;
+                 @bind(microkit.init)
+                 proc Init() { Skip; }
+                 @bind(microkit.notified)
+                 proc Notified() {
+                     [left.ready && right.ready] left?x -> right?y -> note -> Notified();
+                 }",
+            )],
+        ))
+        .unwrap();
+        let c = unit(&files, "dd.c");
+        assert!(
+            notified_of(c).contains(
+                "if (((fi_ready_or_ask(left)) && (fi_ready_or_ask(right))) && fi_recv(left, &x, sizeof x)) {"
+            ),
+            "{c}"
+        );
+        assert!(c.contains("seen = fi_ready(left);"), "{c}");
+    }
+
+    /// A take is a step: its location reads the ring once for all its
+    /// guards, takes inline, and is no resume point; a join's later receive
+    /// is a take too.
+    #[test]
+    fn a_take_runs_inline_on_one_look_at_its_ring() {
+        let files = emit(&project(
+            BUFFERED_JOIN_FIS,
+            &[(
+                "dd",
+                "evt drop: {}\n\
+                 @bind(microkit.init)\n\
+                 proc Init() { Skip; }\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() { left?x -> Have(); }\n\
+                 proc Have() {\n\
+                         [right.ready] right?y -> Notified()\n\
+                      [] [!right.ready] drop -> Notified();\n\
+                 }",
+            )],
+        ))
+        .unwrap();
+        let c = unit(&files, "dd.c");
+        let have = run_case_of(c, "FIC_LOC_2");
+        assert_eq!(have.matches("fi_ready(right)").count(), 1, "{have}");
+        assert!(
+            have.contains("bool fic_ready_right = fi_ready(right);"),
+            "{have}"
+        );
+        assert!(have.contains("if (fic_ready_right) {"), "{have}");
+        assert!(
+            have.contains("if (!fi_recv(right, &y, sizeof y)) {"),
+            "{have}"
+        );
+        assert!(have.contains("if (!(fic_ready_right)) {"), "{have}");
+        assert!(!have.contains("fic_loc = FIC_LOC_2"), "{have}");
+        assert!(!notified_of(c).contains("case FIC_LOC_2:"), "{c}");
+
+        let files = emit(&project(
+            BUFFERED_JOIN_FIS,
+            &[(
+                "dd",
+                "@bind(microkit.init)\n\
+                 proc Init() { Skip; }\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() { [left.ready && right.ready] left?x -> right?y -> Notified(); }",
+            )],
+        ))
+        .unwrap();
+        let c = unit(&files, "dd.c");
+        let second = run_case_of(c, "FIC_LOC_2");
+        assert!(
+            second.contains("if (!fi_recv(right, &y, sizeof y)) {"),
+            "{second}"
+        );
+        assert!(!notified_of(c).contains("case FIC_LOC_2:"), "{c}");
+    }
+
     /// A buffered receive beside a `default` is a receive as any other: with
     /// no guard of its own it closes the `default`, and the PD parks there.
     #[test]
@@ -1399,7 +1486,7 @@ mod tests {
         ))
         .unwrap();
         let c = unit(&files, "dd.c");
-        assert!(!c.contains("fi_ready"), "{c}");
+        assert!(!c.contains("fi_ready(right)"), "{c}");
         let pair = run_case_of(c, "FIC_LOC_2");
         assert!(pair.contains("if (!((true) || (false))) {"), "{pair}");
         assert!(pair.contains("fic_loc = FIC_LOC_2; return;"), "{pair}");

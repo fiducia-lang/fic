@@ -83,6 +83,7 @@ impl<'p> Flattening<'p> {
             guard,
             label,
             target,
+            take: false,
         });
     }
 

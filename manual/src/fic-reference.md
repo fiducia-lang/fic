@@ -31,9 +31,9 @@ $ fic demo/ring/ --check
   ✓ Built the typed AST
   ✓ Checked process bodies (tail references)
   ✓ Bound the kernel entry points of every protection domain
-  ✓ Built the graphs and checked them (notified: receive-headed, receives at the head only; notified and protected: guarded choices)
+  ✓ Built the graphs and checked them (notified: receive-headed, waits at the head only; notified and protected: guarded choices)
   ✓ Type-checked information flow
-  ✓ Checked channel dependency acyclicity (WF2)
+  ✓ Checked the channel dependency graph (WF2: no cycle but a carried cycle of rings)
 ```
 
 ## `--emit` formats
@@ -74,10 +74,10 @@ the `bᵢ` the other branches' guards (`true` when unguarded).
 | Check | Finding |
 |-------|---------|
 | Tail references (`tailRec`) | **Error.** A process references one being lowered in non-tail position. |
-| Receive-headed `notified` (`recvHeaded`) | The head has a guard or a step that is not a receive, in a `notified` that receives. |
-| Receives at the head | A receive or IRQ await outside the head; two at the head on one channel or IRQ. |
+| Receive-headed `notified` (`recvHeaded`) | The head has a step that is not a receive, or a guard that does not make its branch a join (`[a.ready && b.ready] a?x -> b?y`), in a `notified` that receives. |
+| Receives at the head | A receive or IRQ await outside the head, unless it is a take (`[c.ready] c?x`); two at the head on one channel or IRQ; a `c.ready` in the guard of a `Sync` send. |
 | `Sync` receives in `protected` | **Error.** The `protected` head is not unguarded `Sync` receives, one per channel; a receive or IRQ await after it; a `Sync` receive in `init` or `notified`. |
-| Channel dependency (WF2) | The channels form a cycle; `--allow-wf2-cycles` skips the check. |
+| Channel dependency (WF2) | The channels form a cycle that is not a carried cycle of rings; `--allow-wf2-cycles` skips the check. |
 | Guarded choices | Outside the head, per choice: an unguarded branch, two branches that can both be enabled, or a state where none is. At the head: a branch that is a call. |
 
 A program with a finding in either receive row is outside the deadlock
@@ -119,9 +119,10 @@ With `--emit=xta`: write the model as the UPPAAL GUI's XML.
 
 ### `--allow-wf2-cycles`
 
-Skip the WF2 check. WF2 rejects every cyclic channel dependency graph,
-including systems that are deadlock-free (e.g. the asymmetric dining
-philosophers, Hoare CSP §2.5.4, or `demo/pingpong`'s `ping <-> pong`).
+Skip the WF2 check. WF2 warns of every cycle in the channel dependency
+graph but a carried cycle of rings, and so of systems that are
+deadlock-free (e.g. the asymmetric dining philosophers, Hoare CSP §2.5.4,
+or `demo/pingpong`'s `ping <-> pong`).
 Without the flag, a cycle is a warning and the build goes on. Use it when
 deadlock freedom is established another way, typically by
 [`fire verify`](fire-verify.md) on the model.

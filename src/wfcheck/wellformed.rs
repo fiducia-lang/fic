@@ -4,7 +4,7 @@
 //!
 //! Where a message is taken is read off the graph of `microkit.notified`,
 //! whose head is the out-edges of `init` (`recv_head.rs`): a notified that
-//! receives at all receives at its head. The guard rule is read
+//! receives at all, be it only by takes, receives at its head. The guard rule is read
 //! off the typed term of the notified and the protected body
 //! (`guarded_choice.rs`): the graph conjoins an enclosing guard onto the
 //! choice it guards, and the rule is per choice. `Init` (the Lean's
@@ -29,8 +29,9 @@ use crate::error::{Diagnostic, Diagnostics};
 use crate::tast::{Comm, Event, Expr, ExprKind, ProgramView, Tast, TyEnv};
 use crate::ty::width::Width;
 
-/// Check every PD's notified graph (`recv_head.rs`, `guarded_choice.rs`)
-/// and, off its head, its protected graph (`guarded_choice.rs`).
+/// Check every PD's notified graph (`recv_head.rs`, `guarded_choice.rs`),
+/// off its head its protected graph (`guarded_choice.rs`), and every graph
+/// for a ring test on a call (`recv_head.rs`).
 ///
 /// # Errors
 ///
@@ -50,9 +51,11 @@ pub fn check_graphs(tast: &Tast, system: &System) -> Result<(), Diagnostics> {
         if let Some(notified) = notified {
             let ccfg = &orchestration.notified;
             // A notified that never receives needs no receive at its head.
-            if ccfg.edges.iter().any(Edge::blocks) {
-                let head: Vec<&Edge> = ccfg.out_edges(ccfg.init).collect();
-                graph.head(notified.process, &head);
+            // A take is a receive: a notified whose only receives are
+            // takes waits nowhere, so nothing asks for the notification
+            // that would run it, and a value can sit in its ring for ever.
+            if ccfg.edges.iter().any(|e| e.blocks() || e.take) {
+                graph.head(notified.process, ccfg);
             }
             graph.choices(notified.process);
             for edge in ccfg
@@ -69,6 +72,14 @@ pub fn check_graphs(tast: &Tast, system: &System) -> Result<(), Diagnostics> {
             .find(|e| e.platform == "microkit" && e.entry == "protected");
         if let Some(protected) = protected {
             graph.choices(protected.process);
+        }
+        let graphs = [&orchestration.init, &orchestration.notified];
+        for edge in graphs
+            .into_iter()
+            .chain(&orchestration.protected)
+            .flat_map(|g| &g.edges)
+        {
+            graph.stale_call(edge);
         }
         errors.append(&mut graph.found);
     }
@@ -120,6 +131,7 @@ impl Graph<'_> {
             ExprKind::Var(v) => self.view.var(process, *v).to_owned(),
             ExprKind::Vaddr(m) => format!("{}.vaddr", self.view.tenv.mappings[*m].name),
             ExprKind::Paddr(m) => format!("{}.paddr", self.view.tenv.mappings[*m].name),
+            ExprKind::Ready(c) => format!("{}.ready", self.view.chan(*c).name),
             ExprKind::Call(call) => {
                 let args: Vec<String> = call.args.iter().map(go).collect();
                 let callee = if ids {

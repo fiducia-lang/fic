@@ -555,6 +555,21 @@ mod tests {
     }
 
     #[test]
+    fn only_a_rings_receiver_reads_c_ready() {
+        types("b", "proc P() { [bbuf.ready] bbuf?x -> P(); }");
+        rejects(
+            "a",
+            "proc P() { [bbuf.ready] Skip; }",
+            "process 'P': guard: 'a' does not receive on channel 'bbuf': only its receiver reads 'bbuf.ready'",
+        );
+        rejects(
+            "b",
+            "proc P() { [bi.ready] Skip; }",
+            "process 'P': guard: channel 'bi' has no ring to be ready",
+        );
+    }
+
+    #[test]
     fn carriers_and_arguments_have_the_declared_types() {
         types(
             "b",

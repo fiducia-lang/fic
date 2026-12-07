@@ -8,6 +8,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
 use serde::Serialize;
 
+use fic::ccfg::System;
 use fic::emit::c::write as write_c;
 use fic::emit::dot::write_dot;
 use fic::emit::xta as emit_xta;
@@ -16,7 +17,7 @@ use fic::frontend::{contracts, front_end, parse, parse_sources, resolve};
 use fic::microkit::{to_sdf, Image};
 use fic::middle::middle;
 use fic::tast::infoflow::infoflow;
-use fic::tast::TyEnv;
+use fic::tast::{Tast, TyEnv};
 use fic::wfcheck::check_wf2;
 use fic::xta_backend::model::transpile;
 
@@ -121,12 +122,14 @@ fn emit_ast_json<T: Serialize>(ast: &T, output: Option<&PathBuf>) -> Result<()> 
     Ok(())
 }
 
-/// Run WF2, warning on a cycle, unless the caller passed
-/// `--allow-wf2-cycles`.
-fn maybe_check_wf2(tenv: &TyEnv, skip: bool) {
+/// Run WF2 on the graphs, warning on a cycle that is not a carried cycle
+/// of rings, unless the caller passed `--allow-wf2-cycles`.
+fn maybe_check_wf2(tast: &Tast, system: &System, skip: bool) {
     if !skip {
-        Diagnostics::warn(check_wf2(tenv));
-        eprintln!("  \u{2713} Checked channel dependency acyclicity (WF2)");
+        Diagnostics::warn(check_wf2(tast, system));
+        eprintln!(
+            "  \u{2713} Checked the channel dependency graph (WF2: no cycle but a carried cycle of rings)"
+        );
     }
 }
 
@@ -157,10 +160,10 @@ fn main() -> Result<()> {
     if cli.check {
         let (rawast, mut foreign, env, tenv) = parse(input, &cli.include)?;
         let front = front_end(&rawast, &mut foreign, env, tenv)?;
-        middle(&front)?;
+        let ccfg = middle(&front)?;
         contracts(&front, &foreign)?;
         run_infoflow(&front.tenv)?;
-        maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles);
+        maybe_check_wf2(&front, &ccfg, cli.allow_wf2_cycles);
         return Ok(());
     }
 
@@ -250,10 +253,10 @@ fn main() -> Result<()> {
             let (rawast, mut foreign, env, tenv) = parse(input, &cli.include)?;
             let front = front_end(&rawast, &mut foreign, env, tenv)?;
             run_infoflow(&front.tenv)?;
-            maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles);
 
             let mut system = to_sdf(&image.config, &front.tenv)?;
             let ccfg = middle(&front)?;
+            maybe_check_wf2(&front, &ccfg, cli.allow_wf2_cycles);
             image.build(input, &front, &ccfg, &foreign, &mut system)?;
         }
         Some(other) => {

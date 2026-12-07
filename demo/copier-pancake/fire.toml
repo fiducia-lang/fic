@@ -1,0 +1,30 @@
+# fire build | run | verify demo/copier-pancake/
+
+[project]
+name = "copier"
+src = "."
+
+[run]
+mode = "qemu"
+# {img}: the built image.
+args = [
+    "-machine", "virt,virtualization=on",
+    "-cpu",     "cortex-a53",
+    "-serial",  "mon:stdio",
+    "-device",  "loader,file={img},addr=0x70000000,cpu-num=0",
+    "-m",       "size=2G",
+    "-nographic",
+]
+
+[run.target]
+board   = "qemu_virt_aarch64"
+profile = "debug"
+# sdk, gcc, ld default to $MICROKIT_SDK, $GCC, $LD.
+# No allow_wf2_cycles: both cycles of rings are carried.
+
+[verify.model_checker]
+mode = "verifyta"  # path defaults to $VERIFYTA, then PATH
+
+# Proves ring.pnk against the contracts fic writes (include/gen/ring.pnk).
+[[verify.code_verifier]]
+language = "pnk"  # path defaults to $PANCAKE2VIPER, then PATH

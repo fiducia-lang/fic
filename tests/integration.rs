@@ -432,6 +432,21 @@ fn test_emit_img_pingpongpan() {
     build_image("demo/pingpongpan", &["--allow-wf2-cycles"]);
 }
 
+/// The copier with every ring worked by Pancake (`by "ring.pnk"`): each
+/// PD links the CakeML-compiled ring file, though none imports Pancake.
+/// Accepted as it stands, as the same program on filib's rings is.
+#[test]
+fn test_emit_img_copier_pancake() {
+    if std::env::var("CAKE_ML").is_err() {
+        eprintln!("test_emit_img (copier-pancake): SKIPPED — CAKE_ML not set");
+        return;
+    }
+    let project = "demo/copier-pancake";
+    build_image(project, &[]);
+    let stderr = check(&Path::new(env!("CARGO_MANIFEST_DIR")).join(project));
+    assert_eq!(stderr.matches("warning:").count(), 0, "{stderr}");
+}
+
 /// Without `CAKE_ML`, a Pancake project's image build fails naming what is
 /// missing — not with a linker error about undefined exports. Runs wherever
 /// the cross toolchain does, `cake` or not.

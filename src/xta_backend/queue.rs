@@ -317,13 +317,14 @@ fn readies(e: &tast::Expr, out: &mut BTreeSet<ChanId>) {
     }
 }
 
-/// The out-edges of `l` that receive on a buffered channel.
+/// The out-edges of `l` that wait on a buffered channel: its receives but
+/// for a take (`ccfg/ready.rs`), which is a step and parks nothing.
 pub(super) fn buffered_arms<'g>(
     names: ProgramView<'_>,
     ccfg: &'g Ccfg,
     l: Location,
 ) -> Vec<&'g Edge> {
     ccfg.out_edges(l)
-        .filter(|e| receives(names, e).is_some())
+        .filter(|e| e.blocks() && receives(names, e).is_some())
         .collect()
 }

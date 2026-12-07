@@ -1,6 +1,7 @@
 //! `tast → ccfg`: each program's entry points flattened into its graphs
-//! (`flatten.rs`), each buffered channel's ring sized (`ring.rs`), and each
-//! typed `Sync` channel's message (`message.rs`).
+//! (`flatten.rs`), the takes of its `notified` graph marked (`ready.rs`),
+//! each buffered channel's ring sized (`ring.rs`), and each typed `Sync`
+//! channel's message (`message.rs`).
 
 use anyhow::Result;
 
@@ -9,6 +10,7 @@ use crate::tast::Tast;
 
 use super::flatten::to_ccfg;
 use super::message::messages;
+use super::ready::mark;
 use super::ring::rings;
 use super::system::{Orchestration, System};
 
@@ -25,9 +27,11 @@ pub fn build(tast: &Tast) -> Result<System> {
         .iter_enumerated()
         .map(|(pd, body)| {
             let entries = EntryPoints::resolve(&tenv.pds[pd].name, &body.entries)?;
+            let mut notified = to_ccfg(body, entries.notified);
+            mark(&mut notified);
             Ok(Orchestration {
                 init: to_ccfg(body, entries.init),
-                notified: to_ccfg(body, entries.notified),
+                notified,
                 protected: entries.protected.map(|p| to_ccfg(body, p)),
             })
         })

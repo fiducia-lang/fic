@@ -154,11 +154,12 @@ pub(super) fn send(
 
 /// `c.ready`: `c`'s ring holds a value, read as `reads` says.
 pub(super) fn ready(names: CView<'_>, chan: ChanId, reads: Reads) -> String {
-    let call = match reads {
-        Reads::Look => "fi_ready",
-        Reads::Ask => "fi_ready_or_ask",
-    };
-    format!("{call}({})", names.c_chan(chan))
+    let channel = names.c_chan(chan);
+    match reads {
+        Reads::Look => format!("fi_ready({channel})"),
+        Reads::Ask => format!("fi_ready_or_ask({channel})"),
+        Reads::Seen => format!("fic_ready_{channel}"),
+    }
 }
 
 /// `c?x`'s test: take the head into `binder` (or drop it if `c?` binds

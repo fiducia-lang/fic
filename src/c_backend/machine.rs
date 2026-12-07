@@ -9,6 +9,7 @@
 //! | the `init` graph | `init()`: runs it to its exit |
 //! | the `notified` graph | `fic_run(at)`: `for (;;) switch (at)`, one `case` per location |
 //! | an edge `(ℓ, g, e, ℓ')`, `e` non-blocking | `if (g) { action; at = ℓ'; continue; }` |
+//! | a take (`ccfg/ready.rs`: a receive whose guard saw its ring ready) | non-blocking: `fi_recv` inline, which finds the value |
 //! | a blocking edge (`c?x` or `c?`, `irq?N`) | ℓ is a *resume point*: `fic_run` parks (`fic_loc = ℓ; return;`), `notified(ch)` dispatches on `ch` and resumes at ℓ' |
 //! | an exit | `fic_loc = head; return;`: back to the kernel, which invokes `notified` for the next message; `protected`'s returns, leaving `notified`'s resume point as it was |
 //! | a `notified` head that does not only receive | `notified(ch)` runs it first, from the head |
@@ -24,17 +25,23 @@
 //! guard is evaluated when its edge is tried, so one on a silent edge into a
 //! resume point runs at park time. `default` is printed flattened,
 //! `!((g₁ && true) || …)`, so a guard calling driver code may run more than
-//! once per step.
+//! once per step. `c.ready` is the exception: a location reads each ring its
+//! steps' guards test once, into a local, so those guards see one state of
+//! the rings, as the model's do. In the guard of a receive the PD waits on,
+//! `c.ready` is tested where the receive is, and asks (`ring.rs`).
 //!
 //! Types are `tast`'s: each variable's on its declaration, a receive binder's its
 //! channel's payload.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use crate::ast::{ChannelKind, IrqKind, Lit};
-use crate::base::{BodyVarId, IdVec, ProcId};
+use crate::base::{BodyVarId, ChanId, IdVec, ProcId};
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
+use crate::ccfg::ready::reads;
 use crate::ccfg::system::Orchestration;
+use crate::ccfg::Ring;
 use crate::tast::{self, BodyVar, Comm, Event, Ty};
 
 use super::dbg::message;
@@ -68,6 +75,9 @@ pub(super) enum Reads {
     /// The guard of a receive the PD waits on: an empty ring is asked on, so
     /// the next send wakes the PD (`fi_ready_or_ask`).
     Ask,
+    /// The guard of a step: what its location saw when the machine came
+    /// there, one look for all its guards.
+    Seen,
 }
 
 /// An expression in a body whose variables are `body_vars`, as C. Every binary
@@ -144,6 +154,13 @@ fn wait_guard<'a>(names: CView<'a>, process: ProcId, g: &'a tast::Expr) -> Strin
     c_expr_as(names, body_vars, g, Reads::Ask)
 }
 
+/// The guard of a step written in `process`, as C: a `c.ready` in it is
+/// what the step's location saw (`run_case`).
+fn step_guard<'a>(names: CView<'a>, process: ProcId, g: &'a tast::Expr) -> String {
+    let body_vars = &names.body().processes[process].body_vars;
+    c_expr_as(names, body_vars, g, Reads::Seen)
+}
+
 /// Which entry-point graph a location belongs to; the tag keeps the
 /// graphs' numbering (each head `0`, exit `1`) apart in one enum.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -212,6 +229,10 @@ pub(super) fn run_fn(names: CView<'_>, orchestration: &Orchestration) -> String 
 /// The `case` of one location: its non-blocking out-edges in edge order,
 /// then park (a blocking out-edge exists), hang (no edge enabled), or —
 /// for an exit — return, resuming at the `notified` head.
+///
+/// A ring the guards of its steps test is read once, first: a sender may
+/// fill it between two tests, and guards that are exclusive and exhaustive
+/// of one state could then all fail.
 fn run_case(names: CView<'_>, graph: Graph, ccfg: &Ccfg, l: LocationId, head: &str) -> String {
     let mut out = format!(
         "        case {}: /* {} */\n",
@@ -227,7 +248,23 @@ fn run_case(names: CView<'_>, graph: Graph, ccfg: &Ccfg, l: LocationId, head: &s
         return out;
     }
 
+    let mut seen = BTreeSet::new();
+    for g in ccfg
+        .out_edges(l)
+        .filter(|e| !e.blocks())
+        .filter_map(|e| e.guard.as_ref())
+    {
+        reads(g, &mut seen);
+    }
     let mut body = String::new();
+    for c in &seen {
+        let _ = writeln!(
+            body,
+            "bool {} = {};",
+            ring::ready(names, *c, Reads::Seen),
+            ring::ready(names, *c, Reads::Look)
+        );
+    }
     let mut reachable = true;
     let mut has_blocking = false;
     let mut ran = false;
@@ -250,7 +287,7 @@ fn run_case(names: CView<'_>, graph: Graph, ccfg: &Ccfg, l: LocationId, head: &s
             None => format!("at = {}; continue;\n", member(graph, edge.target)),
         };
         if let Some(g) = &edge.guard {
-            let g = edge_expr(names, edge.process, g);
+            let g = step_guard(names, edge.process, g);
             let _ = write!(body, "if ({g}) {{\n{}}}\n", indent(&step, 1));
         } else {
             body.push_str(&step);
@@ -272,6 +309,10 @@ fn run_case(names: CView<'_>, graph: Graph, ccfg: &Ccfg, l: LocationId, head: &s
         } else {
             body.push_str("fic_hang(); /* no edge enabled */\nreturn;\n");
         }
+    }
+    // A declaration cannot follow a label: the case is a block.
+    if !seen.is_empty() {
+        body = format!("{{\n{}}}\n", indent(&body, 1));
     }
     out.push_str(&indent(&body, 3));
     out
@@ -331,12 +372,37 @@ fn action(names: CView<'_>, process: ProcId, event: &Event) -> String {
             "fic_trace(FIC_EV_IRQ_ACK, irq, {irq});\n\
              microkit_irq_ack((microkit_channel)irq);\n"
         ),
-        Event::Comm(Comm::Recv { .. })
-        | Event::Irq {
+        // A take: its guard saw the ring ready, and only this PD empties it.
+        Event::Comm(Comm::Recv { chan, binder, .. }) => {
+            let ring = ring::of(names, *chan).expect("a take is on a ring");
+            let (test, bind) = ring_recv(names, process, *chan, *binder, ring);
+            format!("if (!{test}) {{\n    fic_hang(); /* a take found its ring empty */\n    return;\n}}\n{bind}")
+        }
+        Event::Irq {
             kind: IrqKind::Await,
             ..
         } => unreachable!("a blocking event is dispatched, not run"),
     }
+}
+
+/// A receive on ring `chan` written in `process`: its test, which takes the
+/// value, and its trace.
+fn ring_recv(
+    names: CView<'_>,
+    process: ProcId,
+    chan: ChanId,
+    binder: Option<BodyVarId>,
+    ring: &Ring,
+) -> (String, String) {
+    let channel = names.c_chan(chan);
+    let var = binder.map(|b| &names.view.body().processes[process].body_vars[b]);
+    let name = var.map(|v| names.c_body_var(v));
+    let seen = match var {
+        Some(v) if is_scalar(&v.ty) => format!("(uint64_t){}", names.c_body_var(v)),
+        _ => "0".to_string(),
+    };
+    let bind = format!("fic_trace(FIC_EV_RECV, {channel}, {seen});\n");
+    (ring::recv(names, chan, ring, name.as_deref()), bind)
 }
 
 /// Σ(c) is a scalar (a bare notification, or a scalar payload).
@@ -408,18 +474,8 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
             let (test, bind) = match edge.label.as_ref().expect("a blocking edge has a label") {
                 Label::Event(Event::Comm(Comm::Recv { chan, binder, .. })) => {
                     let channel = names.c_chan(*chan);
-                    let var =
-                        binder.map(|b| &names.view.body().processes[edge.process].body_vars[b]);
                     if let Some(ring) = ring::of(names, *chan) {
-                        let name = var.map(|v| names.c_body_var(v));
-                        let seen = match var {
-                            Some(v) if is_scalar(&v.ty) => {
-                                format!("(uint64_t){}", names.c_body_var(v))
-                            }
-                            _ => "0".to_string(),
-                        };
-                        let bind = format!("fic_trace(FIC_EV_RECV, {channel}, {seen});\n");
-                        (ring::recv(names, *chan, ring, name.as_deref()), bind)
+                        ring_recv(names, edge.process, *chan, *binder, ring)
                     } else {
                         let trace = format!("fic_trace(FIC_EV_RECV, {channel}, 0);\n");
                         // An unbuffered channel carries no value.

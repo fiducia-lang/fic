@@ -15,6 +15,7 @@ use crate::fic::{find_fic, invoke_fic_xta};
 use crate::framac::FramaC;
 use crate::pan2viper::{pancake_source, Pan2Viper};
 use crate::project::Sources;
+use crate::ring;
 
 pub use crate::verifyta::ModelChecker;
 
@@ -331,8 +332,16 @@ fn run_checks(
                          proves the whole program"
                     );
                 }
-                let source = pancake_source(sources, &include)?.expect("a .pnk file was found");
-                Pan2Viper(verifier).verify(&source, &include, &gen_dir, report)?;
+                // A ring file is proved apart, against fic's model.
+                let ring = ring::find(&sources.src, &include)?;
+                if let Some(ring) = &ring {
+                    Pan2Viper(verifier).verify_ring(ring, &include, &gen_dir, report)?;
+                    ring::print_assumed(report);
+                }
+                let file = ring.as_ref().map(|r| r.file.as_path());
+                if let Some(source) = pancake_source(sources, &include, file)? {
+                    Pan2Viper(verifier).verify(&source, &include, &gen_dir, report)?;
+                }
             }
             Language::C => {
                 let proved = proved_on(&annotated, &files)?;

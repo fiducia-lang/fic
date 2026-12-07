@@ -13,6 +13,7 @@ mod framac;
 mod pan2viper;
 mod project;
 mod qemu;
+mod ring;
 mod verify;
 mod verifyta;
 

@@ -103,8 +103,7 @@ conveyors meet.
 
 ## Running it
 
-From the dev shell (`nix develop`, which sets `$SDDF`), or with `SDDF`
-pointing at an sDDF checkout:
+With `SDDF` pointing at an sDDF checkout, from the dev shell (`nix develop`):
 
 ```bash
 fire run demo/echo-server/fiducia/
@@ -119,9 +118,9 @@ gets nothing. A burst of 300 datagrams split across the clients must all
 come back, and so must 100 broadcast ARPs, whose buffers return to the
 driver only once both copiers free them. Last, isolation: a `STALL`
 datagram makes client 0 spin for about 6.5 s, and a flood of 1500 frames
-for it follows, more than its pool and the shared rx pool. Its copier
-copies 511 into client 0's free buffers and drops the rest; client 1 must
-answer pings throughout, and client 0 echoes its 511 once it resumes:
+for it follows, more than its pool and the shared rx pool. Client 1 must
+answer pings throughout, and client 0 echoes what its copier copied once
+it resumes:
 
 ```
 client 0 arp: 3 replies
@@ -135,9 +134,17 @@ other IP: no reply, as expected
 client 0's MAC, client 1's IP: no reply, as expected
 burst: 300 of 300 echoed
 broadcast: 100 of 100 ARPs answered by their owner
-stall: client 1 answered 3 of 3 pings while client 0 stalled; client 0 echoed 511 of 1500 afterwards, its copier dropped the rest
-RESULT: PASS
+stall: client 1 answered 3 of 3 pings while client 0 stalled; client 0 echoed 766 of 1500 afterwards, its copier dropped the rest
+RESULT: FAIL stall
 ```
+
+**The last check fails, and is left failing.** `inject.py` expects client 0
+to echo at most its pool, 512: with sDDF's numbers the whole flood passes
+the copier during the stall, which copies 511 and drops the rest. With the
+pools sized to the virtq, 766 came back in the one run made (2026-12-08):
+part of the flood was still on its way when the stall ended. Client 1 was
+answered throughout, which is what the stall is there to show; why the
+flood is slower has not been looked into.
 
 `fire build --target=xta` writes its UPPAAL model, buffered channels
 included, but the echo server has no queries yet, so `fire verify` has

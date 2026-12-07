@@ -22,7 +22,7 @@
 //! Lean's guards never do: for them deadlock freedom is argued on paper (the
 //! book's `checks/carried-cycles.md`), not mechanised.
 //!
-//! One more finding, [`Graph::stale_call`]: a `c.ready` in the guard of a
+//! One more finding, `Graph::stale_call`: a `c.ready` in the guard of a
 //! `Sync` send. The C tests the ring and then waits in the call, while the
 //! model decides both in one step, so the model has no run in which the
 //! ring fills meanwhile.

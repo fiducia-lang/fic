@@ -4,7 +4,7 @@
 //! until it takes it. A receive on ring `c` under a guard with `c.ready`
 //! therefore cannot wait, and nor can the receives that follow it, one
 //! after another, on the other rings that guard names. Off the head such a
-//! receive is a *take*: [`mark`] records it on its edge, `Edge::blocks` is
+//! receive is a *take*: `mark` records it on its edge, `Edge::blocks` is
 //! false for it, and so every reader of the graph runs it as a step and
 //! none parks there.
 //!

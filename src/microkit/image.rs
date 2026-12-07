@@ -24,10 +24,11 @@ use microkit_tool::argparse::{Args, RequestedImageType};
 use microkit_tool::sdk::Sdk;
 use microkit_tool::{build::build_system, sdf::SystemDescription, sel4::Config};
 
+use crate::base::PdId;
 use crate::c_backend::generate;
 use crate::ccfg::System;
 use crate::foreign::{ForeignKind, ForeignModules, Link, INCLUDE_DIR};
-use crate::tast::Tast;
+use crate::tast::{Tast, TyEnv};
 
 use super::runtime;
 
@@ -129,13 +130,16 @@ impl Image {
             let files = foreign.linked(id);
             let driver_sources = paired_driver_sources(files, project);
             let pancake = pancake_sources(files, project);
-            let objects = if pancake.is_empty() {
+            // The file that works this PD's rings, first in its unit.
+            let ring = ring_source(tenv, id, project);
+            let unit_sources: Vec<PathBuf> = ring.iter().chain(&pancake).cloned().collect();
+            let objects = if unit_sources.is_empty() {
                 Vec::new()
             } else {
-                let object = if let Some(object) = pancake_units.get(&pancake) {
+                let object = if let Some(object) = pancake_units.get(&unit_sources) {
                     object.clone()
                 } else {
-                    let base = pancake_unit_name(&pancake);
+                    let base = pancake_unit_name(&unit_sources);
                     let mut unit = base.clone();
                     for n in 2.. {
                         if unit_names.insert(unit.clone()) {
@@ -143,9 +147,15 @@ impl Image {
                         }
                         unit = format!("{base}-{n}");
                     }
-                    let object =
-                        compile_pancake(&unit, &pancake, &self.board, &include_dirs, &build)?;
-                    pancake_units.insert(pancake.clone(), object.clone());
+                    let object = compile_pancake(
+                        &unit,
+                        ring.as_deref(),
+                        &pancake,
+                        &self.board,
+                        &include_dirs,
+                        &build,
+                    )?;
+                    pancake_units.insert(unit_sources, object.clone());
                     object
                 };
                 vec![object]
@@ -267,6 +277,16 @@ fn pancake_sources(files: &[Link], input: &Path) -> Vec<PathBuf> {
     sources
 }
 
+/// The Pancake file that works a ring of `pd` (`by "ring.pnk"`), on disk:
+/// one for the system, by `rast`'s rule.
+fn ring_source(tenv: &TyEnv, pd: PdId, input: &Path) -> Option<PathBuf> {
+    tenv.chans
+        .iter()
+        .filter(|ch| ch.end(pd).is_some())
+        .find_map(|ch| ch.buffer.as_ref()?.by.as_ref())
+        .map(|by| input.join(by))
+}
+
 /// The project's own C for the archive: every `.c` under `project` but
 /// `build/` and dot-directories, less what a PD's unit or link takes
 /// already (a `.c` import, inlined; a `.pnk` import's shims). Sorted, so the
@@ -333,8 +353,13 @@ fn pancake_unit_name(sources: &[PathBuf]) -> String {
 /// Concatenated first: `cml_main` and the `cml_*` pointers are global, so two
 /// Pancake objects in one ELF would clash. `--main_return=true` is what makes
 /// each `export fun` callable from C. `unit` names the files in `out_dir`.
+///
+/// `ring`, the file that works the PD's rings, is in the same object for
+/// the same reason, but preprocessed apart and put first: it is compiled
+/// as it was proved, whatever an import defines.
 fn compile_pancake(
     unit: &str,
+    ring: Option<&Path>,
     sources: &[PathBuf],
     board: &str,
     include_dirs: &[&Path],
@@ -363,21 +388,29 @@ fn compile_pancake(
     let joined = out_dir.join(format!("{unit}.pnk"));
     fs::write(&joined, text)?;
 
+    let preprocess = |source: &Path, to: &Path| -> Result<String> {
+        let mut cpp = Command::new(&gcc);
+        cpp.args(["-E", "-P", "-x", "c", "-nostdinc"]);
+        for dir in include_dirs {
+            cpp.arg(format!("-I{}", dir.display()));
+        }
+        if !cpp.arg(source).arg("-o").arg(to).status()?.success() {
+            bail!("{}: failed to preprocess", source.display());
+        }
+        Ok(fs::read_to_string(to)?)
+    };
+    let mut program = String::new();
+    if let Some(ring) = ring {
+        program.push_str(&preprocess(ring, &out_dir.join(format!("{unit}.ring.i")))?);
+    }
+    if !sources.is_empty() {
+        program.push_str(&preprocess(
+            &joined,
+            &out_dir.join(format!("{unit}.imports.i")),
+        )?);
+    }
     let preprocessed = out_dir.join(format!("{unit}.pnk.i"));
-    let mut cpp = Command::new(&gcc);
-    cpp.args(["-E", "-P", "-x", "c", "-nostdinc"]);
-    for dir in include_dirs {
-        cpp.arg(format!("-I{}", dir.display()));
-    }
-    if !cpp
-        .arg(&joined)
-        .arg("-o")
-        .arg(&preprocessed)
-        .status()?
-        .success()
-    {
-        bail!("{unit}.pnk: failed to preprocess");
-    }
+    fs::write(&preprocessed, program)?;
 
     let asm = out_dir.join(format!("{unit}.pnk.S"));
     let compiled = Command::new(&cake)

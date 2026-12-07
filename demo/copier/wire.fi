@@ -1,0 +1,17 @@
+/*
+
+Stands in for the network card's interrupt: it tells virt that frames have arrived,
+and says so again each time virt answers that it has taken them.
+As the lowest priority, it runs only when virt, copy and client are all idle.
+
+*/
+
+@bind(microkit.init)
+proc Init() {
+    wire_sig! -> Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+    wire_sig? -> wire_sig! -> Skip;
+}

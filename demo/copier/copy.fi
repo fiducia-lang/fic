@@ -1,19 +1,62 @@
 /*
 
 At boot: nothing to do. :)
-Each time it is woken up, if rx_active holds a frame AND cli_free holds a free buffer:
+Each time it is woken up, it looks at both queues without taking anything.
+If rx_active holds a frame AND cli_free holds a free buffer:
 take both, copy the frame, send the full client buffer on, send the rx buffer home, then look again.
-Otherwise go back to sleep and leave what has arrived in its queue.
+If there is a frame but no free buffer: with WAIT == 0 drop the frame, so its rx buffer goes straight home;
+with WAIT == 1 go back to sleep and leave the frame in its queue.
+At the end it wakes each neighbour whose queue it added to.
 
 */
+import "include/ring.h" as q;
 
-// Copies so far.
-copied: uint8;
+Mapping rx_active(q_rx_active, "rw");
+Mapping rx_free(q_rx_free, "rw");
+Mapping cli_active(q_cli_active, "rw");
+Mapping cli_free(q_cli_free, "rw");
 
-evt copy_frame.|f: uint8, c: uint8|: {
-    copied = copied + 1;
-    dbg("rx buffer ", f, " into client buffer ", c);
+// What the last look found. Set afresh on every pass.
+has_frame: bool;
+has_buf: bool;
+
+// The pair in hand between taking and copying. Nothing is held once a pass ends.
+f: Desc;
+c: Desc;
+
+// Which neighbours it has put something out for and not yet woken.
+for_client: bool;
+for_virt: bool;
+
+evt look: {
+    has_frame = q.ring_ready(rx_active.vaddr);
+    has_buf = q.ring_ready(cli_free.vaddr);
 }
+
+evt take_both: {
+    f = q.ring_take(rx_active.vaddr, RX_BUFS);
+    c = q.ring_take(cli_free.vaddr, CLI_BUFS);
+}
+
+// The frame goes into the client buffer, which is passed on; the rx buffer goes home.
+evt copy_frame: {
+    q.ring_put(cli_active.vaddr, CLI_BUFS, c.buf, f.frame);
+    q.ring_put(rx_free.vaddr, RX_BUFS, f.buf, 0);
+    for_client = true;
+    for_virt = true;
+    dbg("frame ", f.frame, ": rx buffer ", f.buf, " into client buffer ", c.buf);
+}
+
+evt drop: {
+    f = q.ring_take(rx_active.vaddr, RX_BUFS);
+    q.ring_put(rx_free.vaddr, RX_BUFS, f.buf, 0);
+    for_virt = true;
+    dbg("frame ", f.frame, " dropped: rx buffer ", f.buf, " goes home");
+}
+
+evt told_client: for_client = false;
+
+evt told_virt: for_virt = false;
 
 @bind(microkit.init)
 proc Init() {
@@ -22,6 +65,27 @@ proc Init() {
 
 @bind(microkit.notified)
 proc Notified() {
-    [rx_active.ready && cli_free.ready]
-        rx_active?f -> cli_free?c -> copy_frame.f.c -> cli_active!c -> rx_free!f -> Notified();
+        rx_sig? -> Skip
+    []  cli_sig? -> Skip;
+    Drain();
+    WakeClient();
+    WakeVirt();
+    Notified();
+}
+
+proc Drain() {
+    look -> Skip;
+        [has_frame && has_buf] take_both -> copy_frame -> Drain()
+    []  [has_frame && !has_buf && WAIT == 0] drop -> Drain()
+    default Skip;
+}
+
+proc WakeClient() {
+        [for_client] cli_sig! -> told_client -> Skip
+    default Skip;
+}
+
+proc WakeVirt() {
+        [for_virt] rx_sig! -> told_virt -> Skip
+    default Skip;
 }

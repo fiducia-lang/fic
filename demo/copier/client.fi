@@ -1,29 +1,63 @@
 /*
 
-The client at boot will hand its one buffer to copy.
-Eeach time it is woken up, it will take a full buffer and use the frame in it,
+The client at boot will hand its one buffer to copy, then wake it.
+Each time it is woken up, it will take every full buffer and use the frame in it,
 then it will give the buffer back.
+If it gave a buffer back, it wakes copy once at the end.
 
 */
+import "include/ring.h" as q;
 
-// Buffers handed out and frames received so far.
+Mapping cli_active(q_cli_active, "rw");
+Mapping cli_free(q_cli_free, "rw");
+
+// Buffers handed out so far.
 given: uint8;
-got: uint8;
 
-evt give: given = given + 1;
+// What the last look found, and the buffer just taken.
+full: bool;
+b: Desc;
 
-evt use.|b: uint8|: {
-    got = got + 1;
-    dbg("frame ", got, " in client buffer ", b);
+// Whether it has given a buffer back and not yet woken copy.
+returned: bool;
+
+evt give: {
+    q.ring_put(cli_free.vaddr, CLI_BUFS, given, 0);
+    given = given + 1;
 }
+
+evt look: full = q.ring_ready(cli_active.vaddr);
+
+evt use: {
+    b = q.ring_take(cli_active.vaddr, CLI_BUFS);
+    dbg("frame ", b.frame, " in client buffer ", b.buf);
+    q.ring_put(cli_free.vaddr, CLI_BUFS, b.buf, 0);
+    returned = true;
+}
+
+evt told: returned = false;
 
 @bind(microkit.init)
 proc Init() {
-        [given < CLI_BUFS] cli_free!given -> give -> Init()
-    []  [given >= CLI_BUFS] Skip;
+        [given < CLI_BUFS] give -> Init()
+    []  [given >= CLI_BUFS] cli_sig! -> Skip;
 }
 
 @bind(microkit.notified)
 proc Notified() {
-    cli_active?b -> use.b -> cli_free!b -> Notified();
+    cli_sig? -> Skip;
+    Drain();
+    WakeCopy();
+    Notified();
+}
+
+proc Drain() {
+    look -> Skip;
+        [full] use -> Drain()
+    default Skip;
+}
+
+proc WakeCopy() {
+        [returned] cli_sig! -> told -> Skip
+    default Skip;
 }

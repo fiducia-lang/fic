@@ -1,43 +1,89 @@
 /*
 
-At boot, send out both rx buffers with a frame in each.
-Each time it is woken up, an rx buffer has come back.
-If frames are left, put the next frame in the buffer and send it again.
-Otherwise it keeps the buffer.
+Each time the wire says frames have arrived, it puts a frame in every rx buffer it can:
+at first both, later each one that has come home. Then it wakes copy, and answers the wire
+while frames are left.
+An rx buffer that comes home in between waits in rx_free for the next frames.
+Once all frames are sent, it takes back each rx buffer as it comes home and keeps it.
 
 */
+import "include/ring.h" as q;
 
-// Frames sent so far, and rx buffers back for good.
+Mapping rx_active(q_rx_active, "rw");
+Mapping rx_free(q_rx_free, "rw");
+
+// Frames sent so far.
 sent: uint8;
-home: uint8;
+
+// Whether the wire has said frames have arrived, and has not yet been answered.
+arrived: bool;
+
+// What the last look found, and the buffer taken back.
+back: bool;
+b: Desc;
+
+// Whether it has sent a frame and not yet woken copy.
+queued: bool;
+
+evt frames: arrived = true;
+
+evt look: back = q.ring_ready(rx_free.vaddr);
 
 evt first: {
+    q.ring_put(rx_active.vaddr, RX_BUFS, sent, sent + 1);
+    queued = true;
     dbg("frame ", sent + 1, " in rx buffer ", sent);
     sent = sent + 1;
 }
 
-evt fill.|b: uint8|: {
+evt refill: {
+    b = q.ring_take(rx_free.vaddr, RX_BUFS);
     sent = sent + 1;
-    dbg("frame ", sent, " in rx buffer ", b);
+    q.ring_put(rx_active.vaddr, RX_BUFS, b.buf, sent);
+    queued = true;
+    dbg("frame ", sent, " in rx buffer ", b.buf);
 }
 
-evt retire.|b: uint8|: {
-    home = home + 1;
-    dbg("rx buffer ", b, " is home");
+evt retire: {
+    b = q.ring_take(rx_free.vaddr, RX_BUFS);
+    dbg("rx buffer ", b.buf, " is home");
 }
+
+evt told: queued = false;
+
+evt answered: arrived = false;
 
 @bind(microkit.init)
 proc Init() {
-        [sent < RX_BUFS] rx_active!sent -> first -> Init()
-    []  [sent >= RX_BUFS] Skip;
+    Skip;
 }
 
 @bind(microkit.notified)
 proc Notified() {
-    rx_free?b -> Refill(b);
+        wire_sig? -> frames -> Skip
+    []  rx_sig? -> Skip;
+    Drain();
+    WakeCopy();
+    Answer();
+    Notified();
 }
 
-proc Refill(b: uint8) {
-        [sent < FRAMES] fill.b -> rx_active!b -> Notified()
-    []  [sent >= FRAMES] retire.b -> Notified();
+proc Drain() {
+    look -> Skip;
+        [arrived && sent < RX_BUFS] first -> Drain()
+    []  [arrived && sent >= RX_BUFS && sent < FRAMES && back] refill -> Drain()
+    []  [sent >= FRAMES && back] retire -> Drain()
+    default Skip;
+}
+
+proc WakeCopy() {
+        [queued] rx_sig! -> told -> Skip
+    default Skip;
+}
+
+// The wire is asked for more only while frames are left to send.
+proc Answer() {
+        [arrived && sent < FRAMES] wire_sig! -> answered -> Skip
+    []  [arrived && sent >= FRAMES] answered -> Skip
+    default Skip;
 }

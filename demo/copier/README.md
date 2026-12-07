@@ -150,6 +150,34 @@ the frames themselves: that a frame put on a queue comes off it, that none is
 copied twice, that a buffer is in one place at a time. Of those there are
 only the two runs above.
 
+## Can a frame wait while every PD sleeps?
+
+With `WAIT = 0`, no. The argument has three steps, two of them checked:
+
+1. `virt` wakes the copier in every wake-up in which it put a frame on
+   `rx_active` (checked: the queries on what a waiting PD has done).
+2. Microkit keeps a notification pending until `notified` runs for it, so a
+   signal sent while the copier is running is not lost: the copier runs
+   again.
+3. The copier ends a pass only after a look that saw no frame, or with
+   `WAIT = 1` a frame and no buffer (checked), and the look is right about
+   the ring (assumed, with the ring calls).
+
+A frame is on the queue before `virt` signals for it, so the pass that signal
+starts sees it, and with `WAIT = 0` that pass copies it or drops it. The
+copier needs no wake-up from the client for this. A free buffer that arrives
+while it sleeps changes nothing until the next frame, and that frame's
+arrival wakes it. sDDF's copier is the same: it asks to be woken for active
+buffers from the virtualiser and for nothing else
+([`copy.c`](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/components/copy.c)).
+
+With `WAIT = 1` a frame can wait while every PD sleeps, but only while the
+client holds the one buffer; the client's signal, when it gives the buffer
+back, is what restarts that frame. That is why `client` signals the copier.
+
+The model checks steps 1 and 3 and cannot check the conclusion, since it
+does not hold the queues.
+
 Three more limits:
 
 - The ring calls are assumed, not proved (`fire.toml`'s `assume`): they reach

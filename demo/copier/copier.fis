@@ -1,0 +1,57 @@
+/*
+
+The system presented here is (hopefully) a cut down version of the receive path of sDDF echoserver.
+See section 4.1.3 (option 3) of the LionsOS paper on arXiv: https://arxiv.org/abs/2501.06234
+
+virt [99 priority] -> rx_active (queue in shared memory region q_rx_active, 2 slots) -> copy [98 priority]
+virt [99 priority] <- rx_free (queue in shared memory region q_rx_free, 2 slots) <- copy [98 priority]
+
+copy [98 priority] -> cli_active (queue in shared memory region q_cli_active, 1 slot) -> client [97 priority]
+copy [98 priority] <- cli_free (queue in shared memory region q_cli_free, 1 slot) <- client [97 priority]
+
+The queues are sDDF's, worked by C (include/ring.h). The channels carry no data: they only wake a neighbour.
+
+wire [96 priority] stands in for the network card's interrupt: it tells virt that frames have arrived.
+As the lowest priority it runs only when the other three are idle, so the next frames arrive once the last are dealt with.
+
+*/
+
+// Constants for ring buffer sizes and how many frames to send to test this set up overall.
+const RX_BUFS: uint8 = 2;
+const CLI_BUFS: uint8 = 1;
+const FRAMES: uint8 = 6;
+
+// What copy does with a frame when the client has no free buffer.
+// 0: drop it, and its rx buffer goes straight home (sDDF's copier since July 2025).
+// 1: leave it in rx_active until a buffer comes back (sDDF's copier before that).
+const WAIT: uint8 = 0;
+
+// What a queue carries: a buffer's number, and the frame in it (0 in a free buffer).
+struct Desc {
+    buf: uint8;
+    frame: uint8;
+}
+
+// One shared page for each queue.
+MemoryRegion q_rx_active(0x1000);
+MemoryRegion q_rx_free(0x1000);
+MemoryRegion q_cli_active(0x1000);
+MemoryRegion q_cli_free(0x1000);
+
+// The main three PDs.
+ProtectionDomain virt(99);
+ProtectionDomain copy(98);
+ProtectionDomain client(97);
+
+// The network card's interrupt.
+ProtectionDomain wire(96);
+
+// The two channels, one per pair of neighbours: either end may wake the other.
+Chan rx_sig = virt <-> copy;
+Chan cli_sig = copy <-> client;
+
+// "Frames have arrived" one way, "taken, carry on" the other.
+Chan wire_sig = wire <-> virt;
+
+// All 4 run in parallel.
+System = wire ||| virt ||| copy ||| client;

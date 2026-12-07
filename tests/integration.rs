@@ -331,6 +331,15 @@ fn test_emit_img_ring() {
     assert_c_memory_routines("demo/ring");
 }
 
+/// The copier demo: four PDs whose channels only signal, the queues worked
+/// by the project's own C (`src/ring.c`), whose calls take a mapping's
+/// address and return a struct. Each two-way channel is a WF2 cycle; the
+/// demo's queries decide deadlock freedom.
+#[test]
+fn test_emit_img_copier() {
+    build_image("demo/copier", &["--allow-wf2-cycles"]);
+}
+
 /// The Pancake demo: each PD links a CakeML-compiled object beside its
 /// generated C (#390). Needs `CAKE_ML` besides the cross toolchain.
 #[test]

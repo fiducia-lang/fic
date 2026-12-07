@@ -1,0 +1,30 @@
+[project]
+name = "copier"
+src = "."
+
+[run]
+mode = "qemu"
+args = [
+    "-machine", "virt,virtualization=on",
+    "-cpu",     "cortex-a53",
+    "-serial",  "mon:stdio",
+    "-device",  "loader,file={img},addr=0x70000000,cpu-num=0",
+    "-m",       "size=2G",
+    "-nographic",
+]
+
+[run.target]
+board = "qemu_virt_aarch64"
+profile = "debug"
+allow_wf2_cycles = true # Each two-way channel is a cycle.
+
+[verify.model_checker]
+mode = "verifyta"
+
+# ring.h's contract on ring_ready is what the model reads: a ring may or may
+# not hold a value. Assumed, not proved: the three ring calls reach shared
+# memory through a raw address, which WP does not model.
+[[verify.code_verifier]]
+language = "c"
+args = ["-wp-rte", "-wp-prover", "qed"]
+assume = ["ring_ready", "ring_take", "ring_put", "barrier"]

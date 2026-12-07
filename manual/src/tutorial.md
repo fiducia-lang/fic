@@ -326,8 +326,8 @@ fire: building datadiode for qemu_virt_aarch64 (debug)
   ✓ Resolved names
   ...
   ✓ Type-checked information flow
-  ✓ Checked channel dependency acyclicity (WF2)
-  ✓ Built the graphs and checked them (notified: receive-headed, receives at the head only; notified and protected: guarded choices)
+  ✓ Built the graphs and checked them (notified: receive-headed, waits at the head only; notified and protected: guarded choices)
+  ✓ Checked the channel dependency graph (WF2: no cycle but a carried cycle of rings)
   ✓ Generated 3 C file(s) in demo/datadiode/build/gen
 MICROKIT|CAPDL SPEC: number of root objects = 90, spec footprint = 13.32 KiB
 MICROKIT|INITIAL TASK: memory size = 440 KiB

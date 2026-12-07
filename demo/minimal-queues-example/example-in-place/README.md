@@ -75,7 +75,7 @@ Here `virt` and the client each start their cycle by sending their first
 buffer whatever happens (`Init`), and all three PDs pass on what they
 receive. So there is always a buffer on each cycle, in a ring or in a PD
 that is running, and the system cannot come to rest. The argument is in the
-book, under *Checks: Carried Cycles*
+book, under *Ring Tests and Carried Cycles*
 ([`book/src/checks/carried-cycles.md`](../../../book/src/checks/carried-cycles.md));
 it is a proof on paper, not a mechanised one.
 

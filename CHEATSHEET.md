@@ -122,7 +122,7 @@ profile = "debug"               # debug | release
 # sdk = "/path/to/microkit-sdk" # optional — falls back to $MICROKIT_SDK
 # gcc = "/usr/bin/aarch64-gcc"  # optional — falls back to $GCC
 # ld  = "/usr/bin/aarch64-ld"   # optional — falls back to $LD
-# allow_wf2_cycles = true       # skip WF2 (else a cycle is a warning); `fire verify` can establish deadlock-freedom
+# allow_wf2_cycles = true       # skip WF2 (else a cycle is a warning, but for a carried cycle of rings); `fire verify` can establish deadlock-freedom
 
 [verify.model_checker]
 mode = "verifyta"               # verifyta (future: spin, prism, …)
@@ -230,7 +230,8 @@ the user manual to `docs/manual` and the compiler's rustdoc to `docs/api`
 
 ```bash
 # Check a project (parse, resolve and layout, typing, information flow, well-formedness — no output file;
-# a channel cycle (WF2), an undecided choice, a receive off the notified head and the like are warnings)
+# a channel cycle (WF2) that is not a carried cycle of rings, an undecided choice, a receive off the notified
+# head that no ring test promised and the like are warnings)
 fic path/to/project/ --check
 
 # Emit the raw parsed AST as JSON (before name resolution)

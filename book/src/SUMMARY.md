@@ -51,4 +51,5 @@
 # Checks
 
 - [Well-Formedness](checks/well-formedness.md)
+- [Ring Tests and Carried Cycles](checks/carried-cycles.md)
 - [Information Flow](checks/information-flow.md)

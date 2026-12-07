@@ -179,14 +179,16 @@ for how channel events sit in a process expression.
 
 ## WF2 and bidirectional channels
 
-`fic` checks that the channel dependency graph is acyclic (WF2): a PD that
+`fic` checks the channel dependency graph for cycles (WF2): a PD that
 receives from another waits for it, and a cycle is a circular wait. A
 bidirectional channel adds the edge in both directions, so every `<->`
-channel is a cycle. `fic --check` and the image build warn on one and still
+channel is a cycle. (A cycle of buffered channels is accepted when it is
+[carried](../checks/carried-cycles.md#carried-cycles); a `<->` channel is
+not buffered.) `fic --check` and the image build warn on one and still
 build; `--allow-wf2-cycles` (or `allow_wf2_cycles = true` in `fire.toml`)
 silences the warning, deferring deadlock-freedom to an external authority
 such as `fire verify`. The other `--emit` modes do not run WF2. The demos
-`pingpong` and `pingpongpan` use `<->` this way. See [Well-Formedness](../checks/well-formedness.md#wf2-the-channel-dependency-graph-is-acyclic)
+`pingpong` and `pingpongpan` use `<->` this way. See [Well-Formedness](../checks/well-formedness.md#wf2-cycles-in-the-channel-dependency-graph)
 for the check and its warning.
 
 ## Limitations

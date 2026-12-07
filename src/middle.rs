@@ -20,6 +20,6 @@ pub fn middle(tast: &Tast) -> Result<System> {
     let system = build(tast)?;
     check_protected(tast, &system)?;
     Diagnostics::warn(check_graphs(tast, &system));
-    eprintln!("  \u{2713} Built the graphs and checked them (notified: receive-headed, receives at the head only; notified and protected: guarded choices)");
+    eprintln!("  \u{2713} Built the graphs and checked them (notified: receive-headed, waits at the head only; notified and protected: guarded choices)");
     Ok(system)
 }

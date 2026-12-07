@@ -91,7 +91,7 @@ The copier and the client are no cycle at all: the copier only takes from
 `cli_free`, never waits for it, so it does not depend on the client.
 
 The rules and the proof that an accepted system cannot deadlock are in the
-book, under *Checks: Carried Cycles*
+book, under *Ring Tests and Carried Cycles*
 ([`book/src/checks/carried-cycles.md`](../../../book/src/checks/carried-cycles.md));
 it is a proof on paper, not a mechanised one.
 

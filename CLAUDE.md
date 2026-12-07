@@ -63,7 +63,7 @@ When asked to address PR review comments:
 - **Tests**: a module's unit tests stay inline (`#[cfg(test)] mod tests`); a test that runs the whole pipeline or an external tool (verifyta) is an integration test, `tests/*.rs`, sharing `tests/common/`
 
 ## Compiler Architecture (`src/`)
-Pipeline: `parse → resolve → type → ccfg → backend → emit`, driven by `frontend.rs`'s `front_end()`: `resolve` (`rast`) `→ tast::build_programs → wfcheck (tailRec) →` the entry-point binding; `main.rs` then runs `infoflow`, WF2 and `contracts` for the targets that need them; then `middle.rs`'s `middle()`: `ccfg::build → check_protected → check_graphs` (the notified and protected graphs); the backends read `tast` and the Ccfg. Layers: `ast → rast → tast → ccfg`. Read a module's opening `//!` block before changing it: it says why the module is shaped as it is, and the index below only says where things are.
+Pipeline: `parse → resolve → type → ccfg → backend → emit`, driven by `frontend.rs`'s `front_end()`: `resolve` (`rast`) `→ tast::build_programs → wfcheck (tailRec) →` the entry-point binding; `main.rs` then runs `infoflow` and `contracts` for the targets that need them; then `middle.rs`'s `middle()`: `ccfg::build → check_protected → check_graphs` (the notified and protected graphs), and for `--check` and the image WF2 (`check_wf2`), which reads the graphs; the backends read `tast` and the Ccfg. Layers: `ast → rast → tast → ccfg`. Read a module's opening `//!` block before changing it: it says why the module is shaped as it is, and the index below only says where things are.
 
 | Dir/File | Role |
 |---|---|
@@ -72,8 +72,8 @@ Pipeline: `parse → resolve → type → ccfg → backend → emit`, driven by 
 | `rast/` | The resolved AST: every name an id (`Env`, `Bodies`), the vaddr layout |
 | `tast/` | The typed AST (`TyEnv`, `Tast`); `infoflow.rs`, the information-flow check |
 | `ty/`, `base/` | What `tast`'s types are built from; the ids, `TypeRef` and `VarRef` every layer after resolution shares |
-| `wfcheck/` | The `WellFormed.lean` checks, a file per check: on `tast` (`check_wf2`, `check_tail_rec`), on the Ccfg (`check_protected`, every graph; `check_graphs`, the notified and protected ones) |
-| `ccfg/` | The IR every backend reads (`Ccfg`, `Orchestration`) |
+| `wfcheck/` | The `WellFormed.lean` checks, a file per check: on `tast` (`check_tail_rec`), on the Ccfg (`check_protected`, every graph; `check_graphs`, the notified and protected ones; `check_wf2`, the cycles, a carried cycle of rings accepted) |
+| `ccfg/` | The IR every backend reads (`Ccfg`, `Orchestration`); `ready.rs`, what a `c.ready` in a guard promises (the takes) |
 | `foreign/` (`pnk/`, `c/`) | What `import "file" as alias;` makes callable: `load`, `extract`, `export`; the Pancake and C readers |
 | `fic-acsl/` | The Frama-C plugin (OCaml, dune) printing ACSL specifications as JSON |
 | `c_backend/`, `filib/` | The C backend; the PD runtime (`#![no_std]`, embedded by `build.rs`), and in `filib/c/` C's memory routines for a PD, proved by `tests/mem_proof.rs` |

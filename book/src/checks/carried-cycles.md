@@ -170,10 +170,16 @@ None of these is new with ring tests, and `fic` checks none of them:
 - `init` runs to its end. It does not wait for a message, and its choices
   are decided.
 - A foreign call returns.
-- The runtime's request for a notification and its second look at the ring
-  are one step against a sender's put and its claim of the request: either
-  the receiver sees the value or the sender sees the request. This is the
-  request a receive on an empty ring already makes.
+- A ring's two ends make the steps of `filib/pnk/steps.xta`, in its
+  order: the receiver stores its request for a notification before its
+  last look at the ring, and the sender looks for a request after its put.
+  This is the request a receive on an empty ring already makes. For a ring
+  worked by a Pancake file (`by "ring.pnk"`) it is proved of the file, by
+  `pancake2viper`; for fic's own ring it is by reading `filib/src/ring.rs`.
+  What follows from the steps is checked ([below](#what-a-machine-has-checked)).
+- A ring worked by a Pancake file is used from one core. Its ends read and
+  write the request word with plain loads and stores, which two cores may
+  each do without seeing the other's.
 - Microkit keeps a notification pending until `notified` runs for it.
 
 `fic` also accepts a `notified` that never receives, which the Lean model
@@ -262,11 +268,29 @@ in, claims the receiver's request if there is one, and then notifies. The
 receiver goes to sleep only after the test of each branch of its head has
 failed, and each test fails at an empty ring on which it asks: for a plain
 receive its own ring, for a join the first empty ring in the order written.
-The request and a second look at the ring are one step. So when the PD
-sleeps, every branch has a ring that is empty and asked on, and the next
-value into that ring makes its sender notify. A PD asleep with no
-notification pending therefore still has an empty ring in every branch,
-and no branch is open.
+The request is stored before a second look at the ring, and a sender looks
+for a request only after its put. So a value put before the second look is
+seen, and the PD does not sleep on that ring; a value put after it finds
+the request, and its sender notifies. When the PD sleeps, then, every
+branch has a ring that was empty at its last look and is asked on, and the
+next value into that ring makes its sender notify.
+
+A send is not one step, so there is a state between its put and its
+notify: the PD is asleep, a branch of its head is open, and nothing is
+pending yet. That is not a deadlock, because the sender is in the middle
+of its send and can step; once it has, the notification is pending. So
+what holds is this: a PD asleep with a branch open has a notification
+pending, or the sender of the value that opened it has not finished
+sending it. Either way some PD can step.
+
+The other order gives a wake-up with nothing to take. The receiver, still
+running, takes the value itself after the sender's put and asks again
+before the sender has looked for a request; the sender then finds the new
+request and notifies. The PD is woken, tests its head, finds no branch
+open, and sleeps again, having asked as before. The model `fic` generates
+has neither of these: a send there is one step. Its results hold of the
+code up to such extra wake-ups, which change no ring and leave the PD
+where it was.
 
 A ring that held a value when it was tested is not asked on, and need not
 be. The branch is waiting for another ring, and when that one fills the PD
@@ -283,6 +307,22 @@ sleeps where a take is.
   sleeps with no notification pending while a branch of its head is open;
   and that the copier does wait in place, copy and drop. Both run under
   QEMU without stopping.
+- **The ring's steps.** `filib/pnk/steps.xta` is the two ends of one ring,
+  a transition for each load and store of a ring word, with a receiver
+  that looks, asks, takes and sleeps in any order. `verifyta` checks, over
+  every interleaving: neither end does what the other relies on it not to
+  do; values come out in the order they went in; a send is lost only if
+  the ring was full when the sender looked; and a receiver asleep after an
+  ask that found the ring empty is notified of the next value once its
+  sender has finished the send. It also finds the wake-up with nothing to
+  take. This holds whether the sender claims the request by one swap, as
+  fic's ring does, or by a load and a store, as a Pancake ring must. With
+  the request stored after the last look, the wake-up query fails.
+- **A ring worked by Pancake.** For `demo/copier-pancake`, `pancake2viper`
+  proves that each of the ring file's four functions makes exactly one run
+  through those steps and returns what that run gives. The steps are
+  written twice, as a Viper model for that proof and as the UPPAAL model
+  above; that the two are the same is by reading.
 - **That the queries can fail.** With the request for a notification taken
   out of the model's park, the first example's deadlock and lost wake-up
   queries fail. With a `virt` that keeps the buffers that come home, `fic`

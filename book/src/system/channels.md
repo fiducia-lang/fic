@@ -8,8 +8,9 @@ SyncChannelDecl   ::= 'Sync' 'Chan' ('<' Type '>')? ident '=' ident '-->' ident 
 AsyncChannelDecl  ::= 'Async'? 'Chan' ident '=' ident '-->' ident ViaClause? ';'?
                     | 'Async'? 'Chan' ident '=' ident '<->' ident ';'?
 
-ViaClause         ::= 'via' ident '<' Type (',' Capacity)? '>'
+ViaClause         ::= 'via' ident '<' Type (',' Capacity)? '>' ByClause?
 Capacity          ::= int | ident          -- a literal or a const
+ByClause          ::= 'by' '"' path '"'    -- a Pancake file, `.pnk`
 ```
 
 A *channel declaration* introduces one named communication endpoint between
@@ -126,6 +127,44 @@ index has one writer (the sender moves the tail, the receiver the head).
   cached, at addresses `fic` chooses): it must not also appear in a
   `Mapping`, and it backs one channel only. Only fic's runtime reaches it:
   the generated unit exports no symbol for the region.
+
+### A ring worked by a Pancake file
+
+`Chan c = a --> b via region<T, N> by "ring.pnk";` is the same channel: the
+same queue to a program, the same rules, the same model. Only the code that
+moves the indices is different. In place of fic's runtime, the four
+functions of `ring.pnk` work the ring, and `fire verify` proves them with
+`pancake2viper`. `demo/copier-pancake`
+is the example.
+
+- **The file gives the code and fic the specification.** `fic` writes
+  `include/gen/ring.vpr`, the steps a ring end may make, and
+  `include/gen/ring.pnk`, a `requires` and an `ensures` for each function
+  over those steps. The file includes the second and gives each function
+  its two contracts.
+- **The four functions**, each taking the ring's address and its capacity:
+  `fic_ring_send(q, cap, v)` returns 0 if the ring was full, 1 if `v` went
+  in, 2 if it went in and the receiver's request was claimed, so that the
+  generated C notifies; `fic_ring_ready(q, cap)` says whether a value is
+  there; `fic_ring_ask(q, cap)` does too, and on an empty ring leaves a
+  request to be notified; `fic_ring_take(q, cap)` returns the oldest value,
+  after a look that saw one.
+- **What the file may hold.** Those four functions and
+  `#include "gen/ring.pnk"`, and nothing else. Each function opens with
+  fic's two contracts as fic writes them; beside them it may only `assert`.
+  Its body is `var`, assignment, `if`, `return` and the four shared
+  accesses `!ld32`, `!st32`, `!ldw` and `!stw`: no loop, no call, no other
+  directive. `fic` rejects any other file, since a proof is worth what it
+  states and the file may not change the statement. No program may import
+  the file: its functions are fic's to call.
+- **One word a slot.** `T` is a scalar, carried as a 64-bit word, and the
+  ring stays in the first page of its region: N is at most 510.
+- **One file.** Every `by` of a system names the same file.
+- **One core.** The functions read and write the request word with plain
+  loads and stores.
+
+What is proved, by what, and what is assumed is in
+[Ring Tests and Carried Cycles](../checks/carried-cycles.md#what-a-machine-has-checked).
 
 ## Synchronised channels
 

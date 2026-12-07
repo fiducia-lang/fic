@@ -48,6 +48,7 @@ Each demo under [demo/](demo/) has its own README with the walkthrough.
 | [`pingpong/`](demo/pingpong/) | Two PDs bounce a bounded notification; the C code carries ACSL contracts, and `fire verify` proves the rally only stops once it has finished |
 | [`pingpongpan/`](demo/pingpongpan/) | The same rally with the device code in Pancake, carrying Viper contracts |
 | [`datadiode/`](demo/datadiode/) | Information-flow types: one-way data flow, proved by the type checker |
+| [`copier-pancake/`](demo/copier-pancake/) | sDDF's copier cut down, its queues Fiducia rings worked by four Pancake functions that `pancake2viper` proves against contracts `fic` writes |
 | [`ring/`](demo/ring/) | A buffered channel: one PD sends five values, the other receives them all from one wake-up |
 | [`timer/`](demo/timer/) | A device driver: Microkit's `example/timer` on QEMU's Arm generic timer |
 | [`ethernet/`](demo/ethernet/) | Four PDs: Microkit's `example/ethernet` on QEMU, with synchronous and buffered channels |

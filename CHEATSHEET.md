@@ -149,6 +149,16 @@ doesn't preprocess): the model declares one function per Pancake export
 only if those contracts were proved. A missing `pancake2viper` is an error,
 not a skip. See [`demo/pingpongpan/`](demo/pingpongpan/).
 
+A channel's ring can be worked by a Pancake file in place of fic's runtime:
+`Chan c = a --> b via region<T, N> by "ring.pnk";` in the `.fis`. `fic` then
+writes the ring's specification to `include/gen/` (below) and holds the file
+to it: the four functions `fic_ring_send`, `fic_ring_ready`, `fic_ring_ask`
+and `fic_ring_take`, each with fic's two contracts, and nothing else. `fire
+verify` proves that file in a run of its own, before the project's other
+Pancake, and prints one `ASSUMED` row for the specification itself. `T` is a
+scalar, N at most 510, and every `by` of a system names one file. See
+[`demo/copier-pancake/`](demo/copier-pancake/).
+
 The same holds for C: an imported `.c`/`.h` carrying ACSL (`/*@ requires … @*/`)
 has its contracts read from Frama-C's own parse — the `fic-acsl` plugin in
 [`fic-acsl/`](fic-acsl/) prints each specification's typed logic AST as JSON,
@@ -174,6 +184,11 @@ See [`demo/pingpong/`](demo/pingpong/).
 code includes them as `"gen/types.h"` / `"gen/types.pnk"`, and every tool
 gets `<project>/include` on its include path. `include/gen/` is fic's —
 ignore it in git; the rest of `include/` is yours.
+
+A project with a channel `by "ring.pnk"` also gets `include/gen/ring.vpr`,
+the steps a ring end may make, as a Viper model, and `include/gen/ring.pnk`,
+the contracts of the ring file's four functions, which that file includes as
+`"gen/ring.pnk"`. `fire verify` fails if either is not the text `fic` writes.
 
 A project that imports C also gets `include/gen/mem.h`: `memcpy`, `memmove`,
 `memset`, `memcmp`, `bcmp` and `fi_memcpy_u8` (a `uint8_t *` copy), which

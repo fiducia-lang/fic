@@ -74,9 +74,9 @@ Pipeline: `parse → resolve → type → ccfg → backend → emit`, driven by 
 | `ty/`, `base/` | What `tast`'s types are built from; the ids, `TypeRef` and `VarRef` every layer after resolution shares |
 | `wfcheck/` | The `WellFormed.lean` checks, a file per check: on `tast` (`check_tail_rec`), on the Ccfg (`check_protected`, every graph; `check_graphs`, the notified and protected ones; `check_wf2`, the cycles, a carried cycle of rings accepted) |
 | `ccfg/` | The IR every backend reads (`Ccfg`, `Orchestration`); `ready.rs`, what a `c.ready` in a guard promises (the takes) |
-| `foreign/` (`pnk/`, `c/`) | What `import "file" as alias;` makes callable: `load`, `extract`, `export`; the Pancake and C readers |
+| `foreign/` (`pnk/`, `c/`) | What `import "file" as alias;` makes callable: `load`, `extract`, `export`; the Pancake and C readers; `pnk/ring.rs`, a ring worked by a Pancake file (`by "ring.pnk"`): its rules, and the specification `export_ring` writes |
 | `fic-acsl/` | The Frama-C plugin (OCaml, dune) printing ACSL specifications as JSON |
-| `c_backend/`, `filib/` | The C backend; the PD runtime (`#![no_std]`, embedded by `build.rs`), and in `filib/c/` C's memory routines for a PD, proved by `tests/mem_proof.rs` |
+| `c_backend/`, `filib/` | The C backend; the PD runtime (`#![no_std]`, embedded by `build.rs`), in `filib/c/` C's memory routines for a PD, proved by `tests/mem_proof.rs`, and in `filib/pnk/` the specification of a ring worked by Pancake: its steps for Viper (`ring.vpr`), the contracts over them (`spec.pnk`), and the two-ended model of the steps (`steps.xta`), checked by `tests/pancake_ring.rs` |
 | `xta_backend/` (`xta/`) | The UPPAAL model and its XTA syntax; `fire verify` runs `verifyta` on it |
 | `emit/` | The `--emit=c`, `dot` and `xta` writers |
 | `microkit/`, `error.rs` | The one platform: `entrypoints.rs` (what a PD binds), `sdf.rs` (the SDF), `image.rs` (the image build), `runtime.rs` (filib and `filib/c/` in the link); `Diagnostic` |

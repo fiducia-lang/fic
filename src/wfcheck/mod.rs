@@ -12,6 +12,7 @@
 //! a finding is a program the theorem does not cover, not a rejected one.
 
 pub mod chan_cycle;
+pub mod conveyor;
 pub mod guarded_choice;
 pub mod protected;
 pub mod recv_head;
@@ -19,6 +20,7 @@ pub mod tail_rec;
 pub mod wellformed;
 
 pub use chan_cycle::check_wf2;
+pub use conveyor::check_conveyors;
 pub use protected::check_protected;
 pub use tail_rec::check_tail_rec;
 pub use wellformed::check_graphs;

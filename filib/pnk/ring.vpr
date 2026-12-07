@@ -1,0 +1,268 @@
+// The steps of a ring worked by Pancake (`via region<T, N> by "file.pnk"`),
+// as the model pancake2viper proves the ring file against. fic writes this
+// file to `include/gen/ring.vpr`; `filib/pnk/steps.xta` is the same steps for
+// two ends at once.
+//
+// The ring is laid out as filib's (`filib/src/ring.rs`): `tail` at 0, `head`
+// at 4, the flag at 8 (0: the receiver asks to be notified), then N slots of
+// a word from 16. An index runs mod 2N, a slot is an index mod N, and
+// `tail - head` mod 2N is the count. The ring's page starts at a multiple of
+// 4096.
+//
+// Each load or store of a ring word is one method below. It requires the
+// step before it and the end that may make it, and records what it did in
+// this end's record of the ring, `f_fic_ring(heap, gv, base)`:
+//
+//   fic_pc    the last step made (the numbers below)
+//   fic_ops   how many steps this end has made
+//   fic_tail  the sender's index: the sender knows it, the receiver has it
+//             as it last read it
+//   fic_head  the receiver's index, likewise
+//   fic_flag  the flag as the sender last read it
+//   fic_val   the value the sender put, or the receiver loaded
+//
+// and, once for the PD (`gv.fic_cur`), the ring in hand: the one whose own
+// index this end last loaded. A slot's address is checked against it.
+//
+// A load of the other end's index may find it moved on: never back, and
+// never past this end's own. That is all one end assumes of the other, and
+// the stores' preconditions are what each end guarantees: an index moves by
+// one, the sender's only after it wrote a free slot, the receiver's only
+// after it read a full one.
+//
+// A method's body is one way its contract can come true (the other end did
+// nothing), so Viper checks that no contract here is contradictory. A caller
+// sees the contract only.
+
+field fic_pc: Int
+field fic_ops: Int
+field fic_tail: Int
+field fic_head: Int
+field fic_flag: Int
+field fic_val: Int
+field fic_cur: Int
+
+// The steps. A send: tail, head, then (unless full) slot, put, flag, and
+// claim if the flag was 0. A look: head, tail. An ask: a look that found the
+// ring empty, then ask, again, and cancel if a value came. A take: head,
+// slot, took.
+define fic_p_new 0
+define fic_s_tail 1
+define fic_s_head 2
+define fic_s_slot 3
+define fic_s_put 4
+define fic_s_flag 5
+define fic_s_claim 6
+define fic_r_head 11
+define fic_r_tail 12
+define fic_r_ask 13
+define fic_r_again 14
+define fic_r_cancel 15
+define fic_r_slot 16
+define fic_r_took 17
+
+define fic_m_ring(a) f_fic_ring(heap, gv, a)
+define fic_m_sends(a) f_fic_sends(heap, gv, a)
+define fic_m_cap(a) f_fic_cap(heap, gv, a)
+define fic_m_here fic_m_ring(gv.fic_cur)
+define fic_m_slots fic_m_cap(gv.fic_cur)
+
+define fic_m_len(t, h, n) ((t) >= (h) ? (t) - (h) : (t) + 2 * (n) - (h))
+define fic_m_next(i, n) ((i) + 1 == 2 * (n) ? 0 : (i) + 1)
+define fic_m_slot(i, n) ((i) >= (n) ? (i) - (n) : (i))
+define fic_m_count(r, n) fic_m_len(r.fic_tail, r.fic_head, n)
+
+// This end's record, and what always holds of it.
+define fic_m_end(r) (acc(r.fic_pc) && acc(r.fic_ops) && acc(r.fic_tail) && acc(r.fic_head) && acc(r.fic_flag) && acc(r.fic_val))
+define fic_m_ok(r, n) (1 <= n && n <= 510 && 0 <= r.fic_tail && r.fic_tail < 2 * n && 0 <= r.fic_head && r.fic_head < 2 * n && fic_m_count(r, n) <= n)
+
+// The steps a call may start after: the last call ran to its end.
+define fic_m_sent(r, n) (r.fic_pc == fic_p_new || (r.fic_pc == fic_s_head && fic_m_count(r, n) == n) || (r.fic_pc == fic_s_flag && r.fic_flag != 0) || r.fic_pc == fic_s_claim)
+define fic_m_received(r, n) (r.fic_pc == fic_p_new || r.fic_pc == fic_r_tail || (r.fic_pc == fic_r_again && fic_m_count(r, n) == 0) || r.fic_pc == fic_r_cancel || r.fic_pc == fic_r_took)
+
+// The tail. The sender's first step. The receiver's look, after its head or
+// after it asked: the sender may have put values meanwhile.
+method load_FIC_TAIL(heap: IArray, gv: Ref, address: Int) returns (retval: Int)
+  requires acc(gv.fic_cur)
+  requires fic_m_end(fic_m_ring(address)) && fic_m_ok(fic_m_ring(address), fic_m_cap(address))
+  requires fic_m_sends(address) ==> fic_m_sent(fic_m_ring(address), fic_m_cap(address))
+  requires !fic_m_sends(address) ==> fic_m_ring(address).fic_pc == fic_r_head || fic_m_ring(address).fic_pc == fic_r_ask
+  ensures fic_m_end(fic_m_ring(address)) && fic_m_ok(fic_m_ring(address), fic_m_cap(address))
+  ensures fic_m_ring(address).fic_ops == old(fic_m_ring(address).fic_ops) + 1
+  ensures fic_m_ring(address).fic_head == old(fic_m_ring(address).fic_head)
+  ensures fic_m_ring(address).fic_flag == old(fic_m_ring(address).fic_flag)
+  ensures fic_m_ring(address).fic_val == old(fic_m_ring(address).fic_val)
+  ensures fic_m_sends(address) ==> fic_m_ring(address).fic_tail == old(fic_m_ring(address).fic_tail)
+  ensures fic_m_sends(address) ==> fic_m_ring(address).fic_pc == fic_s_tail
+  ensures !fic_m_sends(address) ==> fic_m_count(fic_m_ring(address), fic_m_cap(address)) >= old(fic_m_count(fic_m_ring(address), fic_m_cap(address)))
+  ensures !fic_m_sends(address) ==> fic_m_ring(address).fic_pc == (old(fic_m_ring(address).fic_pc) == fic_r_head ? fic_r_tail : fic_r_again)
+  ensures retval == fic_m_ring(address).fic_tail
+  ensures acc(gv.fic_cur) && gv.fic_cur == (fic_m_sends(address) ? address : old(gv.fic_cur))
+{
+  fic_m_ring(address).fic_ops := fic_m_ring(address).fic_ops + 1
+  if (fic_m_sends(address)) {
+    fic_m_ring(address).fic_pc := fic_s_tail
+    gv.fic_cur := address
+  } else {
+    fic_m_ring(address).fic_pc := fic_m_ring(address).fic_pc == fic_r_head ? fic_r_tail : fic_r_again
+  }
+  retval := fic_m_ring(address).fic_tail
+}
+
+// The tail moves by one, after the sender wrote the slot it covers.
+method store_FIC_TAIL(heap: IArray, gv: Ref, address: Int, value: Int)
+  requires fic_m_end(fic_m_ring(address)) && fic_m_ok(fic_m_ring(address), fic_m_cap(address))
+  requires fic_m_sends(address) && fic_m_ring(address).fic_pc == fic_s_slot
+  requires fic_m_count(fic_m_ring(address), fic_m_cap(address)) < fic_m_cap(address)
+  requires value == fic_m_next(fic_m_ring(address).fic_tail, fic_m_cap(address))
+  ensures fic_m_end(fic_m_ring(address)) && fic_m_ok(fic_m_ring(address), fic_m_cap(address))
+  ensures fic_m_ring(address).fic_ops == old(fic_m_ring(address).fic_ops) + 1
+  ensures fic_m_ring(address).fic_head == old(fic_m_ring(address).fic_head)
+  ensures fic_m_ring(address).fic_flag == old(fic_m_ring(address).fic_flag)
+  ensures fic_m_ring(address).fic_val == old(fic_m_ring(address).fic_val)
+  ensures fic_m_ring(address).fic_tail == value
+  ensures fic_m_ring(address).fic_pc == fic_s_put
+{
+  fic_m_ring(address).fic_ops := fic_m_ring(address).fic_ops + 1
+  fic_m_ring(address).fic_tail := value
+  fic_m_ring(address).fic_pc := fic_s_put
+}
+
+// The head. The receiver's first step of a look. The sender's look, after
+// its tail: the receiver may have taken values meanwhile.
+method load_FIC_HEAD(heap: IArray, gv: Ref, address: Int) returns (retval: Int)
+  requires acc(gv.fic_cur)
+  requires fic_m_end(fic_m_ring(address - 4)) && fic_m_ok(fic_m_ring(address - 4), fic_m_cap(address - 4))
+  requires fic_m_sends(address - 4) ==> fic_m_ring(address - 4).fic_pc == fic_s_tail
+  requires !fic_m_sends(address - 4) ==> fic_m_received(fic_m_ring(address - 4), fic_m_cap(address - 4))
+  ensures fic_m_end(fic_m_ring(address - 4)) && fic_m_ok(fic_m_ring(address - 4), fic_m_cap(address - 4))
+  ensures fic_m_ring(address - 4).fic_ops == old(fic_m_ring(address - 4).fic_ops) + 1
+  ensures fic_m_ring(address - 4).fic_tail == old(fic_m_ring(address - 4).fic_tail)
+  ensures fic_m_ring(address - 4).fic_flag == old(fic_m_ring(address - 4).fic_flag)
+  ensures fic_m_ring(address - 4).fic_val == old(fic_m_ring(address - 4).fic_val)
+  ensures !fic_m_sends(address - 4) ==> fic_m_ring(address - 4).fic_head == old(fic_m_ring(address - 4).fic_head)
+  ensures !fic_m_sends(address - 4) ==> fic_m_ring(address - 4).fic_pc == fic_r_head
+  ensures fic_m_sends(address - 4) ==> fic_m_count(fic_m_ring(address - 4), fic_m_cap(address - 4)) <= old(fic_m_count(fic_m_ring(address - 4), fic_m_cap(address - 4)))
+  ensures fic_m_sends(address - 4) ==> fic_m_ring(address - 4).fic_pc == fic_s_head
+  ensures retval == fic_m_ring(address - 4).fic_head
+  ensures acc(gv.fic_cur) && gv.fic_cur == (fic_m_sends(address - 4) ? old(gv.fic_cur) : address - 4)
+{
+  fic_m_ring(address - 4).fic_ops := fic_m_ring(address - 4).fic_ops + 1
+  if (fic_m_sends(address - 4)) {
+    fic_m_ring(address - 4).fic_pc := fic_s_head
+  } else {
+    fic_m_ring(address - 4).fic_pc := fic_r_head
+    gv.fic_cur := address - 4
+  }
+  retval := fic_m_ring(address - 4).fic_head
+}
+
+// The head moves by one, after the receiver read the slot it leaves.
+method store_FIC_HEAD(heap: IArray, gv: Ref, address: Int, value: Int)
+  requires fic_m_end(fic_m_ring(address - 4)) && fic_m_ok(fic_m_ring(address - 4), fic_m_cap(address - 4))
+  requires !fic_m_sends(address - 4) && fic_m_ring(address - 4).fic_pc == fic_r_slot
+  requires fic_m_count(fic_m_ring(address - 4), fic_m_cap(address - 4)) > 0
+  requires value == fic_m_next(fic_m_ring(address - 4).fic_head, fic_m_cap(address - 4))
+  ensures fic_m_end(fic_m_ring(address - 4)) && fic_m_ok(fic_m_ring(address - 4), fic_m_cap(address - 4))
+  ensures fic_m_ring(address - 4).fic_ops == old(fic_m_ring(address - 4).fic_ops) + 1
+  ensures fic_m_ring(address - 4).fic_tail == old(fic_m_ring(address - 4).fic_tail)
+  ensures fic_m_ring(address - 4).fic_flag == old(fic_m_ring(address - 4).fic_flag)
+  ensures fic_m_ring(address - 4).fic_val == old(fic_m_ring(address - 4).fic_val)
+  ensures fic_m_ring(address - 4).fic_head == value
+  ensures fic_m_ring(address - 4).fic_pc == fic_r_took
+{
+  fic_m_ring(address - 4).fic_ops := fic_m_ring(address - 4).fic_ops + 1
+  fic_m_ring(address - 4).fic_head := value
+  fic_m_ring(address - 4).fic_pc := fic_r_took
+}
+
+// The flag, read by the sender only, and only after its put: whatever the
+// receiver last stored.
+method load_FIC_FLAG(heap: IArray, gv: Ref, address: Int) returns (retval: Int)
+  requires fic_m_end(fic_m_ring(address - 8)) && fic_m_ok(fic_m_ring(address - 8), fic_m_cap(address - 8))
+  requires fic_m_sends(address - 8) && fic_m_ring(address - 8).fic_pc == fic_s_put
+  ensures fic_m_end(fic_m_ring(address - 8)) && fic_m_ok(fic_m_ring(address - 8), fic_m_cap(address - 8))
+  ensures fic_m_ring(address - 8).fic_ops == old(fic_m_ring(address - 8).fic_ops) + 1
+  ensures fic_m_ring(address - 8).fic_tail == old(fic_m_ring(address - 8).fic_tail)
+  ensures fic_m_ring(address - 8).fic_head == old(fic_m_ring(address - 8).fic_head)
+  ensures fic_m_ring(address - 8).fic_val == old(fic_m_ring(address - 8).fic_val)
+  ensures fic_m_ring(address - 8).fic_pc == fic_s_flag
+  ensures fic_m_ring(address - 8).fic_flag == retval
+  ensures 0 <= retval && retval < 4294967296
+{
+  fic_m_ring(address - 8).fic_ops := fic_m_ring(address - 8).fic_ops + 1
+  fic_m_ring(address - 8).fic_pc := fic_s_flag
+  fic_m_ring(address - 8).fic_flag := 0
+  retval := 0
+}
+
+// The flag, stored. The sender claims a request it read (1). The receiver
+// asks (0) having looked and found the ring empty, and cancels (1) having
+// looked again and found a value.
+method store_FIC_FLAG(heap: IArray, gv: Ref, address: Int, value: Int)
+  requires fic_m_end(fic_m_ring(address - 8)) && fic_m_ok(fic_m_ring(address - 8), fic_m_cap(address - 8))
+  requires fic_m_sends(address - 8) ==> fic_m_ring(address - 8).fic_pc == fic_s_flag && fic_m_ring(address - 8).fic_flag == 0 && value == 1
+  requires !fic_m_sends(address - 8) ==> (fic_m_ring(address - 8).fic_pc == fic_r_tail && fic_m_count(fic_m_ring(address - 8), fic_m_cap(address - 8)) == 0 && value == 0) || (fic_m_ring(address - 8).fic_pc == fic_r_again && fic_m_count(fic_m_ring(address - 8), fic_m_cap(address - 8)) > 0 && value == 1)
+  ensures fic_m_end(fic_m_ring(address - 8)) && fic_m_ok(fic_m_ring(address - 8), fic_m_cap(address - 8))
+  ensures fic_m_ring(address - 8).fic_ops == old(fic_m_ring(address - 8).fic_ops) + 1
+  ensures fic_m_ring(address - 8).fic_tail == old(fic_m_ring(address - 8).fic_tail)
+  ensures fic_m_ring(address - 8).fic_head == old(fic_m_ring(address - 8).fic_head)
+  ensures fic_m_ring(address - 8).fic_flag == old(fic_m_ring(address - 8).fic_flag)
+  ensures fic_m_ring(address - 8).fic_val == old(fic_m_ring(address - 8).fic_val)
+  ensures fic_m_sends(address - 8) ==> fic_m_ring(address - 8).fic_pc == fic_s_claim
+  ensures !fic_m_sends(address - 8) ==> fic_m_ring(address - 8).fic_pc == (value == 0 ? fic_r_ask : fic_r_cancel)
+{
+  fic_m_ring(address - 8).fic_ops := fic_m_ring(address - 8).fic_ops + 1
+  if (fic_m_sends(address - 8)) {
+    fic_m_ring(address - 8).fic_pc := fic_s_claim
+  } else {
+    fic_m_ring(address - 8).fic_pc := value == 0 ? fic_r_ask : fic_r_cancel
+  }
+}
+
+// A slot, stored: by the sender, having looked and found room, at the slot
+// its tail names in the ring in hand, which no value is in.
+method store_FIC_SLOT(heap: IArray, gv: Ref, address: Int, value: Int)
+  requires acc(gv.fic_cur)
+  requires fic_m_end(fic_m_here) && fic_m_ok(fic_m_here, fic_m_slots)
+  requires fic_m_sends(gv.fic_cur) && fic_m_here.fic_pc == fic_s_head
+  requires fic_m_count(fic_m_here, fic_m_slots) < fic_m_slots
+  requires address == gv.fic_cur + 16 + 8 * fic_m_slot(fic_m_here.fic_tail, fic_m_slots)
+  requires 0 <= value && value < 18446744073709551616
+  ensures acc(gv.fic_cur) && gv.fic_cur == old(gv.fic_cur)
+  ensures fic_m_end(fic_m_here) && fic_m_ok(fic_m_here, fic_m_slots)
+  ensures fic_m_here.fic_ops == old(fic_m_here.fic_ops) + 1
+  ensures fic_m_here.fic_tail == old(fic_m_here.fic_tail)
+  ensures fic_m_here.fic_head == old(fic_m_here.fic_head)
+  ensures fic_m_here.fic_flag == old(fic_m_here.fic_flag)
+  ensures fic_m_here.fic_val == value
+  ensures fic_m_here.fic_pc == fic_s_slot
+{
+  fic_m_here.fic_ops := fic_m_here.fic_ops + 1
+  fic_m_here.fic_val := value
+  fic_m_here.fic_pc := fic_s_slot
+}
+
+// A slot, loaded: by the receiver, after its head and having seen a value,
+// at the slot its head names in the ring in hand.
+method load_FIC_SLOT(heap: IArray, gv: Ref, address: Int) returns (retval: Int)
+  requires acc(gv.fic_cur)
+  requires fic_m_end(fic_m_here) && fic_m_ok(fic_m_here, fic_m_slots)
+  requires !fic_m_sends(gv.fic_cur) && fic_m_here.fic_pc == fic_r_head
+  requires fic_m_count(fic_m_here, fic_m_slots) > 0
+  requires address == gv.fic_cur + 16 + 8 * fic_m_slot(fic_m_here.fic_head, fic_m_slots)
+  ensures acc(gv.fic_cur) && gv.fic_cur == old(gv.fic_cur)
+  ensures fic_m_end(fic_m_here) && fic_m_ok(fic_m_here, fic_m_slots)
+  ensures fic_m_here.fic_ops == old(fic_m_here.fic_ops) + 1
+  ensures fic_m_here.fic_tail == old(fic_m_here.fic_tail)
+  ensures fic_m_here.fic_head == old(fic_m_here.fic_head)
+  ensures fic_m_here.fic_flag == old(fic_m_here.fic_flag)
+  ensures fic_m_here.fic_val == retval
+  ensures fic_m_here.fic_pc == fic_r_slot
+  ensures 0 <= retval && retval < 18446744073709551616
+{
+  fic_m_here.fic_ops := fic_m_here.fic_ops + 1
+  fic_m_here.fic_val := 0
+  fic_m_here.fic_pc := fic_r_slot
+  retval := 0
+}

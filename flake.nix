@@ -95,6 +95,9 @@
           hFileFilter = path: _type: builtins.match ".*\\.h$" path != null;
           # Pancake sources (`demo/pingpongpan/*.pnk`), read by the front end.
           pnkFileFilter = path: _type: builtins.match ".*\\.pnk$" path != null;
+          # The Viper model of a ring worked by Pancake (`filib/pnk/ring.vpr`),
+          # embedded in fic and fire.
+          vprFileFilter = path: _type: builtins.match ".*\\.vpr$" path != null;
 
           fiduciaOrCargo =
             path: type:
@@ -106,6 +109,7 @@
             || (cFileFilter path type)
             || (hFileFilter path type)
             || (pnkFileFilter path type)
+            || (vprFileFilter path type)
             || (craneLib.filterCargoSources path type);
 
           # The Pancake toolchain. Two CakeML revisions: 3440 builds images

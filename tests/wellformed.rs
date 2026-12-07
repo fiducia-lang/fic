@@ -843,7 +843,7 @@ fn wf2_acyclic_passes() {
     let (ok, stderr) = check("acyclic");
     assert!(ok, "expected the acyclic fixture to pass WF2:\n{stderr}");
     assert!(
-        stderr.contains("acyclicity"),
+        stderr.contains("Checked the channel dependency graph (WF2"),
         "expected the WF2 pass message:\n{stderr}"
     );
 }

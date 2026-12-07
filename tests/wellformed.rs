@@ -218,6 +218,25 @@ fn a_take_off_the_head_passes() {
     }
 }
 
+/// A take is a receive: a `notified` whose only receives are takes waits
+/// nowhere, so it is not receive-headed. Nothing would ask for the
+/// notification that runs it, and a value could sit in its ring for ever.
+#[test]
+fn a_notified_whose_only_receives_are_takes_is_not_receive_headed() {
+    for fi in [
+        "proc Notified() { e -> T(); }\n\
+         proc T() { [m.ready] m?v -> Skip [] [!m.ready] Skip; }",
+        "proc Notified() { e -> ([m.ready] m?v -> Notified() default Skip); }",
+    ] {
+        let found = ring_findings(fi);
+        assert_eq!(found.len(), 1, "{fi}: {found:?}");
+        assert!(
+            found[0].contains("is not receive-headed"),
+            "{fi}: {found:?}"
+        );
+    }
+}
+
 /// One test promises one value; a test of another ring promises none.
 #[test]
 fn a_receive_off_the_head_that_no_test_promised_warns() {

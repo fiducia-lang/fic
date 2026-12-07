@@ -90,7 +90,8 @@ guard at the top, unless the guard makes the branch a
 [join](carried-cycles.md#the-join). Otherwise the handler could run without consuming the
 message that woke it and never return to the kernel. A branch of the head is
 itself a receive, not a call to a process that receives. A `notified` that
-never receives (a PD that only sends) needs no head.
+never receives (a PD that only sends) needs no head; a
+[take](carried-cycles.md#the-take) counts as a receive here.
 
 No receive carries a guard. While a guard is false the message stays
 queued and the PD sleeps; if every branch of its head is closed, nothing

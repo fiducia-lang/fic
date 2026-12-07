@@ -4,7 +4,7 @@
 //!
 //! Where a message is taken is read off the graph of `microkit.notified`,
 //! whose head is the out-edges of `init` (`recv_head.rs`): a notified that
-//! receives at all receives at its head. The guard rule is read
+//! receives at all, be it only by takes, receives at its head. The guard rule is read
 //! off the typed term of the notified and the protected body
 //! (`guarded_choice.rs`): the graph conjoins an enclosing guard onto the
 //! choice it guards, and the rule is per choice. `Init` (the Lean's
@@ -51,7 +51,10 @@ pub fn check_graphs(tast: &Tast, system: &System) -> Result<(), Diagnostics> {
         if let Some(notified) = notified {
             let ccfg = &orchestration.notified;
             // A notified that never receives needs no receive at its head.
-            if ccfg.edges.iter().any(Edge::blocks) {
+            // A take is a receive: a notified whose only receives are
+            // takes waits nowhere, so nothing asks for the notification
+            // that would run it, and a value can sit in its ring for ever.
+            if ccfg.edges.iter().any(|e| e.blocks() || e.take) {
                 graph.head(notified.process, ccfg);
             }
             graph.choices(notified.process);

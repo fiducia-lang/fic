@@ -9,7 +9,8 @@ and free ones back. `fic` accepts both in a restricted form. This page
 states the forms, and argues that a system `fic` accepts without a finding
 cannot deadlock.
 
-> **An argument on paper.** The Lean model of CoreFi proves deadlock freedom
+> **An argument on paper.** The Lean model of CoreFi
+> ([fidus](https://github.com/fiducia-lang/fidus)) proves deadlock freedom
 > for guards that read no ring and for a channel graph with no cycle.
 > Nothing on this page is mechanised there. What a machine has checked is
 > listed [below](#what-a-machine-has-checked).
@@ -38,6 +39,11 @@ The receive cannot wait: when the guard holds, a value is there. It is a
 step, like an event, and the PD still waits only at its head. Here `ready`
 only looks. The PD does not sleep on `cli_free`, so it asks that ring's
 sender for nothing.
+
+A take is still a receive, so a `notified` with a take must be
+receive-headed like any other that receives. One whose only receives were
+takes would wait nowhere: nothing would ask for the notification that runs
+it, and a value could sit in its ring for ever.
 
 ### The join
 
@@ -75,6 +81,10 @@ that no test promised. Two limits of the check as it is:
 
 - A guarded call to a helper that receives (`[c.ready] Take()`) is not
   recognised as a take. Write the receive in the branch.
+- A helper's parameter is not passed: it is the variable of that name. So
+  the helper that goes on with a received value names its parameter as the
+  receive named its binder, `rx_active?f -> Have(f)` with
+  `proc Have(f: uint8)`.
 - A `c.ready` in the guard of a send on a `Sync` channel is a finding: the
   C tests the ring and then waits in the call, and the ring may fill
   meanwhile, which the model does not show. Test in a step before the call.
@@ -296,6 +306,14 @@ cycles than having none, and redoing what rests on either.
 - **Loss.** A send that finds its ring full loses its value. The count of
   step 2 stays above zero, but it can fall. A system that wants every
   buffer back gives each ring a slot for every buffer that travels on it.
+- **A PD left waiting.** The claim is about the system as a whole. One PD
+  can wait for ever on another that is still running and never sends to it
+  again, while the rest goes on.
+- **Divergence.** `Div` is a PD that steps for ever and does nothing, so a
+  system with a PD in `Div` is not deadlocked in the sense of the claim,
+  though whatever waits for that PD waits for ever. A path that ends in
+  `Div` is not a path back to the head or to the end of `init`, so
+  conditions 2 and 3 say nothing about it.
 
 ## Where the idea comes from
 

@@ -20,10 +20,12 @@ use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 
-use super::{c, pnk, ForeignKind};
+use super::pnk::ring;
+use super::{c, pnk, ForeignKind, ForeignModules};
 use crate::ast::RawAst;
+use crate::error::{format_errors, Diagnostic};
 use crate::tast::{Const, Struct, TyEnv};
 
 /// The include directory, relative to the project.
@@ -82,6 +84,93 @@ pub fn export(project: &Path, rawast: &RawAst, tenv: &TyEnv) -> Result<PathBuf> 
         }
     }
     Ok(include)
+}
+
+/// The Pancake file `tenv`'s channels name (`by "ring.pnk"`), held to the
+/// rules of a ring file ([`ring::check`]), and fic's specification for it
+/// written beside the data-layer headers: the steps ([`ring::model`]) and
+/// the contracts ([`ring::header`]), for where the rings are mapped. So it
+/// runs on the typed system, its vaddrs laid out. Returns the file; `None`
+/// if no channel names one.
+///
+/// # Errors
+///
+/// The file cannot be read, breaks a rule (each reported in it), or is
+/// imported by a program too; the rings are mapped too far apart; or as
+/// [`export`].
+pub fn export_ring(tenv: &TyEnv, foreign: &ForeignModules) -> Result<Option<PathBuf>> {
+    let rings: Vec<_> = tenv
+        .chans
+        .iter()
+        .filter_map(|ch| {
+            let buffer = ch.buffer.as_ref()?;
+            Some((ch, buffer, buffer.by.as_ref()?))
+        })
+        .collect();
+    // One file for the system, by `rast`'s rule.
+    let project = Path::new(&tenv.file).parent().unwrap_or(Path::new(""));
+    let gen = project.join(DIR).join("gen");
+    let generated = [ring::MODEL_FILE, ring::HEADER_FILE].map(|f| gen.join(f));
+    let Some((first, _, written)) = rings.first() else {
+        // No ring file now: `fire verify` would prove what an earlier
+        // build left.
+        for stale in generated {
+            if fs::read_to_string(&stale).is_ok_and(|text| text.starts_with(MARKER)) {
+                fs::remove_file(&stale)
+                    .with_context(|| format!("failed to remove {}", stale.display()))?;
+            }
+        }
+        return Ok(None);
+    };
+    let report = |m: String| {
+        let message = format!(
+            "channel '{}': by \"{}\": {m}",
+            first.name,
+            written.display()
+        );
+        let mut diag = Diagnostic::at(message, first.span.clone(), tenv.file.clone());
+        diag.resolve_source();
+        anyhow!("{}", format_errors(&[diag], &tenv.file))
+    };
+    // Its name goes into a comment and a path.
+    let name = written.to_string_lossy();
+    if !name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "_-./".contains(c))
+    {
+        return Err(report(
+            "a ring file's path is letters, digits, `_`, `-`, `.` and `/`".to_owned(),
+        ));
+    }
+    let file = project.join(written);
+    let src =
+        fs::read_to_string(&file).map_err(|e| report(format!("cannot read the file: {e}")))?;
+    let on_disk = fs::canonicalize(&file).unwrap_or_else(|_| file.clone());
+    if foreign.modules.iter().any(|m| m.file == on_disk) {
+        return Err(report(
+            "a program imports the file, but a ring's functions are fic's to call".to_owned(),
+        ));
+    }
+    ring::check(&src).map_err(|faults| {
+        let name = file.display().to_string();
+        let mut diags: Vec<Diagnostic> = faults
+            .into_iter()
+            .map(|(m, span)| Diagnostic::new(m, span, src.clone()))
+            .collect();
+        diags.truncate(8);
+        anyhow!("{}", format_errors(&diags, &name))
+    })?;
+    let vaddrs: Vec<u64> = rings
+        .iter()
+        .flat_map(|(_, buffer, _)| [buffer.sender, buffer.receiver])
+        .map(|m| tenv.mappings[m].vaddr)
+        .collect();
+    let window = ring::window(&vaddrs).map_err(report)?;
+    fs::create_dir_all(&gen).with_context(|| format!("failed to create {}", gen.display()))?;
+    let [model, header] = generated;
+    write_generated(&model, &ring::model())?;
+    write_generated(&header, &ring::header(&name, &window))?;
+    Ok(Some(file))
 }
 
 /// The memory routines' header, under `include/gen/`.

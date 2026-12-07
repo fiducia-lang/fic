@@ -3,6 +3,9 @@
 //! (`annotation.rs`). `pancake2viper` proves the contracts against the code;
 //! the model assumes them (see `demo/pingpongpan/README.md`).
 //!
+//! A channel's ring may be worked by a Pancake file too (`ring.rs`): there
+//! fic writes the contracts and the file is held to them.
+//!
 //! Contract extraction is easy for Pancake specifically: an exported
 //! function takes and returns only words and can't see the generated C's
 //! state, so its whole effect on the model is its return value — exactly
@@ -10,6 +13,7 @@
 
 pub mod annotation;
 mod header;
+pub mod ring;
 // The reader, named for the language.
 #[allow(clippy::module_inception)]
 mod pnk;

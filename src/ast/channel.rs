@@ -6,6 +6,7 @@
 use serde::Serialize;
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
+use std::path::PathBuf;
 
 use super::types::{ArraySize, Type};
 
@@ -20,6 +21,9 @@ pub struct ChannelBuffer {
     /// The ring's capacity, `via buf<T, N>`; without one, as many slots as
     /// fit in the region.
     pub capacity: Option<ArraySize>,
+    /// The Pancake file that works the ring, `via buf<T, N> by "ring.pnk"`,
+    /// as written; without one, filib's ring.
+    pub by: Option<PathBuf>,
 }
 
 /// Channel declaration connecting two protection domains.

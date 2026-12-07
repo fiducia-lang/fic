@@ -44,7 +44,9 @@ use super::recovery::parse_with_recovery;
 
 use winnow::ascii::dec_uint;
 
-use super::lexer::{hex, identifier, keyword, offset, reserved, symbol, ws, Input, PResult};
+use super::lexer::{
+    file_path, hex, identifier, keyword, offset, reserved, symbol, ws, Input, PResult,
+};
 use super::types::{array_size, parse as parse_type, security_label};
 
 // ============================================================================
@@ -166,16 +168,23 @@ fn system_decl(input: &mut Input<'_>) -> PResult<SystemDecl> {
 // Declaration Parsers — Channel
 // ============================================================================
 
+/// `by`, before a buffer's ring file. A word of this one place and no
+/// keyword: a name `by` stays a name everywhere else.
+const BY: &str = "by";
+
 /// Parse a buffered-capable channel declaration: the async unidirectional channel.
 ///
 /// ```text
 /// [Async] Chan name = pdA --> pdB;                    // signal only
 /// [Async] Chan name = pdA --> pdB via buf<Type>;      // with a buffer
+/// [Async] Chan name = pdA --> pdB via buf<Type, N> by "ring.pnk";
 /// ```
 ///
 /// The `Async` keyword is optional — `Chan` without `Sync` is always async.
 /// The `via` clause is optional; when present it names the backing [`MemoryRegion`]
 /// and the slot type, which every buffer names.
+/// A buffer's `by` clause names the Pancake file that works its ring
+/// ([`BY`]).
 /// The trailing `;` is optional. Any other arrow backtracks to [`signal_channel_decl`].
 fn async_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
     let start = offset(input)?;
@@ -211,6 +220,14 @@ fn async_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
                     payload: parse_type,
                     capacity: opt(preceded((ws, ',', ws), array_size)),
                     _: (ws, '>'),
+                    by: opt(preceded(
+                        (ws, reserved(BY), ws),
+                        cut_err(delimited('"', file_path, '"'))
+                            .context(StrContext::Label("ring file"))
+                            .context(StrContext::Expected(StrContextValue::Description(
+                                "the quoted Pancake file that works the ring: `by \"ring.pnk\"`",
+                            ))),
+                    )),
                 }))
                 .context(StrContext::Expected(StrContextValue::Description(
                     "a buffer, its payload type and optionally its capacity: `via region<T>` or `via region<T, N>`",
@@ -650,6 +667,7 @@ mod tests {
                     region: "buf".to_string(),
                     payload: Type::Struct("Buf".to_string()),
                     capacity: Some(capacity),
+                    by: None,
                 }),
                 "{input}"
             );
@@ -669,6 +687,7 @@ mod tests {
                 region: "buf".to_string(),
                 payload: Type::Primitive(PrimitiveType::UInt32),
                 capacity: None,
+                by: None,
             })
         );
     }
@@ -684,8 +703,38 @@ mod tests {
                 region: "ring_buf".to_string(),
                 payload: Type::Struct("Packet".to_string()),
                 capacity: None,
+                by: None,
             })
         );
+    }
+
+    #[test]
+    fn a_buffer_may_name_the_pancake_file_that_works_its_ring() {
+        for input in [
+            "Chan c = pd1 --> pd2 via buf<uint8, 4> by \"ring.pnk\";",
+            "Chan c = pd1 --> pd2 via buf<uint8, 4>by\"ring.pnk\"",
+        ] {
+            let mut remaining = LocatingSlice::new(input);
+            let r = async_channel_decl(&mut remaining).unwrap();
+            assert_eq!(
+                r.buffer,
+                Some(ChannelBuffer {
+                    region: "buf".to_string(),
+                    payload: Type::Primitive(PrimitiveType::UInt8),
+                    capacity: Some(ArraySize::Lit(4)),
+                    by: Some(PathBuf::from("ring.pnk")),
+                }),
+                "{input}"
+            );
+        }
+        // After `by`, the file is owed.
+        let errors = parse("Chan c = pd1 --> pd2 via buf<uint8> by ring;").unwrap_err();
+        let message = errors[0].message();
+        assert!(message.contains("by \"ring.pnk\""), "{message}");
+        // `by` is a word of this place only: a channel may still be named so.
+        assert!(parse("Chan by = pd1 --> pd2;").is_ok());
+        // And a name that begins with it is no `by` clause.
+        assert!(parse("Chan c = pd1 --> pd2 via buf<uint8>;\nChan bypass = pd1 --> pd2;").is_ok());
     }
 
     // A buffered channel is one-way: `via` after `<->` is rejected at the `via`.

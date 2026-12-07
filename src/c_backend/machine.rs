@@ -60,15 +60,35 @@ pub(super) fn c_string(text: &str) -> String {
     out
 }
 
+/// How `c.ready` reads its ring where an expression stands.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Reads {
+    /// Nothing waits on the answer: a look (`fi_ready`).
+    Look,
+    /// The guard of a receive the PD waits on: an empty ring is asked on, so
+    /// the next send wakes the PD (`fi_ready_or_ask`).
+    Ask,
+}
+
 /// An expression in a body whose variables are `body_vars`, as C. Every binary
 /// node is parenthesised, so C precedence cannot disagree with the parse; a
-/// call is the bare function name.
+/// call is the bare function name. `c.ready` only looks.
 pub(super) fn c_expr<'a>(
     names: CView<'a>,
     body_vars: &'a IdVec<BodyVarId, BodyVar>,
     e: &'a tast::Expr,
 ) -> String {
-    let sub = |e| c_expr(names, body_vars, e);
+    c_expr_as(names, body_vars, e, Reads::Look)
+}
+
+/// [`c_expr`], with `c.ready` read as `reads` says.
+fn c_expr_as<'a>(
+    names: CView<'a>,
+    body_vars: &'a IdVec<BodyVarId, BodyVar>,
+    e: &'a tast::Expr,
+    reads: Reads,
+) -> String {
+    let sub = |e| c_expr_as(names, body_vars, e, reads);
     match &e.kind {
         tast::ExprKind::Lit(Lit::Bool(b)) => b.to_string(),
         tast::ExprKind::Lit(Lit::Int(n)) => n.to_string(),
@@ -78,8 +98,11 @@ pub(super) fn c_expr<'a>(
         tast::ExprKind::Vaddr(m) => names.c_mapping(&names.tenv.mappings[*m], "vaddr"),
         // Known only at load time: the patched `m_paddr`.
         tast::ExprKind::Paddr(m) => names.c_mapping(&names.tenv.mappings[*m], "paddr"),
-        tast::ExprKind::Ready(c) => ring::ready(names, *c),
-        tast::ExprKind::Call(call) => c_call(names, body_vars, call),
+        tast::ExprKind::Ready(c) => ring::ready(names, *c, reads),
+        tast::ExprKind::Call(call) => {
+            let args: Vec<String> = call.args.iter().map(sub).collect();
+            format!("{}({})", names.tenv.ffis[call.callee].name, args.join(", "))
+        }
         tast::ExprKind::Sizeof { ty, .. } => format!("sizeof({})", c_ty(names.view.tenv, ty)),
         tast::ExprKind::Cast { expr, ty } => {
             format!("(({})({}))", c_ty(names.view.tenv, ty), sub(expr))
@@ -112,6 +135,13 @@ pub(super) fn c_call<'a>(
 /// An expression on an edge written in `process`, as C.
 fn edge_expr<'a>(names: CView<'a>, process: ProcId, e: &'a tast::Expr) -> String {
     c_expr(names, &names.body().processes[process].body_vars, e)
+}
+
+/// The guard of a receive the PD waits on, written in `process`, as C:
+/// a `c.ready` in it asks.
+fn wait_guard<'a>(names: CView<'a>, process: ProcId, g: &'a tast::Expr) -> String {
+    let body_vars = &names.body().processes[process].body_vars;
+    c_expr_as(names, body_vars, g, Reads::Ask)
 }
 
 /// Which entry-point graph a location belongs to; the tag keeps the
@@ -407,7 +437,7 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
             };
             // The guard first: a buffered receive's test takes the value.
             let test = match &edge.guard {
-                Some(g) => format!("({}) && {test}", edge_expr(names, edge.process, g)),
+                Some(g) => format!("({}) && {test}", wait_guard(names, edge.process, g)),
                 None => test,
             };
             let _ = writeln!(sw, "    if ({test}) {{");

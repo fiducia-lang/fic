@@ -1381,6 +1381,36 @@ mod tests {
         assert_eq!(calls, 2, "{c}");
     }
 
+    /// `c.ready` in the guard of a receive the PD waits on asks on an empty
+    /// ring (`fi_ready_or_ask`), so a send wakes the PD; as a value it only
+    /// looks (`fi_ready`).
+    #[test]
+    fn a_ready_in_the_guard_of_a_wait_asks_and_elsewhere_looks() {
+        let files = emit(&project(
+            BUFFERED_JOIN_FIS,
+            &[(
+                "dd",
+                "seen: bool;
+                 evt note: seen = left.ready;
+                 @bind(microkit.init)
+                 proc Init() { Skip; }
+                 @bind(microkit.notified)
+                 proc Notified() {
+                     [left.ready && right.ready] left?x -> right?y -> note -> Notified();
+                 }",
+            )],
+        ))
+        .unwrap();
+        let c = unit(&files, "dd.c");
+        assert!(
+            notified_of(c).contains(
+                "if (((fi_ready_or_ask(left)) && (fi_ready_or_ask(right))) && fi_recv(left, &x, sizeof x)) {"
+            ),
+            "{c}"
+        );
+        assert!(c.contains("seen = fi_ready(left);"), "{c}");
+    }
+
     /// A buffered receive beside a `default` is a receive as any other: with
     /// no guard of its own it closes the `default`, and the PD parks there.
     #[test]

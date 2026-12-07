@@ -1,0 +1,22 @@
+[project]
+name = "copier"
+src = "."
+
+[run]
+mode = "qemu"
+args = [
+    "-machine", "virt,virtualization=on",
+    "-cpu",     "cortex-a53",
+    "-serial",  "mon:stdio",
+    "-device",  "loader,file={img},addr=0x70000000,cpu-num=0",
+    "-m",       "size=2G",
+    "-nographic",
+]
+
+[run.target]
+board = "qemu_virt_aarch64"
+profile = "debug"
+allow_wf2_cycles = true # Each active queue and its free queue are a cycle.
+
+[verify.model_checker]
+mode = "verifyta"

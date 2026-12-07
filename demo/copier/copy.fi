@@ -1,0 +1,27 @@
+/*
+
+At boot: nothing to do. :)
+Each time it is woken up, if rx_active holds a frame AND cli_free holds a free buffer:
+take both, copy the frame, send the full client buffer on, send the rx buffer home, then look again.
+Otherwise go back to sleep and leave what has arrived in its queue.
+
+*/
+
+// Copies so far.
+copied: uint8;
+
+evt copy_frame.|f: uint8, c: uint8|: {
+    copied = copied + 1;
+    dbg("rx buffer ", f, " into client buffer ", c);
+}
+
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+    [rx_active.ready && cli_free.ready]
+        rx_active?f -> cli_free?c -> copy_frame.f.c -> cli_active!c -> rx_free!f -> Notified();
+}

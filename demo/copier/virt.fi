@@ -1,0 +1,43 @@
+/*
+
+At boot, send out both rx buffers with a frame in each.
+Each time it is woken up, an rx buffer has come back.
+If frames are left, put the next frame in the buffer and send it again.
+Otherwise it keeps the buffer.
+
+*/
+
+// Frames sent so far, and rx buffers back for good.
+sent: uint8;
+home: uint8;
+
+evt first: {
+    dbg("frame ", sent + 1, " in rx buffer ", sent);
+    sent = sent + 1;
+}
+
+evt fill.|b: uint8|: {
+    sent = sent + 1;
+    dbg("frame ", sent, " in rx buffer ", b);
+}
+
+evt retire.|b: uint8|: {
+    home = home + 1;
+    dbg("rx buffer ", b, " is home");
+}
+
+@bind(microkit.init)
+proc Init() {
+        [sent < RX_BUFS] rx_active!sent -> first -> Init()
+    []  [sent >= RX_BUFS] Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+    rx_free?b -> Refill(b);
+}
+
+proc Refill(b: uint8) {
+        [sent < FRAMES] fill.b -> rx_active!b -> Notified()
+    []  [sent >= FRAMES] retire.b -> Notified();
+}

@@ -67,12 +67,13 @@ ProtectionDomain monitor(120, 0, 200, 1000);  // priority 120, IRQ 0, 200 µs / 
 
 ## System composition
 
-A `.fis` file ends with a `System = ...` clause that names the PDs to
-include, joined by the interleave operator `|||`, the only composition. Every PD referenced in `System` must be declared above:
+A `.fis` file may hold a `System = ...` clause that names its PDs, joined
+by the interleave operator `|||`, the only composition. The clause is
+optional, and every PD it names must be declared:
 
 ```text
 System = eth_outer ||| dd ||| eth_inner ||| simulate;
 ```
 
-PDs declared but omitted from `System` are dead code and currently produce
-no error; this may tighten in a future revision.
+The clause is checked for undeclared names only: every declared PD is built,
+whether or not `System` lists it.

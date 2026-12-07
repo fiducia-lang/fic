@@ -1,4 +1,4 @@
-//! `Process → Ccfg`: `Lean4CoreFi`'s `Proc.lower` and `Proc.toCcfg`
+//! `Process → Ccfg`: `fidus`'s `Proc.lower` and `Proc.toCcfg`
 //! (`CoreFi/Flattening.lean`) on fic's typed AST, one arm per equation.
 //!
 //! `flatten ρ ℓᵢ ℓₒ g` (Lean's `lower`) flattens `ρ` from location `ℓᵢ`

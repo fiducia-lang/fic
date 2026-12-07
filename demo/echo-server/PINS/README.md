@@ -39,11 +39,10 @@ actually run the state-space exploration/deadlock check — so from a
 user's perspective, invoking `prom2lts-seq -d model.pml` both compiles and
 checks in one step.
 
-Not installed anywhere permanent yet — built from source in a session
-scratchpad during this investigation (`git clone` + submodules for
+Built from source for this investigation (`git clone` + submodules for
 `ltsmin`, which vendors `spins` as a submodule). See
 [`known_issues.md`](known_issues.md) for what it took to get a working
-build on this machine, and what it will and won't accept.
+build on Apple Silicon macOS, and what it will and won't accept.
 
 ## File
 
@@ -58,13 +57,12 @@ current design. Kept for its own historical value (the SpinS-compatibility
 fixes below are still accurate *as fixes*, just applied to an outdated
 base model) rather than deleted.
 
-[`channel_struct_investigation/`](channel_struct_investigation/) — a
-minimal isolated repro built to root-cause a state-count surprise found
-along the way (see [`../spin-updated/myths_of_state_count.md`](../spin-updated/myths_of_state_count.md)).
+A state-count surprise found along the way is written up in
+[`../spin-updated/myths_of_state_count.md`](../spin-updated/myths_of_state_count.md).
 
 ## Known issues
 
 See [`known_issues.md`](known_issues.md) — build problems specific to
-this machine (Apple Silicon macOS) and Promela language constructs SpinS
+Apple Silicon macOS and Promela language constructs SpinS
 doesn't support or gets wrong, collected in one place so the next attempt
 doesn't have to rediscover them.

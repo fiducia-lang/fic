@@ -20,7 +20,7 @@
 # Program (`.fi`) Items
 
 - [Imports and Mappings](items/imports-and-mappings.md)
-- [Boot Initialisation: `Init` and Setvars](items/init-process.md)
+- [Boot Initialisation: `Init` and Mapping Symbols](items/init-process.md)
 - [Variable Declarations](items/variable-declarations.md)
 - [Event Declarations](items/event-blocks.md)
 - [Debug Output](items/debug-output.md)

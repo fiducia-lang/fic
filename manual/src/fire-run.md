@@ -24,8 +24,10 @@ fire clean [PROJECT_DIR]
 1. Reads `fire.toml` and resolves the source directory (`project.src`).
 2. Builds the image with `fic <src> --board <board> --build-profile <profile>`,
    with the toolchain from `[run.target]` or the environment, and the
-   model with `fic <src> --emit=xta`. Each is skipped when it is newer
-   than every source file and `fire.toml` (`✓ image up to date`).
+   model with `fic <src> --emit=xta`. The image is skipped when it is
+   newer than every source file and `fire.toml`, the model when it is
+   newer than every source file (`✓ image up to date: …`,
+   `✓ model up to date: …`).
 3. `fire run` only: launches `qemu-system-aarch64` with the `[run] args`,
    `{img}` replaced by the image's path.
 
@@ -61,7 +63,7 @@ and the values patched into each PD.
 
 | Symptom | Likely cause / fix |
 |---------|--------------------|
-| `could not read .../fire.toml` | `PROJECT_DIR` has no manifest: pass the project directory, not the repository root. |
+| `no fire.toml in ...` | `PROJECT_DIR` has no manifest: pass the project directory, not the repository root. |
 | `Could not read MICROKIT_SDK environment variable` | Set `$MICROKIT_SDK` or `[run.target] sdk`. Likewise for `GCC` and `LD`. |
 | `board path '...' does not exist` | `[run.target] board` / `profile` is not a directory under `<sdk>/board/`. |
 | `failed to launch fic` | Put `fic` beside `fire` or on `PATH`, or set `$FIRE_FIC`. |

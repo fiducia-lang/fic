@@ -1,53 +1,108 @@
 name: Version Bump
 
+# Runs on the push a merge makes, not on the pull request's own event: for a
+# pull request from a fork that run has a read-only token and cannot push the
+# bump. A push run is always the repository's own. A direct push to main
+# belongs to no pull request and bumps nothing.
+#
+# The bump is pushed as the version bot, a GitHub App that main's protection
+# rule lets past its pull-request requirement; nothing else is. The app's
+# client id is the variable VERSION_BOT_CLIENT_ID, its private key the secret
+# VERSION_BOT_PRIVATE_KEY.
 on:
-  pull_request:
-    types: [closed]
-    branches:
-      - '**'
+  push:
+    branches: [main]
+
+# One bump at a time, each from the main it finds.
+concurrency:
+  group: version-bump
+  cancel-in-progress: false
 
 jobs:
   bump-version:
-    if: github.event.pull_request.merged == true
+    # The bump's own push starts this workflow again (it is made with the
+    # bot's token, not GITHUB_TOKEN); this is what stops it there.
+    if: "!startsWith(github.event.head_commit.message, 'bump version:')"
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      actions: write
+      contents: read
+      pull-requests: read
 
     steps:
-      - uses: actions/checkout@v7
+      # The title is data here: it is read into a shell variable and matched,
+      # never pasted into the script, so a title cannot run as a command.
+      - name: Find the merged pull request and its bump type
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          title=""
+          for _ in 1 2 3; do
+            title=$(gh api "repos/$REPO/commits/$SHA/pulls" \
+              --jq '[.[] | select(.merged_at != null and .base.ref == "main")][0].title // empty')
+            [ -n "$title" ] && break
+            sleep 5
+          done
+          if [ -z "$title" ]; then
+            echo "No merged pull request for $SHA: nothing to bump."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          case "$title" in
+            *"[major]"*) bump="major" ;;
+            *"[minor]"*) bump="minor" ;;
+            *) bump="patch" ;;
+          esac
+          echo "found=true" >> "$GITHUB_OUTPUT"
+          echo "type=$bump" >> "$GITHUB_OUTPUT"
+
+      - name: Token for the version bot
+        id: bot
+        if: steps.pr.outputs.found == 'true'
+        uses: actions/create-github-app-token@v3
         with:
+          client-id: ${{ vars.VERSION_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.VERSION_BOT_PRIVATE_KEY }}
+          permission-contents: write
+
+      - uses: actions/checkout@v7
+        if: steps.pr.outputs.found == 'true'
+        with:
+          ref: main
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ steps.bot.outputs.token }}
 
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.pr.outputs.found == 'true'
 
       - name: Install cargo-edit
-        uses: taiki-e/install-action@v2.90.3
+        if: steps.pr.outputs.found == 'true'
+        uses: taiki-e/install-action@v2.90.11
         with:
           tool: cargo-edit
 
       - name: Configure git
+        if: steps.pr.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          SLUG: ${{ steps.bot.outputs.app-slug }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-      - name: Determine bump type from PR title
-        id: bump-type
-        run: |
-          PR_TITLE="${{ github.event.pull_request.title }}"
-          if [[ "$PR_TITLE" =~ \[major\] ]]; then
-            echo "type=major" >> $GITHUB_OUTPUT
-          elif [[ "$PR_TITLE" =~ \[minor\] ]]; then
-            echo "type=minor" >> $GITHUB_OUTPUT
-          else
-            echo "type=patch" >> $GITHUB_OUTPUT
-          fi
+          # The bump is the bot's commit as well as its push. The bot's
+          # account id is part of its no-reply address.
+          id=$(gh api "/users/${SLUG}[bot]" --jq .id)
+          git config user.name "${SLUG}[bot]"
+          git config user.email "${id}+${SLUG}[bot]@users.noreply.github.com"
 
       - name: Bump version
-        run: cargo set-version --bump ${{ steps.bump-type.outputs.type }}
+        if: steps.pr.outputs.found == 'true'
+        env:
+          BUMP: ${{ steps.pr.outputs.type }}
+        run: cargo set-version --bump "$BUMP"
 
       - name: Read new version and commit
+        if: steps.pr.outputs.found == 'true'
         run: |
           # Version lives in [workspace.package]; read it via cargo metadata
           # (fic and fire inherit it, so either package reports the same value).
@@ -61,15 +116,9 @@ jobs:
           git tag "v${VERSION}"
 
       - name: Push
+        if: steps.pr.outputs.found == 'true'
         run: |
-          git push origin ${{ github.event.pull_request.base.ref }}
+          # This push changes Cargo.lock, so it starts nix-cache.yml, which
+          # rebuilds the caches that key on it.
+          git push origin HEAD:main
           git push origin --tags
-
-      # Every bump on main rebuilds main's caches, which key on the Cargo.lock
-      # it just rewrote. A push made with this token starts no workflow; a
-      # dispatch does.
-      - name: Rebuild main's caches
-        if: github.event.pull_request.base.ref == 'main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run nix-cache.yml --ref main

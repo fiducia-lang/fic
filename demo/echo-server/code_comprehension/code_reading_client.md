@@ -220,8 +220,7 @@ reflect reality, that's a reasonable simplifying assumption, but it is an
 assumption, not something covered by the existing verification, and worth
 recording explicitly as a gap between the model and the real system.
 
-Unverified assumptions behind that trust — see
-[echo_server_notes.md](echo_server_notes.md)'s §5.
+The assumptions behind that trust are unverified.
 
 ## The `net_queue` data structure: rings, descriptors, and who owns what
 
@@ -478,13 +477,11 @@ on to its next iteration (if any) having lost one reply.
 ### `tx_active` full (`:349`) and `rx_free` full (`:268`) — both structurally unreachable
 
 Neither call site has a full-check guard at all, but both are ruled out by a
-conservation argument — see [echo_server_notes.md](echo_server_notes.md)'s
-§1.
+conservation argument.
 
-The findings that used to be written out in full below now live in
-[echo_server_audit.md](echo_server_audit.md) (confirmed C-source bugs) or
-[echo_server_notes.md](echo_server_notes.md) (everything else), grouped
-with the matching issue found in the other PDs:
+The confirmed C-source bugs that used to be written out in full below now
+live in [echo_server_audit.md](echo_server_audit.md), grouped with the
+matching issue found in the other PDs; the rest is not in the audit:
 
 - The vacuous `assert` at `lib_sddf_lwip.c:462` — `echo_server_audit.md`
   §3.
@@ -492,4 +489,5 @@ with the matching issue found in the other PDs:
   re-arm/recheck loop — `echo_server_audit.md` §4.
 - The dead `net_rx_handle`/`net_tx_handle` copy in `echo.c`, and the
   duplicated gated-notify logic across `sddf_lwip_maybe_notify()` and
-  `handle_empty_tx_free_default()` — `echo_server_notes.md` §3.
+  `handle_empty_tx_free_default()` — not a C-source bug, so not in the
+  audit.

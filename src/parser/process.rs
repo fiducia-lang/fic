@@ -207,15 +207,14 @@ fn process_body(input: &mut Input<'_>) -> PResult<Process> {
     })
 }
 
-/// Parse a parameter list `( ident ':' Type (',' ident ':' Type)* )?`.
-/// Empty parens or omitted parens both yield an empty Vec.
+/// Parse a parameter list `'(' (ident ':' Type (',' ident ':' Type)*)? ')'`.
+/// The parentheses are required: a process is `proc Name() { ... }`.
 fn param_list(input: &mut Input<'_>) -> PResult<Vec<(Type, String)>> {
-    opt(delimited(
-        ('(', ws),
+    delimited(
+        cut_err(('(', ws)).context(StrContext::Expected(StrContextValue::CharLiteral('('))),
         separated(0.., typed_param, (ws, ',', ws)),
         (ws, ')'),
-    ))
-    .map(Option::unwrap_or_default)
+    )
     .parse_next(input)
 }
 
@@ -485,6 +484,12 @@ mod tests {
         // every other declaration span.
         assert_eq!(sp.span, start - 1..src.len());
         assert_eq!(&src[sp.span.start..], " proc Init() { Skip; }");
+    }
+
+    #[test]
+    fn test_process_needs_its_parentheses() {
+        let mut remaining = LocatingSlice::new("proc Init { Skip; }");
+        assert!(parse(&mut remaining).is_err());
     }
 
     #[test]

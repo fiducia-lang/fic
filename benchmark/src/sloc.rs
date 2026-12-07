@@ -10,15 +10,6 @@ use std::process::{self, Command};
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
-/// METRICS.md's buckets: the code each IR's checkpoint runs.
-pub const BUCKETS: [(&str, &[&str]); 5] = [
-    ("ast", &["src/ast", "src/parser"]),
-    ("rast", &["src/rast"]),
-    ("tast", &["src/tast", "src/ty"]),
-    ("ccfg", &["src/ccfg", "src/wfcheck", "src/middle.rs"]),
-    ("gen_img", &["src/c_backend", "src/microkit"]),
-];
-
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct Language {

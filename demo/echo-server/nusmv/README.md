@@ -14,11 +14,11 @@ below.
 ## Why this exists
 
 An experiment: after finding SPIN a better architectural fit than Uppaal
-for this kind of untimed, async signalling protocol (see the parent
-README's tool-comparison research), the natural follow-up question was
+for this kind of untimed, async signalling protocol, the natural follow-up
+question was
 whether the same protocol translates equally well into NuSMV — a
 *symbolic* (BDD-based) model checker, architecturally the odd one out
-among the four we looked at (SPIN, Uppaal, FDR, NuSMV).
+among the tools in this directory.
 
 Translated **directly from `../uppaal/echo_server.xml`**, one `pc_*`
 state machine per Uppaal template — not derived from the Spin model. That
@@ -115,7 +115,7 @@ Uppaal's `A[] not deadlock` asks of its own model.
 ever silently created or destroyed*. The total count across every
 tx-path queue — including `hw_tx`/`hw_tx_used`, since a buffer in flight
 through the modelled hardware is still a real buffer (omitting them was a
-real gap found and fixed in the Uppaal model this session; this file is
+real gap found and fixed in the Uppaal model earlier; this file is
 built with them from the start) — always adds up to `CAP`, no matter how
 buffers get passed around. This isn't the property we actually care about
 proving — it's a sanity check *on the model itself*: a buggy model that

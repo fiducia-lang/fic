@@ -12,8 +12,8 @@ the only shape supported today; an initialiser (`ident: Type = expr;`) is
 reserved but not yet parsed.
 
 > 🚧 *Initialiser syntax (`= expr`) is reserved but unparsed. For now,
-> initialise locals from inside the body, and globals from the imported
-> source's `init()` function (see [Boot Initialisation](init-process.md)).*
+> initialise locals from inside the body, and globals in an event run by
+> the `@bind(microkit.init)` process (see [Boot Initialisation](init-process.md)).*
 
 ## Scopes
 
@@ -28,7 +28,7 @@ Variables can appear in three positions inside a `.fi` file:
 - **Process variable** — inside a [process body](process-blocks.md): a
   parameter (`proc Drain(pkt: Slot)`, read-only, in scope for the whole
   body), a declaration `x: T;` (in scope for the rest of its sequence),
-  or a receive binder `c?x` on a buffered channel (in scope for the rest
+  or a receive binder `c?x` on a message-passing channel (in scope for the rest
   of its prefix).
 
 A name in a body is looked up among that body's own variables first,
@@ -83,9 +83,9 @@ last_irq_ts: uint64;
 
 // Local declarations inside an event body.
 evt handle_packet.|size: int|: {
-    local_buf: uint8[64];     // local
-    ok: bool;                 // local
-    local_buf = eth.alloc();  // assignment uses globals/locals/carriers
+    local_buf: int;               // local
+    ok: bool;                     // local
+    local_buf = eth.alloc(size);  // assignment uses globals/locals/carriers
 }
 ```
 

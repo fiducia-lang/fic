@@ -3,6 +3,7 @@ name = "fire"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 description = "Build, run, and verify Fiducia projects"
 publish = false
 

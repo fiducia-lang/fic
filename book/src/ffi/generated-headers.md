@@ -9,6 +9,7 @@ is read.
 |------|-----|--------------|
 | `include/gen/types.h` | C imports | the `.fis` declares a `struct` or a `const` |
 | `include/gen/types.pnk` | Pancake imports | some program imports a `.pnk` file |
+| `include/gen/mem.h` | C imports | some program imports a `.c` or `.h` file; see [Foreign Functions](foreign-functions.md#what-a-file-exports) |
 
 Both live under `<project>/include/gen/`; `<project>/include` is on every
 tool's include path, so a foreign file writes `#include "gen/types.h"` (or

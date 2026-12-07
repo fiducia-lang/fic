@@ -3,6 +3,7 @@ name = "fic-lsp"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 description = "Language server for the Fiducia language"
 publish = false
 

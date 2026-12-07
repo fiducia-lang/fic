@@ -1,15 +1,15 @@
-# Boot Initialisation: the `microkit.init` Process and Auto-Setvars
+# Boot Initialisation: the `microkit.init` Process and Mapping Symbols
 
 Boot-time behaviour of a protection domain is expressed in two ways:
 
 1. **Address binding** is automatic: every [`Mapping`](imports-and-mappings.md)
-   exports its addresses to the imported C / Pancake implementation through
-   a *naming convention* (the `setvar` mechanism below). No syntax is
-   required.
+   exports its addresses to the imported C implementation through a
+   *naming convention* (the [mapping symbols](#mapping-symbols) below). No
+   syntax is required.
 2. **Boot-time logic** is modelled by an ordinary
    [process](process-blocks.md) bound to the platform's boot entry point
    with `@bind(microkit.init)` — the model-level counterpart of Microkit's
-   `void init(void)` entrypoint, which the imported source file implements.
+   `void init(void)` entrypoint, which `fic` generates.
 
 ## The boot process
 
@@ -26,7 +26,7 @@ proc Init() {
 
 Microkit calls the PD's entrypoint exactly once, before any event is
 delivered, so the bound process **must not** contain channel receives or
-IRQ awaits. When it terminates (`Skip`), control falls through to the
+IRQ awaits; `fic` does not check this. When it terminates (`Skip`), control falls through to the
 [`@bind(microkit.notified)`](process-blocks.md) event loop — exactly as
 the generated C `init()` runs the boot body and then arms `notified()`.
 
@@ -42,27 +42,24 @@ optional). A PD with no boot work still declares a no-op:
 proc Init() { Skip; }
 ```
 
-The `@bind(microkit.notified)` process, in turn, must be receive-headed if it
-receives at all;
-see [Annotations](process-blocks.md#annotations-bind). Both are checked
-in every mode, `--emit=xta` included; see
+The `@bind(microkit.notified)` process, in turn, should be receive-headed if it
+receives at all (a warning otherwise);
+see [Annotations](process-blocks.md#annotations-bind). That both are bound
+is checked in every mode, `--emit=xta` included; see
 [Entry Points](../semantics/entry-points.md).
 
-## Auto-emitted setvars
+## Mapping symbols
 
-For every mapping named `m`, the compiler emits `setvar` candidates for
-three ELF symbols:
+For every mapping named `m`, the generated C of the protection domain has
+these symbols:
 
-| Symbol     | Patched with                                              |
-|------------|-----------------------------------------------------------|
-| `m_vaddr`  | Virtual address where the mapping was installed.          |
-| `m_paddr`  | Physical address of the backing region. Always linked: if the region was declared without an explicit `phys_addr`, the kernel fills it at boot. |
-| `m_size`   | Region size in bytes.                                     |
+| Symbol     | Type        | Value                                         |
+|------------|-------------|-----------------------------------------------|
+| `m_vaddr`  | `uintptr_t` | Virtual address of the mapping, defined with the address `fic` laid out (or the one pinned). |
+| `m_size`   | `uint64_t`  | Region size in bytes, defined with its value. |
+| `m_paddr`  | `uintptr_t` | Physical address of the backing region. Declared only in a PD whose program reads `m.paddr`, and patched by the Microkit loader (a `setvar` in the SDF) before the PD starts. |
 
-Before image generation (`--emit=img`), candidates whose symbol is not
-declared in the PD's compiled ELF are dropped — the implementation only
-receives the symbols it declares. The Microkit loader patches the
-surviving symbols before the PD starts.
+`fic` defines them; the imported C declares the ones it uses `extern`:
 
 ```text
 import "include/eth.h" as eth;
@@ -72,28 +69,19 @@ Low Mapping packet_buffer(packet_buffer_outer, "rw");
 ```
 
 ```c
-/* src/eth.c — declared symbols are patched by the loader */
-uintptr_t ring_buffer_vaddr;    /* ← ring_buffer.vaddr  */
-uintptr_t ring_buffer_paddr;    /* ← ring_buffer.paddr  */
-uintptr_t packet_buffer_vaddr;  /* ← packet_buffer.vaddr */
-/* packet_buffer_size not declared → no setvar emitted   */
+/* src/eth.c: defined by the generated C, not here */
+extern uintptr_t ring_buffer_vaddr;    /* ring_buffer.vaddr   */
+extern uintptr_t packet_buffer_vaddr;  /* packet_buffer.vaddr */
+extern uint64_t  packet_buffer_size;
 ```
 
 Pick mapping names so that `<mapping>_vaddr` matches the symbol your
-implementation uses.
-
-### Derived values
-
-`setvar` only supports literal-substitution patching: it cannot
-evaluate arithmetic. Values derived from a mapping address (for
-example, an offset into a ring buffer) are computed at runtime inside
-the implementation's `init` function.
+implementation uses. A channel's buffer region has no such symbols: only
+`fic`'s runtime reaches it.
 
 ## Validation
 
 - Mapping names must be unique within a PD (checked by name
-  resolution); this also guarantees the derived setvar symbols are
-  unique.
-- `m_paddr` is always linked: when the underlying `MemoryRegion` has an
-  explicit physical address that value is patched in, otherwise the
-  kernel assigns one at boot.
+  resolution); this also guarantees the derived symbols are unique.
+- `m_paddr` exists only where `m.paddr` is read: see
+  [A mapping's addresses](imports-and-mappings.md#a-mappings-addresses).

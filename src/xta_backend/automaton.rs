@@ -43,7 +43,7 @@ impl Graph {
 }
 
 /// The two entry-point graphs under the platform's rules. MK-Init
-/// (`Lean4CoreFi`'s `Boot`): `init` runs once — every location of its graph
+/// (`fidus`'s `Boot`): `init` runs once — every location of its graph
 /// is committed, so every constructor finishes before any notification —
 /// and lands in `notified`'s head. MK-Restart (`GlobalState.invocation`):
 /// an exit of `notified` ends the invocation, and the back-edge to its head

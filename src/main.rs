@@ -82,11 +82,13 @@ struct Cli {
 
     /// Skip the WF2 acyclic channel dependency check.
     ///
-    /// WF2 is a structural over-approximation: it rejects any cyclic channel
-    /// dependency graph, including programs that are deadlock-free under a
-    /// fair scheduler (e.g. asymmetric dining philosophers, Hoare CSP §2.5.4).
-    /// Use this flag when deadlock-freedom is established by an external
-    /// authority — typically `verifyta` on the emitted UPPAAL model.
+    /// WF2 is a structural over-approximation: it warns about any cyclic
+    /// channel dependency graph, including programs that are deadlock-free
+    /// under a fair scheduler (e.g. asymmetric dining philosophers, Hoare CSP
+    /// §2.5.4). `--check` and the image build run it; the build goes on after
+    /// the warning. Use this flag to silence it when deadlock-freedom is
+    /// established by an external authority — typically `verifyta` on the
+    /// emitted UPPAAL model.
     #[arg(long)]
     allow_wf2_cycles: bool,
 }

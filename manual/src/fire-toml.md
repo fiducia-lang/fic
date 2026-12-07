@@ -6,7 +6,7 @@ build and launch the image and how `fire verify` runs its verifiers.
 
 ## Example
 
-`demo/pingpong/fire.toml`:
+Based on `demo/pingpong/fire.toml`:
 
 ```toml
 [project]
@@ -50,6 +50,8 @@ args = ["-wp-rte", "-wp-prover", "qed"]
 
 ## `[run]` — how to launch
 
+`[run]` and `[run.target]` are required, also by `fire verify`.
+
 | Field | Required | Description |
 |-------|----------|-------------|
 | `mode` | yes | `qemu` or `hardware`. Hardware is not implemented yet. |
@@ -71,6 +73,10 @@ that `fire` runs, which pins a toolchain per project.
 
 ## `[verify.model_checker]` — the model checker
 
+The `[verify]` tables are optional, but with any of them present
+`[verify.model_checker]` is required; without them `fire verify` finds
+`verifyta` through `$VERIFYTA` or `PATH` and has no code verifier.
+
 | Field | Required | Description |
 |-------|----------|-------------|
 | `mode` | yes | The model checker. `verifyta` (UPPAAL) is the only one. |
@@ -88,4 +94,4 @@ a project has contracts in a language with no entry.
 | `language` | yes | `"c"`: Frama-C's WP plugin proves the ACSL. `"pnk"`: `pancake2viper` proves the Pancake contracts. |
 | `path` | no | The binary. Falls back to `$FRAMAC` / `$PANCAKE2VIPER`, then `frama-c` / `pancake2viper` on `PATH`. |
 | `args` | no | Extra flags, after the verifier's own arguments. |
-| `assume` | no | C only: functions Frama-C does not prove. WP skips each (`-wp-skip-fct`) and its callers use its contract as given; `fire verify` lists them on an `ASSUMED` row. A name that no file sent to Frama-C defines is an error. E.g. `["virtio_net_rx", "virtio_net_tx"]`, a device driver's entry points. |
+| `assume` | no | C only (an error on a `"pnk"` entry): functions Frama-C does not prove. WP skips each (`-wp-skip-fct`) and its callers use its contract as given; `fire verify` lists them on an `ASSUMED` row. A name that no file sent to Frama-C defines is an error. E.g. `["virtio_net_rx", "virtio_net_tx"]`, a device driver's entry points. |

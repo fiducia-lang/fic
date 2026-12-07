@@ -54,8 +54,9 @@ special-cased alternative tried below did worse on at least one axis
 
 ### tx path, `N=1` `CAP=2` — deadlock-freedom
 
-**Configuration** — in `echo_server.xml`, current state (verify against a
-fresh read before trusting this — see the GUI-staleness note above):
+**Configuration** — in `echo_server.xml` (the file's active `system` line
+is currently the rx path; to reproduce this experiment, activate the
+`//Tx Path` line instead):
 - Global `<declaration>`, top of the file: `const int N = 1;` /
   `const int CAP = 2;`.
 - `<system>` line, just above `<queries>`:
@@ -71,7 +72,7 @@ fresh read before trusting this — see the GUI-staleness note above):
   used for elsewhere in this project (see `../PINS/known_issues.md` for
   why that Promela idiom turned out to be risky with SpinS — UPPAAL's
   `committed` has no such tooling gap that we've found).
-- Query: `A[] not deadlock` (the file's only query).
+- Query: `A[] not deadlock` (the first query in [`tx_path.q`](tx_path.q)).
 
 Result: **passes**, exact and sound (`verifyta -u`, default settings —
 compact DBM, no approximation):
@@ -120,7 +121,7 @@ client-owned (`free[2+c]`/`active[2+c]`) and shared (`free[drv_tx]`/
 `active[drv_tx]`, plus the modelled hardware TX ring `hw_tx`/`hw_tx_used`)
 — equals `N*CAP`, matching the informal claim already in `Tx_virt`'s own
 declaration comment ("total system buffers are conserved at CAP\*N"). Four
-queries in the file, in order:
+queries, in [`tx_path.q`](tx_path.q), in order:
 
 1. `A[] not deadlock` — unchanged, see above.
 2. Conservation, guarded by `!Tx_virt.Init && !Driver.Init && (forall c)

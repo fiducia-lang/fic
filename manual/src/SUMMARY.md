@@ -22,3 +22,4 @@
 # Reference
 
 - [The `fic` Compiler](fic-reference.md)
+- [Glossary](glossary.md)

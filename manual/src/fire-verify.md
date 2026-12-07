@@ -51,7 +51,7 @@ fire verify [PROJECT_DIR] [-q <QUERY_FILE>] [-o <OUTPUT_FILE>]
    non-zero if any check fails, or if `verifyta` answered fewer queries than a file holds
    (a refused licence, a crash).
 
-With `-o`, the report ends in one line per part with the tools' own
+With `-o`, each part's rows are followed by one line with the tools' own
 figures. For C contracts:
 
 ```text
@@ -106,7 +106,7 @@ keeps feeding a device, and handled as seL4 handles it: a raise sets
 (`irq_N_masked`) until the driver acks it with `irq!N`, so the device
 raises again only after the ack. What the device delivers comes from the
 driver's contracts (see
-[Contracts](https://fiducia-lang.github.io/docs/book/ffi/contracts.html)).
+[Contracts](https://fiducia-lang.github.io/docs/lang-spec/ffi/contracts.html)).
 The device always has a move unless a driver never takes or never acks its
 IRQ, so `A[] not deadlock` states that no driver is stuck on its IRQ. A receiver stuck
 on a buffered channel while others run is not a deadlock: the lost-wake-up

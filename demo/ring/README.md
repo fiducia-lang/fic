@@ -10,6 +10,8 @@ fire run demo/ring/
 prints
 
 ```
+rx: init
+tx: init
 rx: got 1 sum 1
 rx: got 2 sum 3
 rx: got 3 sum 6

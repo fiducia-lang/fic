@@ -76,7 +76,7 @@ produce a value the automaton can use:
 - A call whose **value is used**, rather than made as a bare statement,
   needs a deterministic `ensures retval == E`. Without one, `--check`
   reports that the function has "no deterministic `ensures retval ==
-  ...` clause".
+  …` clause".
 - A call in a **guard** must also be pure, because the generated C may
   evaluate a guard more than once. A Pancake function is impure if it
   calls a foreign function, stores to memory, reads shared memory, raises,

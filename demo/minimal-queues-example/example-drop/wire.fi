@@ -1,0 +1,18 @@
+// Stands for the network card's interrupt: it tells `virt` that a burst of
+// frames has arrived, and waits until `virt` is ready for the next.
+
+// Bursts so far, up to one: the model leaves the count out.
+burst: bool;
+
+evt arrive: burst = true;
+
+// The first burst, whatever happens: it starts the token going round.
+@bind(microkit.init)
+proc Init() {
+    arrived!0 -> Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+    again?t -> arrive -> arrived!t -> Notified();
+}

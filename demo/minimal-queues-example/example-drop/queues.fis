@@ -1,0 +1,42 @@
+// The copier that drops, as sDDF's does: a frame that finds no free client
+// buffer is dropped, and its rx buffer goes straight home.
+//
+//   wire --arrived--> virt --rx_active--> copy --cli_active--> client
+//   wire <--again---- virt <--rx_free---- copy <--cli_free---- client
+//
+// A buffer is its number and there is no frame data: what is passed is the
+// descriptor, as by reference in sDDF. The system runs for ever.
+
+// Buffers in each pool.
+const RX_BUFS: uint8 = 2;
+const CLI_BUFS: uint8 = 1;
+
+MemoryRegion q_arrived(0x1000);
+MemoryRegion q_again(0x1000);
+MemoryRegion q_rx_active(0x1000);
+MemoryRegion q_rx_free(0x1000);
+MemoryRegion q_cli_active(0x1000);
+MemoryRegion q_cli_free(0x1000);
+
+// Priorities as sDDF's echo server orders its rx virtualiser, copier and
+// client. `wire` stands for the network card's interrupt. As the lowest it
+// runs only when the other three are idle, so frames arrive in bursts, each
+// once the last is dealt with.
+ProtectionDomain virt(99);
+ProtectionDomain copy(98);
+ProtectionDomain client(97);
+ProtectionDomain wire(96);
+
+// One token goes round between `wire` and `virt`: a burst has arrived, and
+// `virt` is ready for the next.
+Chan arrived = wire --> virt via q_arrived<uint8, 1>;
+Chan again = virt --> wire via q_again<uint8, 1>;
+
+// Each pool has an active queue forward and a free queue back. A ring has
+// as many slots as buffers travel on it, so no send ever finds it full.
+Chan rx_active = virt --> copy via q_rx_active<uint8, RX_BUFS>;
+Chan rx_free = copy --> virt via q_rx_free<uint8, RX_BUFS>;
+Chan cli_active = copy --> client via q_cli_active<uint8, CLI_BUFS>;
+Chan cli_free = client --> copy via q_cli_free<uint8, CLI_BUFS>;
+
+System = virt ||| copy ||| client ||| wire;

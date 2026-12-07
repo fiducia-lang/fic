@@ -14,9 +14,9 @@ virt --rx_active--> copy --cli_active--> client
 virt <--rx_free---- copy <--cli_free---- client
 ```
 
-The system is that of example 1,
-[`../example-internal-buffer`](../example-internal-buffer/): two rx
-buffers, one client buffer, six frames. Only [`copy.fi`](copy.fi) differs.
+Two rx buffers and one client buffer go round for ever: `virt` puts a frame
+in each rx buffer that comes home, and the client gives its buffer back
+after each frame.
 
 ## The copier
 
@@ -28,70 +28,93 @@ proc Notified() {
 }
 ```
 
-`c.ready` is new on this branch. It says whether `c`'s ring holds a value,
-without taking it, and only the ring's receiver may read it. While either
-ring is empty no branch is enabled, so the copier goes back to sleep and
-leaves what has arrived in its queue. Once both hold a value it takes one
-of each, and both receives succeed at once. Its one variable, `copied`,
-counts copies for the printout and holds no buffer.
+`c.ready` says whether `c`'s ring holds a value, without taking it; only
+the ring's receiver may read it. This head is a *join*: its guard is the
+`ready` of exactly the rings the branch then takes from, one after another.
+While either ring is empty the branch is closed, and the copier sleeps at
+its head with what has arrived still in its queue. Once both hold a value
+it takes one of each. Neither receive can wait, because only the copier
+empties these rings: a value it has seen stays until it takes it.
+
+Before it sleeps the copier asks to be woken, on the first of the two rings
+it finds empty, as sDDF's `net_request_signal` does. That is enough: when
+that ring fills it is woken, tests again, and asks on the other if that one
+is the empty one now.
 
 sDDF's copier
 ([`network/components/copy.c`](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/components/copy.c))
 drops a frame when its client has no free buffer, which is Gernot's case
-of a receive path whose consumer may never catch up. This copier waits
-instead, which is his transmit-path case: here it is safe, because the
-client always gives its buffer back.
+of a receive path whose consumer may never catch up; that copier is
+[`../example-drop`](../example-drop/). This one waits instead, which is his
+transmit-path case: here it is safe, because the client always gives its
+buffer back.
 
 ## What fic says
 
-```
-warning: process `Notified` bound to `microkit.notified` is not receive-headed:
-each path at its head must begin with an unguarded receive (`c?x`) or IRQ
-await (`irq?N`) ...
-warning: process `Notified`: a receive (`cli_free?…`) outside the head of the
-notified body ...
-```
+Nothing: `fic --check` accepts the program with no warning, and `fire.toml`
+does not set `allow_wf2_cycles`. Two rules do the work.
 
-Both warnings come from fic's rule on receives, which this copier breaks
-on purpose. The rule makes a sleeping PD's input queues empty, and this
-copier sleeps with a frame in `rx_active`, or a free buffer in `cli_free`,
-whenever the other one is missing. WF2 flags its channel cycles too, as
-it does for examples 1 and 2, so `fire.toml` sets `allow_wf2_cycles`.
+**The join.** A receive in `notified` is at the head, where the kernel's
+invocation starts, and unguarded. A join is the one guarded receive fic
+accepts there: the guard is nothing but `ready`s joined by `&&`, it names
+exactly the rings the branch takes from next, each once, and no ring is in
+two branches of the head. The receives after the first are *takes*: steps,
+not waits. So the copier still waits only at its head.
+
+**Carried cycles.** Each active queue and its free queue are a cycle in the
+channel dependency graph, which WF2 used to refuse outright. fic now
+accepts a cycle of rings when it is *carried*:
+
+1. every channel on it is a ring;
+2. every PD on it waits for its ring of the cycle at its head, and sends on
+   its next ring of the cycle before it is back at its head, on every path;
+3. some PD on it sends into the cycle on every path of its `init`, and no
+   PD on it receives from the cycle in `init`.
+
+Here `virt` and the client each start their cycle by sending their first
+buffer whatever happens (`Init`), and all three PDs pass on what they
+receive. So there is always a buffer on each cycle, in a ring or in a PD
+that is running, and the system cannot come to rest. The argument is in the
+book, under *Checks: Carried Cycles*
+([`book/src/checks/carried-cycles.md`](../../../book/src/checks/carried-cycles.md));
+it is a proof on paper, not a mechanised one.
+
+A program that breaks either rule is still warned about. Two variants,
+each checked once:
+
+| Variant | fic | Model |
+|---|---|---|
+| `virt` stops after six frames and keeps the buffers that come home | ``WF2 violation … this one is not: `virt` does not pass on: after `rx_free?` it can be back at its head without `rx_active!` `` | `A[] not deadlock` fails: the run ends |
+| the copier takes twice from `cli_free` after one test (`… -> cli_free?c -> cli_free?d -> …`) | ``a receive (`cli_free?…`) outside the head of the notified body`` | `A[] not deadlock` fails, with the copier asleep off its head |
 
 ## What the model checker says
 
-[`spec/queues.q`](spec/queues.q):
+[`spec/queues.q`](spec/queues.q) checks on the model what the rules promise,
+and that the copier does wait in place:
 
 ```
-Q1  A[] (deadlock imply (client.got == FRAMES && virt.home == RX_BUFS))  PASS
-Q2  A<> (client.got == FRAMES && virt.home == RX_BUFS)   PASS
-Q3  A[] not (!copy.awake && q_rx_active.length > 0 && !pend_rx_active)  FAIL
-Q4  A[] not (!copy.awake && q_cli_free.length > 0 && !pend_cli_free)  FAIL
-Q5  A[] not (!copy.awake && !pend_rx_active && !pend_cli_free
-             && q_rx_active.length > 0 && q_cli_free.length > 0)  PASS
+Q1  A[] not deadlock                                                  PASS
+Q2  A[] not (!copy.awake && !pend_rx_active && !pend_cli_free
+             && q_rx_active.length > 0 && q_cli_free.length > 0)      PASS
+Q3  A[] not (!virt.awake && !pend_rx_free && q_rx_free.length > 0)    PASS
+Q4  A[] not (!client.awake && !pend_cli_active
+             && q_cli_active.length > 0)                              PASS
+Q5  A[] (copy.L2 imply q_cli_free.length > 0)                         PASS
+Q6  E<> (!copy.awake && !pend_rx_active && q_rx_active.length > 0)    PASS
+Q7  E<> (!copy.awake && !pend_cli_free && q_cli_free.length > 0)      PASS
+Q8  E<> copy.copied                                                   PASS
+Q9  E<> client.got                                                    PASS
+Q10 E<> virt.refilled                                                 PASS
 ```
 
-Every run ends with every frame delivered (Q1, Q2). Q3 and Q4 fail by
-design: they are the states fic's rule keeps out, and waiting in place
-means being in them. Q5 is what holds instead: the copier never sleeps,
-with no signal pending, while it could copy. Whatever waits in one queue
-is waiting for the other.
+Nothing ever stops (Q1). No wake-up is lost: no PD sleeps, with no signal
+pending, while it could run (Q2 to Q4). The join's second receive never
+waits (Q5). The copier does wait in place: a frame sits in `rx_active`
+while it sleeps for a free buffer (Q6), and a free buffer sits in
+`cli_free` while it sleeps for a frame (Q7). Buffers go round (Q8 to Q10).
 
-This depends on one detail. When `c.ready` finds the ring empty, it asks
-the sender for a notification, just as an empty receive does and as sDDF's
-`net_request_signal` does. Without that request, the copier can sleep with
-a frame queued and never be woken: with the request removed from the model,
-Q1, Q2 and Q5 all fail.
-
-## What fic would need
-
-This branch adds the ring test. The rule on receives, which this copier
-breaks, is unchanged. To accept this copier, fic would need a weaker rule:
-a PD may sleep with a value queued as long as it is waiting for another
-queue (Q5), together with a condition on the whole system that the queue
-it waits for is eventually refilled, which is where Gernot's conveyor belt
-comes in. Designing that rule, and proving deadlock freedom from it, is
-the open question.
+Q1 and Q2 depend on the request for a wake-up: with it taken out of the
+model's park, both fail.
 
 ## Run
 
@@ -102,5 +125,22 @@ demo/minimal-queues-example/example-in-place/run.sh
 It builds `fic` and `fire` with cargo, so run it outside `nix develop`. It
 prints the copier and what `fic --check` says, and, with `VERIFYTA` set to
 UPPAAL's `verifyta`, the results of the queries above.
+
 `fire run demo/minimal-queues-example/example-in-place/`, in the dev shell,
-prints all six frames reaching the client and both rx buffers coming home.
+prints without end, every frame copied:
+
+```
+virt: a frame in rx buffer 0
+virt: a frame in rx buffer 1
+copy: rx buffer 0 into client buffer 0
+virt: a frame in rx buffer 0
+client: a frame in client buffer 0
+copy: rx buffer 1 into client buffer 0
+virt: a frame in rx buffer 1
+client: a frame in client buffer 0
+copy: rx buffer 0 into client buffer 0
+...
+```
+
+The second frame waits in `rx_active` each time, until the client has
+given its one buffer back.

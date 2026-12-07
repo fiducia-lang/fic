@@ -1,0 +1,45 @@
+// Stands for the driver and the rx virtualiser: it owns the rx buffers.
+// When a burst arrives it puts a frame in each rx buffer that is home, two
+// at most.
+
+// Buffers sent out at boot.
+out: uint8;
+
+// A buffer has come home and gone out again.
+refilled: bool;
+
+evt first: {
+    dbg("a frame in rx buffer ", out);
+    out = out + 1;
+}
+
+evt fill.|b: uint8|: {
+    refilled = true;
+    dbg("a frame in rx buffer ", b);
+}
+
+// Every rx buffer starts here, and goes out with a frame in it. The first
+// is sent whatever happens, which is what starts the buffers going round.
+@bind(microkit.init)
+proc Init() {
+    rx_active!0 -> first -> Rest();
+}
+
+proc Rest() {
+        [out < RX_BUFS] rx_active!out -> first -> Rest()
+     [] [out >= RX_BUFS] Skip;
+}
+
+// A join: a burst and a buffer to put its first frame in. A buffer that
+// comes home between bursts waits in rx_free.
+@bind(microkit.notified)
+proc Notified() {
+    [arrived.ready && rx_free.ready]
+        arrived?t -> rx_free?b -> fill.b -> rx_active!b -> More(t);
+}
+
+// A take: the burst's second frame, if a second buffer is home.
+proc More(t: uint8) {
+        [rx_free.ready] rx_free?b -> fill.b -> rx_active!b -> again!t -> Notified()
+     [] [!rx_free.ready] again!t -> Notified();
+}

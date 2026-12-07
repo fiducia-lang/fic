@@ -19,9 +19,6 @@ args = [
 [run.target]
 board   = "qemu_virt_aarch64"
 profile = "debug"
-# Each active queue and its free queue are a channel cycle; spec/queues.q
-# decides deadlock freedom instead.
-allow_wf2_cycles = true
 
 [verify.model_checker]
 mode = "verifyta"  # path defaults to $VERIFYTA, then PATH

@@ -1,20 +1,28 @@
 // The client: it owns the client buffers, uses each frame it is given and
 // gives the buffer back.
 
+// Buffers handed over at boot.
 given: uint8;
-got: uint8;
+
+// A frame has arrived.
+got: bool;
 
 evt give: given = given + 1;
 
 evt use.|b: uint8|: {
-    got = got + 1;
-    dbg("frame ", got, " in client buffer ", b);
+    got = true;
+    dbg("a frame in client buffer ", b);
 }
 
-// Every client buffer starts free, with the copier.
+// Every client buffer starts free, with the copier. The first is sent
+// whatever happens, which is what starts the buffers going round.
 @bind(microkit.init)
 proc Init() {
-        [given < CLI_BUFS] cli_free!given -> give -> Init()
+    cli_free!0 -> give -> Rest();
+}
+
+proc Rest() {
+        [given < CLI_BUFS] cli_free!given -> give -> Rest()
      [] [given >= CLI_BUFS] Skip;
 }
 

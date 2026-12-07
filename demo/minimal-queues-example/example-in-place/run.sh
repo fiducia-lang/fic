@@ -23,17 +23,17 @@ step() { printf '\n== %s\n\n' "$1"; }
 step "1. The copier: take a frame and a free buffer together, or neither"
 sed -n '/^@bind(microkit.notified)/,$p' "$here/copy.fi"
 
-step "2. What fic says: the rule on receives, broken on purpose"
-"$fic" --check --allow-wf2-cycles "$here" 2>&1 | grep -v '✓'
+step "2. What fic says: accepted, a join at the head and two carried cycles"
+"$fic" --check "$here" 2>&1 | grep -E 'warning|error|graphs|WF2'
 
 if [ -z "${VERIFYTA:-}" ]; then
     step "3. Model check: skipped (set VERIFYTA to UPPAAL's verifyta)"
     exit 0
 fi
 
-step "3. Model check (spec/queues.q): Q3 and Q4 FAIL by design"
+step "3. Model check (spec/queues.q)"
 # fire build keeps a model newer than its sources; build afresh.
-rm -f "$here"/build/*.xta
+rm -f "$here"/build/queues.xta
 "$fire" build --target=xta "$here" >/dev/null 2>&1 ||
     { echo "fire build --target=xta failed"; exit 1; }
 "$fire" verify "$here" 2>&1 | grep -E '^ *Q[0-9]+ '

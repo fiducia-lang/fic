@@ -1,0 +1,26 @@
+# fire build | run demo/echo-server/fiducia/; then python3 inject.py
+
+[project]
+name = "echo_server"
+src = "."
+# sDDF's headers and sources (the Nix dev shell sets $SDDF).
+include = ["$SDDF/include", "$SDDF/include/microkit", "$SDDF"]
+
+[run]
+mode = "qemu"
+# {img}: the built image. The NIC is on a dgram netdev that inject.py drives.
+args = [
+    "-machine", "virt,virtualization=on",
+    "-cpu",     "cortex-a53",
+    "-serial",  "mon:stdio",
+    "-device",  "loader,file={img},addr=0x70000000,cpu-num=0",
+    "-m",       "size=2G",
+    "-nographic",
+    "-global",  "virtio-mmio.force-legacy=false",
+    "-device",  "virtio-net-device,netdev=n,mac=52:54:01:00:00:07",
+    "-netdev",  "dgram,id=n,local.type=inet,local.host=127.0.0.1,local.port=5030,remote.type=inet,remote.host=127.0.0.1,remote.port=5031",
+]
+
+[run.target]
+board   = "qemu_virt_aarch64"
+profile = "debug"

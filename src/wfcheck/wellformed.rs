@@ -29,8 +29,9 @@ use crate::error::{Diagnostic, Diagnostics};
 use crate::tast::{Comm, Event, Expr, ExprKind, ProgramView, Tast, TyEnv};
 use crate::ty::width::Width;
 
-/// Check every PD's notified graph (`recv_head.rs`, `guarded_choice.rs`)
-/// and, off its head, its protected graph (`guarded_choice.rs`).
+/// Check every PD's notified graph (`recv_head.rs`, `guarded_choice.rs`),
+/// off its head its protected graph (`guarded_choice.rs`), and every graph
+/// for a ring test on a call (`recv_head.rs`).
 ///
 /// # Errors
 ///
@@ -51,8 +52,7 @@ pub fn check_graphs(tast: &Tast, system: &System) -> Result<(), Diagnostics> {
             let ccfg = &orchestration.notified;
             // A notified that never receives needs no receive at its head.
             if ccfg.edges.iter().any(Edge::blocks) {
-                let head: Vec<&Edge> = ccfg.out_edges(ccfg.init).collect();
-                graph.head(notified.process, &head);
+                graph.head(notified.process, ccfg);
             }
             graph.choices(notified.process);
             for edge in ccfg
@@ -69,6 +69,14 @@ pub fn check_graphs(tast: &Tast, system: &System) -> Result<(), Diagnostics> {
             .find(|e| e.platform == "microkit" && e.entry == "protected");
         if let Some(protected) = protected {
             graph.choices(protected.process);
+        }
+        let graphs = [&orchestration.init, &orchestration.notified];
+        for edge in graphs
+            .into_iter()
+            .chain(&orchestration.protected)
+            .flat_map(|g| &g.edges)
+        {
+            graph.stale_call(edge);
         }
         errors.append(&mut graph.found);
     }

@@ -127,6 +127,131 @@ fn at_head(body: &str) -> Vec<String> {
     ))
 }
 
+// ── Ring tests: a join at the head, a take off it ───────────────────
+
+/// `q` sends on two rings and a signal; `p` receives, and calls `q`.
+const RINGS: &str = "MemoryRegion ra(0x1000);\nMemoryRegion rb(0x1000);\n\
+    ProtectionDomain p(100);\nProtectionDomain q(101);\n\
+    Chan m = q --> p via ra<uint8>;\nChan n = q --> p via rb<uint8>;\n\
+    Chan c = q --> p;\nSync Chan k = p --> q;";
+
+/// The findings on `p`, whose `Notified` and helpers are `fi`, on [`RINGS`].
+fn ring_findings(fi: &str) -> Vec<String> {
+    graph_findings_in(
+        RINGS,
+        &format!("{INIT}@bind(microkit.notified) {fi}\n{DECLS}"),
+    )
+    .into_iter()
+    .map(|(m, _)| m)
+    .collect()
+}
+
+#[test]
+fn a_join_at_the_head_passes() {
+    for fi in [
+        "proc Notified() { [m.ready && n.ready] m?v -> n?w -> Notified(); }",
+        "proc Notified() { [n.ready && m.ready] m?v -> n?w -> e -> Notified(); }",
+        "proc Notified() { [m.ready] m?v -> Notified(); }",
+        "proc Notified() { [m.ready && n.ready] m?v -> n?w -> Notified() [] c? -> Notified(); }",
+    ] {
+        assert_eq!(ring_findings(fi), Vec::<String>::new(), "{fi}");
+    }
+}
+
+#[test]
+fn a_guarded_head_receive_that_is_no_join_warns() {
+    for (fi, why) in [
+        (
+            "proc Notified() { [m.ready && g] m?v -> Notified(); }",
+            "its guard is more than `ready`s joined by `&&`",
+        ),
+        (
+            "proc Notified() { [n.ready] m?v -> Notified(); }",
+            "its guard does not test the ring it receives on",
+        ),
+        (
+            "proc Notified() { [m.ready && n.ready] m?v -> Notified(); }",
+            "it tests `n` and does not take from it next",
+        ),
+        (
+            "proc Notified() { [m.ready && n.ready] m?v -> e -> n?w -> Notified(); }",
+            "it tests `n` and does not take from it next",
+        ),
+    ] {
+        let found = ring_findings(fi);
+        assert!(
+            found
+                .iter()
+                .any(|m| m.contains("is not a join") && m.contains(why)),
+            "{fi}: {found:?}"
+        );
+    }
+    // A guard that reads no ring is the old finding.
+    let found = ring_findings("proc Notified() { [g] m?v -> Notified(); }");
+    assert!(found[0].contains("is not receive-headed"), "{found:?}");
+}
+
+#[test]
+fn a_ring_is_in_one_head_branch() {
+    let found = ring_findings(
+        "proc Notified() { [m.ready && n.ready] m?v -> n?w -> Notified() [] n?z -> Notified(); }",
+    );
+    assert!(
+        found
+            .iter()
+            .any(|m| m.contains("two branches of the notified head receive on `n?`")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_take_off_the_head_passes() {
+    for fi in [
+        "proc Notified() { m?v -> T(); }\n\
+         proc T() { [n.ready] n?w -> Notified() [] [!n.ready] e -> Notified(); }",
+        "proc Notified() { m?v -> ([n.ready] n?w -> Notified() default e -> Notified()); }",
+        "proc Notified() { c? -> T(); }\n\
+         proc T() { [m.ready && n.ready] m?v -> n?w -> Notified() \
+                 [] [!(m.ready && n.ready)] e -> Notified(); }",
+    ] {
+        assert_eq!(ring_findings(fi), Vec::<String>::new(), "{fi}");
+    }
+}
+
+/// One test promises one value; a test of another ring promises none.
+#[test]
+fn a_receive_off_the_head_that_no_test_promised_warns() {
+    for fi in [
+        "proc Notified() { m?v -> T(); }\n\
+         proc T() { [n.ready] n?w -> n?z -> Notified() [] [!n.ready] e -> Notified(); }",
+        "proc Notified() { c? -> T(); }\n\
+         proc T() { [m.ready] n?w -> Notified() [] [!m.ready] e -> Notified(); }",
+    ] {
+        let found = ring_findings(fi);
+        assert_eq!(
+            found
+                .iter()
+                .filter(|m| m.contains("outside the head of the notified body"))
+                .count(),
+            1,
+            "{fi}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_ring_test_on_a_call_warns() {
+    let found = ring_findings(
+        "proc Notified() { c? -> T(); }\n\
+         proc T() { [!m.ready] k! -> Notified() [] [m.ready] m?v -> Notified(); }",
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("a ring test guards the call `k!`"),
+        "{found:?}"
+    );
+}
+
 #[test]
 fn notified_must_be_receive_headed() {
     for body in [

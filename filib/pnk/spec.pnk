@@ -76,7 +76,7 @@
  * request; 2, having put `v`, then read a request and claimed it: the caller
  * notifies. */
 #define FIC_RING_SEND_PRE(q, cap, v) (FIC_RING_END(q, cap) && fic_sends(q) && FIC_SENT(q, cap) && 0 <= v && bounded64(v))
-#define FIC_RING_SEND_POST(q, cap, v) (FIC_RING_END(q, cap) && ((retval == 0 && fic_ring(q).fic_pc == FIC_S_HEAD && FIC_COUNT(q, cap) == cap && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 2 && fic_ring(q).fic_tail == old(fic_ring(q).fic_tail)) || (retval == 1 && fic_ring(q).fic_pc == FIC_S_FLAG && fic_ring(q).fic_flag != 0 && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 5 && fic_ring(q).fic_tail == FIC_NEXT(old(fic_ring(q).fic_tail), cap) && fic_ring(q).fic_val == v) || (retval == 2 && fic_ring(q).fic_pc == FIC_S_CLAIM && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 6 && fic_ring(q).fic_tail == FIC_NEXT(old(fic_ring(q).fic_tail), cap) && fic_ring(q).fic_val == v)))
+#define FIC_RING_SEND_POST(q, cap, v) (FIC_RING_END(q, cap) && ((retval == 0 && fic_ring(q).fic_pc == FIC_S_HEAD && FIC_COUNT(q, cap) == cap && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 2 && fic_ring(q).fic_tail == old(fic_ring(q).fic_tail)) || (retval == 1 && fic_ring(q).fic_pc == FIC_S_FLAG && fic_ring(q).fic_flag != 0 && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 5 && fic_ring(q).fic_tail == FIC_NEXT(old(fic_ring(q).fic_tail), cap) && fic_ring(q).fic_val == v) || (retval == 2 && fic_ring(q).fic_pc == FIC_S_CLAIM && fic_ring(q).fic_flag == 0 && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 6 && fic_ring(q).fic_tail == FIC_NEXT(old(fic_ring(q).fic_tail), cap) && fic_ring(q).fic_val == v)))
 
 /* ready(q, cap), by the receiver. One look: whether a value is there. */
 #define FIC_RING_READY_PRE(q, cap) (FIC_RING_END(q, cap) && !fic_sends(q) && FIC_RECEIVED(q, cap))
@@ -86,7 +86,7 @@
  * the second, the request then taken back. 0 with the request stored before a
  * look that found the ring empty. */
 #define FIC_RING_ASK_PRE(q, cap) (FIC_RING_END(q, cap) && !fic_sends(q) && FIC_RECEIVED(q, cap))
-#define FIC_RING_ASK_POST(q, cap) (FIC_RING_END(q, cap) && ((retval == 1 && fic_ring(q).fic_pc == FIC_R_TAIL && FIC_COUNT(q, cap) > 0 && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 2 && fic_ring(q).fic_head == old(fic_ring(q).fic_head)) || (retval == 0 && fic_ring(q).fic_pc == FIC_R_AGAIN && FIC_COUNT(q, cap) == 0 && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 4 && fic_ring(q).fic_head == old(fic_ring(q).fic_head)) || (retval == 1 && fic_ring(q).fic_pc == FIC_R_CANCEL && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 5 && fic_ring(q).fic_head == old(fic_ring(q).fic_head))))
+#define FIC_RING_ASK_POST(q, cap) (FIC_RING_END(q, cap) && ((retval == 1 && fic_ring(q).fic_pc == FIC_R_TAIL && FIC_COUNT(q, cap) > 0 && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 2 && fic_ring(q).fic_head == old(fic_ring(q).fic_head)) || (retval == 0 && fic_ring(q).fic_pc == FIC_R_AGAIN && FIC_COUNT(q, cap) == 0 && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 4 && fic_ring(q).fic_head == old(fic_ring(q).fic_head)) || (retval == 1 && fic_ring(q).fic_pc == FIC_R_CANCEL && FIC_COUNT(q, cap) > 0 && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 5 && fic_ring(q).fic_head == old(fic_ring(q).fic_head))))
 
 /* take(q, cap), by the receiver, with a value seen: the value loaded from the
  * head's slot, the head then moved past it. */

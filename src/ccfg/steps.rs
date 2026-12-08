@@ -283,10 +283,22 @@ pub enum Gives {
 pub struct Close {
     /// After this step,
     pub at: &'static Step,
-    /// having seen this,
+    /// having seen this, where the step may also be followed otherwise,
     pub seen: Option<Seen>,
     /// returning this.
     pub gives: Gives,
+}
+
+impl Close {
+    /// What the end has seen where the call ends: what picks this end of
+    /// it, or else what its last step needed. A store leaves the view as it
+    /// was, but for the store of this end's own index, after which the
+    /// count seen is no longer the count.
+    #[must_use]
+    pub fn sees(&self) -> Option<Seen> {
+        let moved = self.at.access == Access::Store(Stored::Next);
+        self.seen.or(self.at.needs.filter(|_| !moved))
+    }
 }
 
 /// One call on a ring end: a function of the ring file.
@@ -458,7 +470,8 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::{
-        closed, Access, End, Seen, Step, Stored, Word, OPS, R_AGAIN, R_ASK, STEPS, S_FLAG, S_PUT,
+        closed, Access, End, Gives, Seen, Step, Stored, Word, ASK, OPS, R_AGAIN, R_ASK, STEPS,
+        S_FLAG, S_PUT, TAKE,
     };
 
     /// The conditions that between them cover every view.
@@ -551,6 +564,23 @@ mod tests {
                 assert!(covers(&seen), "{}: after {}: {seen:?}", op.name, at.name);
             }
         }
+    }
+
+    /// A look that says a value is there has seen one, however it ends:
+    /// what a take needs of its caller.
+    #[test]
+    fn an_ask_that_says_yes_has_seen_a_value() {
+        assert_eq!(TAKE.needs, Some(Seen::Value));
+        for close in ASK.closes {
+            let seen = if close.gives == Gives::Word(0) {
+                Seen::Empty
+            } else {
+                Seen::Value
+            };
+            assert_eq!(close.sees(), Some(seen), "after {}", close.at.name);
+        }
+        // The head has moved: the count the take saw is not the count.
+        assert_eq!(TAKE.closes[0].sees(), None);
     }
 
     /// The crossing that loses no wake-up: the sender looks at the flag

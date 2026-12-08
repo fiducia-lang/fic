@@ -621,7 +621,7 @@ fn ending(op: &Op, close: &Close) -> String {
         Gives::Taken => format!("retval == {ring}.fic_val"),
     }];
     all.push(format!("{ring}.fic_pc == {}", constant(close.at)));
-    if let Some(s) = close.seen {
+    if let Some(s) = close.sees() {
         all.push(seen_at_q(s));
     }
     all.push(format!(
@@ -773,8 +773,11 @@ mod tests {
         let spec = contracts();
         for part in [
             "retval == 0 && fic_ring(q).fic_pc == FIC_S_HEAD && FIC_COUNT(q, cap) == cap && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 2",
-            "retval == 2 && fic_ring(q).fic_pc == FIC_S_CLAIM && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 6",
+            "retval == 2 && fic_ring(q).fic_pc == FIC_S_CLAIM && fic_ring(q).fic_flag == 0 && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 6",
             "retval == 0 && fic_ring(q).fic_pc == FIC_R_AGAIN && FIC_COUNT(q, cap) == 0 && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 4",
+            // A look that took its request back has seen a value, as one
+            // that saw it at once: what the take that follows requires.
+            "retval == 1 && fic_ring(q).fic_pc == FIC_R_CANCEL && FIC_COUNT(q, cap) > 0 && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 5",
             "retval == fic_ring(q).fic_val && fic_ring(q).fic_pc == FIC_R_TOOK && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 3",
         ] {
             assert!(spec.contains(part), "{part}\n{spec}");

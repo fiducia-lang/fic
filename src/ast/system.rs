@@ -7,6 +7,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use super::channel::ChannelDecl;
+use super::conveyor::{BeltDecl, ConveyorDecl};
 use super::data::{ConstDecl, StructDecl};
 use super::infoflow::SecurityLabel;
 use super::types::{Address, PageSize};
@@ -31,6 +32,10 @@ pub struct System {
     pub protection_domains: Vec<ProtectionDomainDecl>,
     /// Channel declarations, in source order.
     pub channels: Vec<ChannelDecl>,
+    /// Belt declarations, in source order.
+    pub belts: Vec<BeltDecl>,
+    /// Conveyor declarations, in source order.
+    pub conveyors: Vec<ConveyorDecl>,
     /// System composition declaration, if present.
     ///
     /// `None` means the default composition: all declared PDs run in parallel.

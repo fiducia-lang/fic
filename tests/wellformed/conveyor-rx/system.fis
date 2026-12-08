@@ -1,0 +1,36 @@
+// A conveyor: the receive path of a network stack. A buffer goes from the
+// device through the driver and the virtualiser to a copier, and comes back
+// the same way. `nic` stands for the device.
+//
+// Every pair of neighbours waits on each other, which without the conveyor
+// is a WF2 cycle; round a conveyor it is allowed.
+ProtectionDomain nic(50);
+ProtectionDomain driver(40);
+ProtectionDomain net_virt_rx(30);
+ProtectionDomain copier0(20);
+ProtectionDomain copier1(10);
+
+MemoryRegion r_rx_used(0x1000);
+MemoryRegion r_rx_drv_active(0x1000);
+MemoryRegion r_cpy_rx0_active(0x1000);
+MemoryRegion r_cpy_rx1_active(0x1000);
+MemoryRegion r_cpy_rx0_free(0x1000);
+MemoryRegion r_cpy_rx1_free(0x1000);
+MemoryRegion r_rx_drv_free(0x1000);
+MemoryRegion r_rx_avail(0x1000);
+
+Chan rx_used = nic --> driver via r_rx_used<uint64>;
+Chan rx_drv_active = driver --> net_virt_rx via r_rx_drv_active<uint64>;
+Chan cpy_rx0_active = net_virt_rx --> copier0 via r_cpy_rx0_active<uint64>;
+Chan cpy_rx1_active = net_virt_rx --> copier1 via r_cpy_rx1_active<uint64>;
+Chan cpy_rx0_free = copier0 --> net_virt_rx via r_cpy_rx0_free<uint64>;
+Chan cpy_rx1_free = copier1 --> net_virt_rx via r_cpy_rx1_free<uint64>;
+Chan rx_drv_free = net_virt_rx --> driver via r_rx_drv_free<uint64>;
+Chan rx_avail = driver --> nic via r_rx_avail<uint64>;
+
+Belt rx_active = { rx_used, rx_drv_active, cpy_rx0_active | cpy_rx1_active };
+Belt rx_free   = { cpy_rx0_free | cpy_rx1_free, rx_drv_free, rx_avail };
+
+Conveyor rx = { rx_active, rx_free };
+
+System = nic ||| driver ||| net_virt_rx ||| copier0 ||| copier1;

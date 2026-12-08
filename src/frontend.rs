@@ -26,7 +26,7 @@ use crate::microkit::EntryPoints;
 use crate::parser::{format_errors, parse_program, parse_system};
 use crate::rast::{self, Env, Rast};
 use crate::tast::{self, Tast, TyEnv};
-use crate::wfcheck::check_tail_rec;
+use crate::wfcheck::{check_conveyors, check_tail_rec};
 
 /// The one `.fis` of `dir`, and the stems of the `.fi` files beside it
 /// (seen in the same listing, kept for the stray warning).
@@ -252,11 +252,16 @@ pub fn front_end(
     tenv: TyEnv,
 ) -> Result<Tast> {
     let (rast, tenv) = resolve(rawast, foreign, env, tenv)?;
-    let (tast, warnings) = tast::build_programs(rast, tenv)?;
+    let (mut tast, warnings) = tast::build_programs(rast, tenv)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");
     }
     eprintln!("  \u{2713} Built the typed AST");
+
+    tast.tenv.conveyors = check_conveyors(&rawast.system, &tast.tenv)?;
+    if !tast.tenv.conveyors.names.is_empty() {
+        eprintln!("  \u{2713} Checked belts and conveyors");
+    }
 
     check_tail_rec(&tast)?;
     eprintln!("  \u{2713} Checked process bodies (tail references)");

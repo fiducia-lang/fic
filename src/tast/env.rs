@@ -10,6 +10,7 @@
 //! typing leaves as it is. A declaration's id is its `rast` id; any error
 //! fails the build, so on success every declaration and body was typed.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use serde::Serialize;
@@ -68,6 +69,37 @@ pub struct TyEnv {
     pub mappings: IdVec<MappingId, Mapping>,
     /// Every foreign function some program calls, typed.
     pub ffis: IdVec<FfnId, ForeignFn>,
+    /// Which conveyor each channel is a queue of, once
+    /// [`check_conveyors`](crate::wfcheck::check_conveyors) has read the
+    /// belt and conveyor declarations; empty until then.
+    pub conveyors: Conveyors,
+}
+
+/// The conveyors of a system: for each queue, the conveyor it belongs to.
+/// A channel in none is an ordinary channel.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Conveyors {
+    /// Each conveyor's name, by its index.
+    pub names: Vec<String>,
+    /// The conveyor of each queue, by the channel's index.
+    queue: BTreeMap<usize, usize>,
+}
+
+impl Conveyors {
+    /// The conveyors named `names`, with `queues` the channels of each.
+    #[must_use]
+    pub fn new(names: Vec<String>, queues: impl IntoIterator<Item = (ChanId, usize)>) -> Self {
+        Self {
+            names,
+            queue: queues.into_iter().map(|(c, v)| (c.index(), v)).collect(),
+        }
+    }
+
+    /// The conveyor `chan` is a queue of, if it is one.
+    #[must_use]
+    pub fn of(&self, chan: ChanId) -> Option<usize> {
+        self.queue.get(&chan.index()).copied()
+    }
 }
 
 /// A foreign function a program calls, its signature in fic's types. The
@@ -233,6 +265,7 @@ pub fn build_data(env: &Env) -> Result<(TyEnv, Diagnostics), Diagnostics> {
         locals: IdVec::new(),
         mappings: IdVec::new(),
         ffis: IdVec::new(),
+        conveyors: Conveyors::default(),
     };
     Ok((tenv, warnings))
 }
@@ -320,6 +353,7 @@ pub fn build_programs(rast: Rast, data: TyEnv) -> Result<(Tast, Diagnostics), Di
         locals: typed.locals,
         mappings: env.mappings,
         ffis: typed.ffis,
+        conveyors: Conveyors::default(),
     };
     Ok((Tast { tenv, bodies }, warnings))
 }

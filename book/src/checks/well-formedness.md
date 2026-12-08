@@ -34,6 +34,14 @@ ping → pong → ping (via channels: ball, ball)
 The chain of the data-diode demo, `eth_outer --> dd --> eth_inner`, has no
 cycle and passes.
 
+One kind of cycle is allowed: one whose every edge is of the queues of
+[conveyors](../system/channels.md#belts-and-conveyors) and of no other
+channel. Its protection domains do wait on each other, but a fixed set of
+buffers goes round each conveyor. The queues need not be of one conveyor: a
+protection domain on two waits for a buffer on either. A cycle with an edge
+that is no queue, or that an ordinary channel between the same two
+protection domains closes as well, is still a warning.
+
 WF2 is a structural over-approximation: it also warns on programs that are
 deadlock-free under a fair scheduler. When deadlock-freedom is established
 another way, typically by model-checking the UPPAAL model `fire build`

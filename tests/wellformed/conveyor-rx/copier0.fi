@@ -1,0 +1,8 @@
+// Takes a filled buffer and returns it.
+@bind(microkit.init)
+proc Init() { Skip; }
+
+@bind(microkit.notified)
+proc Notified() {
+    cpy_rx0_active?t -> cpy_rx0_free!t -> Notified();
+}

@@ -7,6 +7,7 @@
 use serde::Serialize;
 
 pub mod channel;
+pub mod conveyor;
 pub mod data;
 pub mod event;
 pub mod expr;
@@ -18,6 +19,7 @@ pub mod system;
 pub mod types;
 
 pub use channel::{ChannelBuffer, ChannelDecl, ChannelKind};
+pub use conveyor::{BeltDecl, ConveyorDecl, Member};
 pub use data::{ConstDecl, DataDecl, StructDecl, StructField};
 pub use event::{CommKind, Event, EvtDecl, IrqKind};
 pub use expr::{BinaryOp, CExpr, Expr, ExprKind, Lit, UnaryOp};

@@ -50,7 +50,7 @@ A buffer goes round a loop of queues, and `echo_server.fis` says so: a
 | Conveyor | Belts | Buffers |
 |---|---|---|
 | `rx` | `rx_active`: `drv_rx_active`, then `copy0_rx_active` or `copy1_rx_active`; `rx_free`: back | 256 |
-| `cli0_rx`, `cli1_rx` | `cliN_rx_active`; `cliN_rx_free` | 512 each |
+| `cli0_cpy`, `cli1_cpy` | `cliN_rx_active`; `cliN_rx_free` | 512 each |
 | `tx` | `tx_active`: `cli0_tx_active` or `cli1_tx_active`, then `drv_tx_active`; `tx_free`: back | 128 a client |
 
 fic checks each: no open end, every step with a way back, a bar where a

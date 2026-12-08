@@ -96,11 +96,11 @@ Conveyor rx = { rx_active, rx_free };
 // Each client's rx conveyor: between its copier and itself.
 belt cli0_active = { cli0_rx_active };
 belt cli0_free = { cli0_rx_free };
-Conveyor cli0_rx = { cli0_active, cli0_free };
+Conveyor cli0_cpy = { cli0_active, cli0_free };
 
 belt cli1_active = { cli1_rx_active };
 belt cli1_free = { cli1_rx_free };
-Conveyor cli1_rx = { cli1_active, cli1_free };
+Conveyor cli1_cpy = { cli1_active, cli1_free };
 
 // The tx conveyor: from each client to the driver, which has the NIC send
 // the frame, and back to the client the buffer is of.

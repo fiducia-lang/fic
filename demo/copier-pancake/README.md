@@ -18,9 +18,11 @@ carried cycles apply and the model holds the queues, but the code under
 them is fic's runtime, checked only for staying inside its region.
 
 This demo keeps the second and proves the code. The queues stay Fiducia
-rings, so nothing `fic` checks changes. What works them is a Pancake file,
-and `pancake2viper` proves that it makes the loads and stores `fic`
-prescribes.
+rings, so every rule `fic` checks still applies. What works them is a
+Pancake file, and `pancake2viper` proves that it makes the loads and stores
+`fic` prescribes. The model `fic` generates from the program makes those
+same loads and stores, one transition each, and `verifyta` checks the
+queries over every order of them. No model is written by hand.
 
 ## What changes in the program
 
@@ -31,7 +33,7 @@ Chan rx_active = virt --> copy via q_rx_active<uint8, RX_BUFS> by "ring.pnk";
 ```
 
 `virt.fi`, `copy.fi` and `client.fi` are those of `example-in-place`,
-unchanged. So are the queries. The copier is still a join at its head:
+unchanged. The copier is still a join at its head:
 
 ```
 @bind(microkit.notified)
@@ -40,6 +42,9 @@ proc Notified() {
         rx_active?f -> cli_free?c -> copy_frame.f.c -> cli_active!c -> rx_free!f -> Notified();
 }
 ```
+
+The queries are written again, because the model they are checked on is
+finer ([below](#the-model)).
 
 ## What still holds, and why
 
@@ -50,7 +55,7 @@ A `by` clause changes what code runs, not what the channel is.
 | Queue sizes: `RX_BUFS` and `CLI_BUFS` slots, a declared capacity that fits | the capacity is the channel's, in the `.fis`; `fic` passes it to every call |
 | The join, takes, a PD waits only at its head | rules on the program, which is unchanged |
 | WF2, with its carried cycles | a rule on the channel graph and the programs; both cycles are still cycles of rings |
-| No deadlock, no lost wake-up, waiting in place (ten queries) | the model `fic` writes is the same, to the character, as for the same program on fic's rings (a test compares them) |
+| No deadlock, no lost wake-up, waiting in place | checked again, on a model in which every send and receive is the loads and stores the ring file makes (fifteen queries) |
 
 `fic --check` accepts the demo with no warning, and `fire.toml` does not set
 `allow_wf2_cycles`.
@@ -75,42 +80,105 @@ empty has left a request before it sleeps.
 
 ## Who proves what
 
-Three checks, each of a different thing.
+The steps a ring end may make are one table in `fic`
+(`src/ccfg/steps.rs`): thirteen loads and stores, and for each the end that
+makes it, the step it follows, what the end must have seen, and what it
+stores. `fic` renders the table twice, and a different tool checks each
+rendering.
 
 | What | By | It says |
 |---|---|---|
-| Each function of `ring.pnk` | `pancake2viper` (`fire verify`) | its loads and stores of ring words are exactly one run through the steps `fic` prescribes, in their order, at the right addresses and widths, and it returns what that run gives: the value put is `v`, the value returned is the one loaded |
-| Two ends making those steps | `verifyta`, on `filib/pnk/steps.xta` (fic's tests) | at every interleaving of single loads and stores: neither end breaks what the other relies on; values come out in order; a send is lost only if the ring was full when the sender looked; a receiver asleep after an `ask` that found the ring empty is notified of the next value once its sender has finished |
-| The system | `fic`'s rules, and `verifyta` on the model `fic` writes (`fire verify`) | every WF rule; no deadlock; the ten queries of [`spec/copier.q`](spec/copier.q) |
+| Each function of `ring.pnk` | `pancake2viper`, against the table as a Viper model | its loads and stores of ring words are exactly one run through the table's steps, in their order, at the right addresses and widths, and it returns what that run gives: the value put is `v`, the value returned is the one loaded |
+| The three PDs making those steps | `verifyta`, on the model `fic` generates from the program, where the table's steps are transitions | over every order of single loads and stores: the fifteen queries of [`spec/copier.q`](spec/copier.q); and that no load finds more values in a ring than it has slots, which is all the Viper model assumes of the other end |
+| The program | `fic`'s rules | every WF rule |
 
 Viper sees one function at a time and one end of a ring. It cannot say that
 no wake-up is lost, and nothing here claims it does. It says each function
-keeps to the steps. That the steps are the right ones for two ends is the
-second check, made once for all ring files.
+keeps to the steps. What the steps do when three PDs make them at once is
+the second check, and it is of this program.
 
-`fire verify demo/copier-pancake`:
+`fire verify demo/copier-pancake`, with the longer queries cut short here:
 
 ```
   Pancake ring: ring.pnk, against fic's steps              PASS
   Viper: include/gen/ring.vpr, the steps of a ring end     ASSUMED
+      fic's specification: what each load and store of a ring word does
+      two ends making these steps: each is a transition of the model the queries are checked on
+      on one core; that a function returns follows from its shape, not from Viper
+
   Q1  A[] not deadlock                                     PASS
-  …
-  Q10 E<> virt.refilled                                    PASS
+  Q2  A[] not (!copy.awake && !pend_rx_active && …)        PASS
+  Q3  A[] not (!virt.awake && !pend_rx_free && …)          PASS
+  Q4  A[] not (!client.awake && !pend_cli_active && …)     PASS
+  Q5  A[] (copy.L2 imply q_cli_free.length > 0)            PASS
+  Q6  A[] not copy.L2_cli_free_empty                       PASS
+  Q7  A[] (q_rx_active.length == 2 imply …)                PASS
+  Q8  E<> (!copy.awake && !pend_rx_active && …)            PASS
+  Q9  E<> (!copy.awake && !pend_cli_free && …)             PASS
+  Q10  E<> copy.copied                                     PASS
+  Q11  E<> client.got                                      PASS
+  Q12  E<> virt.refilled                                   PASS
+  Q13  E<> (!copy.awake && !pend_rx_active && …)           PASS
+  Q14  E<> (!copy.awake && pend_rx_active && …)            PASS
+  Q15  E<> copy.owed == 2                                  PASS
 ```
 
 The `ASSUMED` row is the specification itself: that a load or store of a
 ring word does what its step says.
 
+## The model
+
+`fic --emit=xta demo/copier-pancake/` writes it. For a ring worked by
+Pancake the model holds the ring's words: the two indices `q_c.tail` and
+`q_c.head`, the request word `q_c.signalled`, and the slots `q_c_val`.
+Each construct of the program is the steps the generated C makes for it:
+
+| In the program | In the model |
+|---|---|
+| `c!v` | the send's loads and stores, up to six; then the notify, a step of its own, if the send claimed a request |
+| `c?x` where a PD waits | an ask, up to five steps, then a take, three |
+| the join `[a.ready && b.ready] a?x` | an ask on each ring in the order written, then the receive |
+| every ask of the head failed | the invocation ends; the PD sleeps once no notification is owed |
+| a take off the head (`cli_free?c`) | an ask and a take; on an empty ring, a location nothing leaves, where the C hangs |
+| woken | one wake-up collects every pending notification, and `notified` runs once for each |
+
+A step's location is named for it: the copier is in
+`Notified_rx_active_r_ask` when it has stored its request on `rx_active`
+and has yet to look again. Between any two steps of one PD the other two
+may run.
+
+So the queries differ from `example-in-place`'s:
+
+- **No lost wake-up** has one more clause for each ring, `!q_c.sending`.
+  A value is in the ring for a few steps before its sender has looked at
+  the request word and notified. In that window a PD is asleep with a
+  value waiting and nothing pending, and that is no lost wake-up: the
+  sender is running and goes on to notify. `q_c.sending` holds from the put
+  until the send returns. Q13 is a witness that the window is reached.
+- **A take that would hang** has its own query, Q6. The C hangs in a take
+  that finds its ring empty; in the model that PD stops and the others go
+  on, so `A[] not deadlock` alone would not see it.
+- **A wake-up for nothing** is reachable (Q14): the copier took the frame
+  itself before its sender notified. It wakes, finds no branch open and
+  sleeps again. Q15 is one wake-up that takes two notifications.
+
+The model has 9,335,780 states; the same program on fic's own ring, where
+a send is one step, has 1,789. The fifteen queries take `verifyta` about
+three minutes and 1.4 GB.
+
 ## The specification is fic's
 
 A proof is worth what it states, so the file gives the code and `fic` the
-statement. `fic` writes two files to `include/gen/` on every build:
+statement. `fic` writes two files to `include/gen/` on every build, both
+rendered from the table:
 
 - `ring.vpr`, the steps, as a Viper model. Each load and store of a ring
   word is a method that requires the step before it and the right end, and
-  records what it did. Reading the other end's index may find it moved on,
-  never back. Storing an index requires that it moves by one, after its
-  slot was written (sender) or read (receiver).
+  records what it did. A load of the other end's index may find any value
+  that leaves the ring with no more values than slots; that is all one end
+  assumes of the other, and the generated model asserts it at the same
+  step. Storing an index requires that it moves by one, after its slot was
+  written (sender) or read (receiver).
 - `ring.pnk`, a `requires` and an `ensures` for each function over that
   model, as macros.
 
@@ -140,7 +208,9 @@ Each was tried once.
 | The mistake | Refused by |
 |---|---|
 | The request word read before the value is put | `pancake2viper`: the load requires the tail stored |
-| The request stored after the last look at the ring | `pancake2viper`: the second load of the tail requires the request stored; `steps.xta` with that order fails its wake-up query, which is why the steps have the order they have |
+| The request stored after the last look at the ring | `pancake2viper`: the second load of the tail requires the request stored |
+| "Empty" returned with no request stored | `pancake2viper`: an ask does not end at an empty ring before its request is stored |
+| A request claimed that was not read | `pancake2viper`: the store requires a request loaded |
 | A 64-bit store on the tail word | `pancake2viper`: a 64-bit access is read as a slot access, and none is due there |
 | The tail moved with no slot written | `pancake2viper` |
 | A value stored in the wrong slot | `pancake2viper` |
@@ -149,25 +219,48 @@ Each was tried once.
 | `take` with its "a value was seen" precondition dropped | `fic`: the contract is not fic's (and `pancake2viper`, were it let through) |
 | A contract weakened, an `assume false`, a `#define` | `fic` |
 
+Why the steps have the order they have is seen in the model. Two of these
+mistakes were made in the generated model's text, to see the queries fail:
+
+| In the model | The queries |
+|---|---|
+| The virtualiser's ask never stores its request | `A[] not deadlock` and the virtualiser's lost wake-up query fail (a test in `tests/pancake_ring.rs`) |
+| The virtualiser's ask stores its request after its last look | the same two fail (run once) |
+
 ## What is not shown
 
-- **One core.** Pancake has plain loads and stores. On two cores each end
-  can miss the other's store to the request word, and a wake-up can be
-  lost. `fic` does not check how many cores the system runs on.
-- **A send is two things.** It puts the value, then looks at the request
-  word. The receiver can run between the two, take the value itself and
-  ask again, and is then notified with nothing to take: it wakes, finds no
-  branch open and sleeps again. And between a put and its notify a PD is
-  asleep with a value waiting and nothing pending, until the sender, which
-  is running, finishes. The model `fic` writes has a send as a single
-  transition, so it has neither. Its results hold of this code up to such
-  extra wake-ups. The same is true of fic's own ring, and the book says so
-  now ([Ring Tests and Carried Cycles](../../book/src/checks/carried-cycles.md)).
+- **This system, at these sizes.** `verifyta` checks one program with its
+  capacities, not every program. Three PDs and four rings of at most two
+  slots are nine million states, and that grows fast. A ring of more than
+  three slots is modelled with three, as in every model `fic` writes.
+- **One core.** The model makes one load or store at a time. Pancake has
+  plain loads and stores: on two cores each end can miss the other's store
+  to the request word, and a wake-up can be lost. `fic` does not check how
+  many cores the system runs on.
+- **Boot.** In the model every `init` runs to its end before any
+  `notified`, as in every model `fic` writes. On Microkit a PD of higher
+  priority can be in `notified` while one below it is still in `init`, and
+  this demo boots that way. Those runs are not in the model.
+- **The C around the calls.** The model follows the C `fic` generates: a
+  send notifies on 2, a receive is `ask` then `take`, the branches are
+  tested in order. Two generators in `fic` are written to agree. Each has
+  its tests; that they agree is not proved. Nor is it proved that the C
+  passes each function the ring's own address, its capacity and the right
+  end, which the contracts require.
+- **What the proof assumes of the ring.** That nobody but an end stores
+  that end's index, and that the ring's page starts as zeros.
+- **The order of values.** No query says values come out in the order they
+  went in. Q7 says less: a full rx ring holds two different buffers.
+- **Checks that bind only some queries.** The model asserts what a step
+  needs, and that a ring holds no more than its slots. `verifyta` stops at
+  a failed assertion only on a query that explores every state (`A[]`); a
+  witness query may be satisfied first.
+- **Notifications with no branch.** In the model a wake-up counts the
+  rings a PD receives on. A notification the PD has no branch for where it
+  waits is not an invocation there.
 - **A hostile peer.** The proof is of each end with the other keeping to
   the steps. That no access leaves the region whatever the other end writes
   is not shown here; fic's own ring has that, from Kani.
-- **The steps are written twice**, once in Viper and once in UPPAAL, a
-  dozen transitions each. That they are the same is by reading.
 - **Its callers.** `take`'s precondition is met by the C `fic` generates
   and by nothing else. The four functions are global symbols of the PD, so
   foreign C in the same PD could call them; fic's own ring calls are hidden
@@ -176,8 +269,8 @@ Each was tried once.
   `fic` mapped the rings at, which it writes into `include/gen/ring.pnk`.
   `fire verify` trusts that line, as it trusts the constants of
   `gen/types.pnk`: both are from the last build.
-- **Trusted**, besides the above: the translation from Pancake to Viper,
-  the CakeML compiler, the C `fic` generates around the calls, and that
+- **Trusted**, besides the above: the two renderings of the table, the
+  translation from Pancake to Viper, the CakeML compiler, and that
   Microkit keeps a notification pending.
 
 ## Limits
@@ -190,7 +283,8 @@ file.
 
 In the dev shell (`nix develop`), which has CakeML, `pancake2viper` and the
 cross compiler; `fic` and `fire` are built on the host first (`cargo build
---release -p fic -p fire`).
+--release -p fic -p fire`). `fire verify` needs `verifyta`, and `fire run`
+needs `qemu-system-aarch64` on the `PATH`: the dev shell provides neither.
 
 ```
 fic --check demo/copier-pancake/          # every WF rule, the ring file's rules

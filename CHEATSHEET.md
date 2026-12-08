@@ -156,8 +156,12 @@ to it: the four functions `fic_ring_send`, `fic_ring_ready`, `fic_ring_ask`
 and `fic_ring_take`, each with fic's two contracts, and nothing else. `fire
 verify` proves that file in a run of its own, before the project's other
 Pancake, and prints one `ASSUMED` row for the specification itself. `T` is a
-scalar, N at most 510, and every `by` of a system names one file. See
-[`demo/copier-pancake/`](demo/copier-pancake/).
+scalar, N at most 510, and every `by` of a system names one file. In the
+model (`--emit=xta`) a send or a receive on such a ring is its loads and
+stores, a transition each (`<location>_<channel>_<step>`), so the queries
+are checked over every order of them: write a lost-wake-up query with
+`!q_c.sending`, and ask `A[] not P.<location>_<channel>_empty` of a take.
+See [`demo/copier-pancake/`](demo/copier-pancake/).
 
 The same holds for C: an imported `.c`/`.h` carrying ACSL (`/*@ requires … @*/`)
 has its contracts read from Frama-C's own parse — the `fic-acsl` plugin in

@@ -131,17 +131,32 @@ index has one writer (the sender moves the tail, the receiver the head).
 ### A ring worked by a Pancake file
 
 `Chan c = a --> b via region<T, N> by "ring.pnk";` is the same channel: the
-same queue to a program, the same rules, the same model. Only the code that
-moves the indices is different. In place of fic's runtime, the four
-functions of `ring.pnk` work the ring, and `fire verify` proves them with
-`pancake2viper`. `demo/copier-pancake`
-is the example.
+same queue to a program, and the same rules. The code that moves the
+indices is different: in place of fic's runtime, the four functions of
+`ring.pnk` work the ring, and `fire verify` proves them with
+`pancake2viper`. The model is finer too: a send or a receive on such a ring
+is its loads and stores, a transition each, where on fic's own ring it is
+one step. `demo/copier-pancake` is the example.
 
-- **The file gives the code and fic the specification.** `fic` writes
-  `include/gen/ring.vpr`, the steps a ring end may make, and
+- **The file gives the code and fic the specification.** The steps a
+  ring end may make are one table in `fic`. From it `fic` writes
+  `include/gen/ring.vpr`, the steps as a Viper model, and
   `include/gen/ring.pnk`, a `requires` and an `ensures` for each function
   over those steps. The file includes the second and gives each function
   its two contracts.
+- **The model makes the same steps.** In the model `fic` generates
+  (`--emit=xta`), ring `c` is its words: `q_c.tail`, `q_c.head`, the request
+  word `q_c.signalled` and the slots `q_c_val`. Each step of the table is a
+  transition into a location named `<location>_<channel>_<step>`, and the
+  notify a send owes is a step after its last. Two more fields are for
+  queries: `q_c.length`, the count, and `q_c.sending`, true from a send's
+  put until it returns. Between a put and its notify a value is in the ring
+  and nothing is pending, so a query for a lost wake-up excludes
+  `q_c.sending`. A take that finds its ring empty, where the C hangs, ends
+  in `<location>_<channel>_empty`: ask `A[] not P.<location>_<channel>_empty`
+  of it, since the other PDs go on and `A[] not deadlock` need not see it.
+  The model is much larger than with fic's own ring, and is checked for one
+  core.
 - **The four functions**, each taking the ring's address and its capacity:
   `fic_ring_send(q, cap, v)` returns 0 if the ring was full, 1 if `v` went
   in, 2 if it went in and the receiver's request was claimed, so that the

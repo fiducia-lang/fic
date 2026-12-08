@@ -57,9 +57,12 @@ fic checks each: no open end, every step with a way back, a bar where a
 belt forks or merges, one payload type, no synchronous channel. Two things
 follow.
 
-- **The pairs of queues are no longer WF2 cycles.** An active queue one way
-  and its free queue back make their two PDs wait on each other; round one
-  conveyor that is allowed, so `fire.toml` no longer sets
+- **There is no WF2 cycle left.** An active queue one way and its free
+  queue back make their two PDs wait on each other, and since the driver,
+  the copiers and the clients are each on two conveyors, longer chains of
+  waits run through several, for example `eth_driver → net_virt_rx → copy0
+  → client0 → net_virt_tx → eth_driver`. Every channel on them is a queue of
+  a conveyor, which WF2 allows, so `fire.toml` no longer sets
   `allow_wf2_cycles`.
 - **The driver's receives carry no guard.** Every queue of a conveyor holds
   every buffer that can be on it, so a buffer always has room on the next
@@ -83,18 +86,12 @@ follow.
 
 ## What fic still warns about
 
-`fic --check` gives twelve warnings, of two kinds. Both are where two
-conveyors meet.
-
-- **A receive off the head** (six). A copier takes a full buffer from `rx`
-  and then an empty one from its client's conveyor (`Fill`); a client takes
-  a frame and then a free tx buffer for its reply (`Answer`). The second
-  receive is not at the head of `notified`.
-- **A cycle through several conveyors** (six). The driver is on `rx` and on
-  `tx`, a copier on `rx` and on its client's conveyor, a client on its own
-  and on `tx`, so a chain of waits runs through all of them, for example
-  `eth_driver → net_virt_rx → copy0 → client0 → net_virt_tx → eth_driver`.
-  WF2 allows a cycle round one conveyor only.
+`fic --check` gives six warnings, all of one kind: a receive off the head,
+where two conveyors meet. A copier takes a full buffer from `rx` and then
+an empty one from its client's conveyor (`Fill`, two warnings a copier: the
+receive, and its branch having no guard); a client takes a frame and then
+a free tx buffer for its reply (`Answer`, one a client). The second receive
+is not at the head of `notified`.
 
 ## Differences from sDDF
 

@@ -24,10 +24,15 @@ pub(super) fn transpile_edge(
     edge: &Edge,
     (names, func, buffered): (ProgramView<'_>, &Func<'_>, &queue::Buffered),
 ) -> Vec<Transition> {
-    let guard = edge
-        .guard
-        .as_ref()
-        .map(|g| func.guard(names, edge.process, g));
+    // A step's rings were looked at on arriving (`steps`); a wait reads them
+    // where it stands.
+    let guard = edge.guard.as_ref().map(|g| {
+        if edge.blocks() {
+            func.guard(names, edge.process, g)
+        } else {
+            func.seen_guard(names, edge.process, g)
+        }
+    });
     let at = |guard, sync, update| Transition {
         source: location_id(pd, graph, edge.src),
         target: location_id(pd, graph, edge.target),

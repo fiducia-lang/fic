@@ -6,6 +6,11 @@
 //! asks again where the C's tests of its buffered arms ask ([`asks`]), and
 //! wakes on a pending notification. Each ring holds at most [`MODEL_CAPACITY`] in the model,
 //! which is sound once #601's obligation 6 (a small N) is proved.
+//!
+//! A ring a Pancake file works (`by "ring.pnk"`) is not a `queue` but a
+//! `ring`, with its words, and its ends make the steps of `steps`. It keeps
+//! this module's names (`q_c`, its `length`, `pend_c`, `q_c_val`), so a
+//! query reads either kind alike.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::iter::once;
@@ -17,6 +22,7 @@ use crate::ccfg::Ring;
 use crate::tast::{self, Comm, Event, ProgramView, Ty, TyEnv};
 
 use super::func::Func;
+use super::steps;
 use super::types::uppaal_type;
 use super::xta::{
     ArrayDim, DeclId, Declarator, Expr, Field, FieldInit, GlobalDecl, Initializer, ProcLocalDecl,
@@ -34,13 +40,14 @@ pub(super) fn queue(c: &str) -> String {
     format!("q_{c}")
 }
 
-/// The values in channel `c`'s queue, its head first.
-fn values(c: &str) -> String {
+/// The values in channel `c`'s queue, its head first; of a `ring`, its
+/// slots.
+pub(super) fn values(c: &str) -> String {
     format!("q_{c}_val")
 }
 
 /// Microkit's pending notification on channel `c`.
-fn pend(c: &str) -> String {
+pub(super) fn pend(c: &str) -> String {
     format!("pend_{c}")
 }
 
@@ -50,9 +57,10 @@ pub(super) fn ready(c: &str) -> String {
 }
 
 /// The `queue` typedef and each buffered channel's queue and pending bit;
-/// nothing without one.
+/// for the rings a Pancake file works, the `ring` typedef and its functions
+/// (`steps`) and each one's ring; nothing without a buffered channel.
 pub(super) fn decls(tenv: &TyEnv, rings: &IdVec<ChanId, Option<Ring>>) -> Vec<GlobalDecl> {
-    let buffered: Vec<(&str, u64, Option<&Ty>)> = tenv
+    let buffered: Vec<(&str, u64, Option<&Ty>, bool)> = tenv
         .chans
         .iter_enumerated()
         .filter_map(|(id, ch)| {
@@ -63,47 +71,62 @@ pub(super) fn decls(tenv: &TyEnv, rings: &IdVec<ChanId, Option<Ring>>) -> Vec<Gl
                 .payload
                 .as_ref()
                 .filter(|t| !matches!(t, Ty::Array { .. }));
-            Some((ch.name.as_str(), n, payload))
+            let worked = ch.buffer.as_ref().is_some_and(|b| b.by.is_some());
+            Some((ch.name.as_str(), n, payload, worked))
         })
         .collect();
-    let Some(cap) = buffered.iter().map(|(_, n, _)| *n).max() else {
-        return Vec::new();
+    let most = |worked: bool| {
+        buffered
+            .iter()
+            .filter(|(_, _, _, w)| *w == worked)
+            .map(|(_, n, _, _)| *n)
+            .max()
     };
-    let bounded = |lo: i128| {
-        TypeExpr::plain(Type::BoundedInt {
-            lo: Expr::Int(lo),
-            hi: Expr::Int(cap.into()),
-        })
-    };
-    let field = |ty, name: &str| Field {
-        ty,
-        ids: vec![Declarator::scalar(name.to_owned())],
-    };
-    let mut out = vec![GlobalDecl::Type(TypeDef {
-        ty: TypeExpr::plain(Type::Struct(vec![
-            field(bounded(0), "length"),
-            field(TypeExpr::plain(Type::Bool), "signalled"),
-            field(bounded(1), "capacity"),
-        ])),
-        ids: vec![Declarator::scalar("queue".to_owned())],
-    })];
+    let mut out = Vec::new();
+    if let Some(cap) = most(false) {
+        let bounded = |lo: i128| {
+            TypeExpr::plain(Type::BoundedInt {
+                lo: Expr::Int(lo),
+                hi: Expr::Int(cap.into()),
+            })
+        };
+        let field = |ty, name: &str| Field {
+            ty,
+            ids: vec![Declarator::scalar(name.to_owned())],
+        };
+        out.push(GlobalDecl::Type(TypeDef {
+            ty: TypeExpr::plain(Type::Struct(vec![
+                field(bounded(0), "length"),
+                field(TypeExpr::plain(Type::Bool), "signalled"),
+                field(bounded(1), "capacity"),
+            ])),
+            ids: vec![Declarator::scalar("queue".to_owned())],
+        }));
+    }
+    if let Some(cap) = most(true) {
+        out.extend(steps::decls(cap));
+    }
     let value = |e| FieldInit {
         name: None,
         value: Initializer::Expr(e),
     };
-    for (c, n, payload) in buffered {
-        // A zeroed ring: empty, and asking to be notified.
-        out.push(GlobalDecl::Var(VarDecl {
-            ty: TypeExpr::plain(Type::Named("queue".to_owned())),
-            ids: vec![DeclId {
-                decl: Declarator::scalar(queue(c)),
-                init: Some(Initializer::List(vec![
-                    value(Expr::Int(0)),
-                    value(Expr::Bool(false)),
-                    value(Expr::Int(n.into())),
-                ])),
-            }],
-        }));
+    for (c, n, payload, worked) in buffered {
+        if worked {
+            out.push(steps::ring(c, n));
+        } else {
+            // A zeroed ring: empty, and asking to be notified.
+            out.push(GlobalDecl::Var(VarDecl {
+                ty: TypeExpr::plain(Type::Named("queue".to_owned())),
+                ids: vec![DeclId {
+                    decl: Declarator::scalar(queue(c)),
+                    init: Some(Initializer::List(vec![
+                        value(Expr::Int(0)),
+                        value(Expr::Bool(false)),
+                        value(Expr::Int(n.into())),
+                    ])),
+                }],
+            }));
+        }
         out.push(GlobalDecl::Var(VarDecl::single(
             TypeExpr::plain(Type::Bool),
             pend(c),

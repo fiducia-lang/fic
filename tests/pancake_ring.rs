@@ -1,9 +1,9 @@
 //! A ring worked by a Pancake file (`by "ring.pnk"`), on `demo/copier-pancake`:
 //! fic accepts the demo with no warning and writes the ring's specification;
-//! its model is that of the same program on filib's rings, and satisfies
-//! the demo's queries; a ring file that touches its own specification is
-//! rejected. And the two-ended step model (`filib/pnk/steps.xta`), which
-//! says the steps the specification prescribes are the right ones.
+//! its model makes the ring's loads and stores one by one, where the same
+//! program on filib's rings sends and receives in one step, and satisfies
+//! the demo's queries; a receiver that never asks to be notified fails
+//! them; a ring file that touches its own specification is rejected.
 //!
 //! The queries need `verifyta` and skip without it. That `pancake2viper`
 //! proves the ring file is `fire`'s test (`fire/src/pan2viper.rs`).
@@ -105,10 +105,12 @@ fn the_demo_is_accepted_with_no_warning_and_its_specification_written() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// What works a ring is no part of the model: the demo's is, to the
-/// character, that of the same program on filib's rings.
+/// A ring a Pancake file works is its words and its steps in the model:
+/// the send at the copier's `L4` is the six steps of a send, and the notify
+/// after the claim. The same program on filib's rings has a `queue` for
+/// each ring, no step, and leaves no specification for `fire verify`.
 #[test]
-fn the_model_is_that_of_the_same_program_on_filib_s_rings() {
+fn the_model_makes_the_ring_s_steps_and_filib_s_ring_has_none() {
     let pancake = demo_copy("model");
     let filib = demo_copy("model-filib");
     let fis = fs::read_to_string(filib.join("copier.fis")).expect("the .fis");
@@ -119,8 +121,35 @@ fn the_model_is_that_of_the_same_program_on_filib_s_rings() {
     )
     .unwrap();
     fs::remove_file(filib.join("ring.pnk")).unwrap();
-    assert_eq!(model(&pancake, "by"), model(&filib, "filib"));
-    // And with no ring file, no specification is left for `fire verify`.
+
+    let stepped = model(&pancake, "by");
+    assert!(
+        stepped.contains("ring q_rx_active = { 0, false, 2, 0, 0, false };"),
+        "{stepped}"
+    );
+    let mut at = "L4".to_owned();
+    for step in ["s_tail", "s_head", "s_slot", "s_put", "s_flag", "s_claim"] {
+        let next = format!("L4_cli_active_{step}");
+        assert!(
+            stepped.contains(&format!("    {at} -> {next} {{")),
+            "{at} -> {next}\n{stepped}"
+        );
+        at = next;
+    }
+    assert!(
+        stepped.contains("    L4_cli_active_s_claim -> L5 { assign pend_cli_active = true,"),
+        "{stepped}"
+    );
+    assert!(!stepped.contains("queue "), "{stepped}");
+
+    let whole = model(&filib, "filib");
+    assert!(
+        whole.contains("queue q_rx_active = { 0, false, 2 };"),
+        "{whole}"
+    );
+    for of_a_ring in ["ring ", "ring_seen", "_s_put", "_r_ask", "peer_", "owed"] {
+        assert!(!whole.contains(of_a_ring), "{of_a_ring}\n{whole}");
+    }
     assert!(!filib.join("include/gen/ring.pnk").exists());
     let _ = fs::remove_dir_all(&pancake);
     let _ = fs::remove_dir_all(&filib);
@@ -160,8 +189,10 @@ fn the_unit_calls_the_ring_file_s_functions_and_none_of_filib_s() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// The demo's queries: no deadlock, no lost wake-up, the copier waits in
-/// place, the buffers go round.
+/// The demo's queries, on every interleaving of the three PDs' loads and
+/// stores: no deadlock, no lost wake-up, no take from an empty ring, the
+/// copier waits in place, the buffers go round. Some nine million states,
+/// a few minutes.
 #[test]
 fn the_demo_s_model_satisfies_its_queries() {
     let Some(verifyta) = verifyta() else {
@@ -173,10 +204,36 @@ fn the_demo_s_model_satisfies_its_queries() {
     let report = verify_in_verifyta(&verifyta, &model(&dir, "queries"), &queries);
     assert_eq!(
         report.matches("Formula is satisfied").count(),
-        10,
+        15,
         "{report}"
     );
     assert!(!report.contains("NOT satisfied"), "{report}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A receiver that never asks to be notified: the virtualiser's store of
+/// its request taken out of the model. Its sender then finds no request and
+/// notifies nobody, the virtualiser sleeps on a ring that holds a buffer,
+/// and the system stops. The queries say so, so they do test the request.
+#[test]
+fn a_receiver_that_never_asks_fails_the_queries() {
+    let Some(verifyta) = verifyta() else {
+        eprintln!("verifyta not found ($VERIFYTA or PATH) — skipping the ring that never asks");
+        return;
+    };
+    let dir = demo_copy("never-asks");
+    let model = model(&dir, "never-asks");
+    let asks = "; assign q_rx_free.signalled = false; }";
+    assert_eq!(model.matches(asks).count(), 1, "{model}");
+    let silent = model.replace(asks, "; }");
+    let queries = "A[] not deadlock\n\
+        A[] not (!virt.awake && !pend_rx_free && q_rx_free.length > 0 && !q_rx_free.sending)\n";
+    let report = verify_in_verifyta(&verifyta, &silent, queries);
+    assert_eq!(
+        report.matches("Formula is NOT satisfied").count(),
+        2,
+        "{report}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -231,56 +288,4 @@ fn a_program_may_not_import_the_ring_file() {
         "{stderr}"
     );
     let _ = fs::remove_dir_all(&dir);
-}
-
-/// The step model with its two switches set.
-fn steps(swap: bool, ask_first: bool) -> String {
-    let model = fs::read_to_string(manifest_dir().join("filib/pnk/steps.xta")).expect("the model");
-    for line in ["const bool SWAP = false;", "const bool ASK_FIRST = true;"] {
-        assert!(model.contains(line), "{line}");
-    }
-    model
-        .replace(
-            "const bool SWAP = false;",
-            &format!("const bool SWAP = {swap};"),
-        )
-        .replace(
-            "const bool ASK_FIRST = true;",
-            &format!("const bool ASK_FIRST = {ask_first};"),
-        )
-}
-
-/// Two ends making the prescribed steps, interleaved at every load and
-/// store: neither breaks what the other relies on, values come out in
-/// order, and a receiver that parks after an ask that found the ring empty
-/// is notified. For the flag claimed by a load and a store (Pancake) and by
-/// one swap (filib's ring). With the request stored after the last look the
-/// wake-up is lost, and the model says so.
-#[test]
-fn two_ends_making_the_steps_lose_no_value_and_no_wake_up() {
-    let Some(verifyta) = verifyta() else {
-        eprintln!("verifyta not found ($VERIFYTA or PATH) — skipping the ring's step model");
-        return;
-    };
-    let queries = fs::read_to_string(manifest_dir().join("filib/pnk/steps.q")).expect("queries");
-    for swap in [false, true] {
-        let report = verify_in_verifyta(&verifyta, &steps(swap, true), &queries);
-        assert_eq!(
-            report.matches("Formula is satisfied").count(),
-            6,
-            "SWAP = {swap}: {report}"
-        );
-        assert!(!report.contains("NOT satisfied"), "SWAP = {swap}: {report}");
-    }
-    let report = verify_in_verifyta(&verifyta, &steps(false, false), &queries);
-    assert_eq!(
-        report.matches("Formula is NOT satisfied").count(),
-        1,
-        "the request after the last look: {report}"
-    );
-    assert_eq!(
-        report.matches("Formula is satisfied").count(),
-        5,
-        "{report}"
-    );
 }

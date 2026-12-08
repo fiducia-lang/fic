@@ -4,15 +4,16 @@
 //! graphs share one template, so a location's id carries its graph's tag and
 //! its name is unique in the template.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use crate::ccfg::graph::{Ccfg, Location as LocationId};
+use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
 use crate::ccfg::system::Orchestration;
-use crate::tast::ProgramView;
+use crate::tast::{Comm, Event, ProgramView};
 
 use super::edge::{silent, transpile_edge};
 use super::func::Func;
 use super::model::upper_camel;
+use super::steps::{self, Site};
 use super::xta::{Location, LocationKind, Transition, KEYWORDS};
 use super::{call, queue};
 
@@ -33,7 +34,7 @@ pub(super) enum Graph {
 }
 
 impl Graph {
-    fn tag(self) -> &'static str {
+    pub(super) fn tag(self) -> &'static str {
         match self {
             Graph::Init => "init",
             Graph::Notified => "notified",
@@ -140,7 +141,7 @@ pub(super) fn handler(
 }
 
 /// `base`, or `base_<n>` if a location of the template already has it.
-fn fresh_name(base: &str, seen: &mut HashSet<String>) -> String {
+pub(super) fn fresh_name(base: &str, seen: &mut HashSet<String>) -> String {
     let mut name = base.to_owned();
     let mut n = 1;
     while seen.contains(&name) {
@@ -153,6 +154,10 @@ fn fresh_name(base: &str, seen: &mut HashSet<String>) -> String {
 
 /// One graph's locations (in id order) and edges into `out`; in the
 /// notified graph, each location with a buffered arm can park and wake.
+///
+/// A ring a Pancake file works goes through `steps`: its sends and takes
+/// are steps, a location whose steps test it looks at it on arriving, and
+/// its receiver waits by steps on every ring it receives on.
 fn transpile_graph(
     pd: &str,
     graph: Graph,
@@ -184,50 +189,125 @@ fn transpile_graph(
             },
         });
     }
+    let mut site = Site {
+        pd,
+        graph,
+        names,
+        func,
+        buffered,
+        seen,
+        out,
+    };
+    // Where a location's edges leave from after its looks, and what each
+    // clears of them.
+    let mut after: BTreeMap<LocationId, (String, Vec<String>)> = BTreeMap::new();
+    for &l in &ids {
+        let rings = steps::looked(names, ccfg, l);
+        if !rings.is_empty() {
+            let arrived = site.looks(&location_id(pd, graph, l), &rings);
+            after.insert(l, (arrived, steps::unseen(names, &rings)));
+        }
+    }
     for (i, e) in ccfg.edges.iter().enumerate() {
         // `protected`'s head receives are the calls (`call::calls`).
         if graph == Graph::Protected && e.src == ccfg.init {
             continue;
         }
-        // A `Sync` send: the call, then a wait for the callee's return.
-        if let Some(c) = call::send(names, func, e) {
-            let wait = format!("{}_call{i}", location_id(pd, graph, e.src));
-            out.locations.push(Location {
-                id: wait.clone(),
-                name: fresh_name(&format!("call_{}", c.chan), seen),
-                invariant: None,
-                kind: LocationKind::Urgent,
-            });
-            out.transitions.push(Transition {
-                source: location_id(pd, graph, e.src),
-                target: wait.clone(),
-                select: None,
-                guard: e.guard.as_ref().map(|g| func.guard(names, e.process, g)),
-                sync: Some(format!("{}!", c.chan)),
-                update: c.update,
-            });
-            out.transitions.push(Transition {
-                source: wait,
-                target: location_id(pd, graph, e.target),
-                select: None,
-                guard: None,
-                sync: Some(format!("{}?", c.ret)),
-                update: None,
-            });
-            continue;
+        let first = site.out.transitions.len();
+        transpile(&mut site, i, e);
+        if let Some((arrived, clear)) = after.get(&e.src) {
+            let source = location_id(pd, graph, e.src);
+            let clear = clear.join(", ");
+            for t in &mut site.out.transitions[first..] {
+                if t.source == source {
+                    t.source.clone_from(arrived);
+                    t.update = Some(match t.update.take() {
+                        Some(update) => format!("{update}, {clear}"),
+                        None => clear.clone(),
+                    });
+                }
+            }
         }
-        out.transitions
-            .extend(transpile_edge(pd, graph, e, (names, func, buffered)));
     }
     let received = &buffered.received;
-    if graph == Graph::Notified && !received.is_empty() {
-        for &l in &ids {
-            let arms = queue::buffered_arms(names, ccfg, l);
-            if !arms.is_empty() {
-                let id = location_id(pd, graph, l);
-                out.transitions
-                    .extend(queue::park_and_wake(&id, &arms, names, func, received));
-            }
+    let waits = steps::waits(names);
+    for &l in &ids {
+        let arms = queue::buffered_arms(names, ccfg, l);
+        if arms.is_empty() {
+            continue;
+        }
+        let id = location_id(pd, graph, l);
+        if waits {
+            let base = site.name(&id);
+            let at = after.get(&l).map_or(&id, |(arrived, _)| arrived);
+            site.wait(at, &base, &arms, graph == Graph::Notified);
+        } else if graph == Graph::Notified {
+            site.out
+                .transitions
+                .extend(queue::park_and_wake(&id, &arms, names, func, received));
+        }
+    }
+}
+
+/// Edge `e`, the `i`th of its graph, into `site`: a `Sync` send as its call
+/// and the wait for the answer, a send or a take on a ring a Pancake file
+/// works as its steps, any other by [`transpile_edge`]. An arm of a wait by
+/// steps is none here: [`Site::wait`] has them all.
+fn transpile(site: &mut Site<'_, '_>, i: usize, e: &Edge) {
+    let (pd, graph, names, func) = (site.pd, site.graph, site.names, site.func);
+    let source = location_id(pd, graph, e.src);
+    let target = location_id(pd, graph, e.target);
+    let step_guard = || {
+        e.guard
+            .as_ref()
+            .map(|g| func.seen_guard(names, e.process, g))
+    };
+    // A `Sync` send: the call, then a wait for the callee's return.
+    if let Some(c) = call::send(names, func, e) {
+        let wait = format!("{source}_call{i}");
+        site.out.locations.push(Location {
+            id: wait.clone(),
+            name: fresh_name(&format!("call_{}", c.chan), site.seen),
+            invariant: None,
+            kind: LocationKind::Urgent,
+        });
+        site.out.transitions.push(Transition {
+            source,
+            target: wait.clone(),
+            select: None,
+            guard: step_guard(),
+            sync: Some(format!("{}!", c.chan)),
+            update: c.update,
+        });
+        site.out.transitions.push(Transition {
+            source: wait,
+            target,
+            select: None,
+            guard: None,
+            sync: Some(format!("{}?", c.ret)),
+            update: None,
+        });
+        return;
+    }
+    if steps::waits(names) && e.blocks() && queue::receives(names, e).is_some() {
+        return;
+    }
+    match &e.label {
+        Some(Label::Event(Event::Comm(Comm::Send { chan, expr, .. })))
+            if steps::worked(names, *chan) =>
+        {
+            let value = expr.as_ref().map(|v| func.value(names, e.process, v));
+            site.send(&source, step_guard(), *chan, value.as_deref(), &target);
+        }
+        Some(Label::Event(Event::Comm(Comm::Recv { chan, .. }))) if steps::worked(names, *chan) => {
+            let binder = steps::binder(names, e);
+            site.take(&source, step_guard(), *chan, binder, &target);
+        }
+        _ => {
+            let buffered = site.buffered;
+            site.out
+                .transitions
+                .extend(transpile_edge(pd, graph, e, (names, func, buffered)));
         }
     }
 }

@@ -765,9 +765,9 @@ fn wf2_allow_flag_suppresses_cycle_warning() {
 // ── Belts and conveyors, through the CLI ────────────────────────────
 
 /// The receive path of a network stack: its protection domains wait on each
-/// other in pairs, round one conveyor, so WF2 has nothing to report.
+/// other in pairs, round a conveyor, so WF2 has nothing to report.
 #[test]
-fn a_cycle_round_one_conveyor_is_not_a_wf2_cycle() {
+fn a_cycle_round_a_conveyor_is_not_a_wf2_cycle() {
     let (ok, stderr) = check("conveyor-rx");
     assert!(ok, "{stderr}");
     assert!(stderr.contains("Checked belts and conveyors"), "{stderr}");

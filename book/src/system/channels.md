@@ -225,7 +225,7 @@ trailing `;` of each is optional.
 | a belt, a conveyor | All its queues carry one payload type |
 | a conveyor | None of its protection domains is on a `Sync` channel |
 
-Round one conveyor, WF2 allows the cycle its queues make (see
+WF2 allows a cycle that the queues of conveyors make (see
 [Well-Formedness](../checks/well-formedness.md#wf2-the-channel-dependency-graph-is-acyclic)).
 `fic` does not yet check the sizes of the queues, nor that a program passes
 on each buffer it receives.

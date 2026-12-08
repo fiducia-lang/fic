@@ -3,7 +3,7 @@
 // the same way. `nic` stands for the device.
 //
 // Every pair of neighbours waits on each other, which without the conveyor
-// is a WF2 cycle; round one conveyor it is allowed.
+// is a WF2 cycle; round a conveyor it is allowed.
 ProtectionDomain nic(50);
 ProtectionDomain driver(40);
 ProtectionDomain net_virt_rx(30);

@@ -204,7 +204,7 @@ mod tests {
             "ProtectionDomain A(10); ProtectionDomain B(20); ProtectionDomain C(30);
              MemoryRegion r1(0x1000); MemoryRegion r2(0x1000);
              Chan ab = A --> B via r1<uint64>; Chan ba = B --> A via r2<uint64>;
-             belt out = {{ ab }}; belt back = {{ ba }}; Conveyor v = {{ out, back }};
+             Belt out = {{ ab }}; Belt back = {{ ba }}; Conveyor v = {{ out, back }};
              {more}"
         );
         let system = crate::parser::parse_system(&src).expect("parses");
@@ -232,7 +232,7 @@ mod tests {
                 write!(
                     src,
                     "MemoryRegion r{s}{r}(0x1000); Chan {s}{r} = {s} --> {r} via r{s}{r}<uint64>;
-                     belt b{s}{r} = {{ {s}{r} }};"
+                     Belt b{s}{r} = {{ {s}{r} }};"
                 )
                 .unwrap();
             }

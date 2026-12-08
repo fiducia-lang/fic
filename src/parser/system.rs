@@ -326,7 +326,7 @@ fn member(input: &mut Input<'_>) -> PResult<Member> {
 /// a fork or of a merge.
 ///
 /// ```text
-/// belt name = { q1, q2, q3 | q4 };
+/// Belt name = { q1, q2, q3 | q4 };
 /// ```
 ///
 /// The trailing `;` is optional.
@@ -484,7 +484,7 @@ mod tests {
     #[test]
     fn a_belt_is_a_set_of_queues_with_bars_at_forks() {
         let sys =
-            parse("belt rx_active = { rx_used, rx_drv_active, cpy_rx0_active | cpy_rx1_active };")
+            parse("Belt rx_active = { rx_used, rx_drv_active, cpy_rx0_active | cpy_rx1_active };")
                 .unwrap();
         let belt = &sys.belts[0];
         assert_eq!(belt.name, "rx_active");
@@ -515,7 +515,7 @@ mod tests {
 
     #[test]
     fn an_empty_belt_or_conveyor_is_rejected() {
-        assert!(parse("belt b = { };").is_err());
+        assert!(parse("Belt b = { };").is_err());
         assert!(parse("Conveyor c = { };").is_err());
         assert!(parse("belt b = a, c;").is_err());
     }

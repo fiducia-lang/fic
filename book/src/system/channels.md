@@ -197,8 +197,8 @@ each pair of neighbours. The channels are declared as any others; two
 further declarations say how they are joined.
 
 ```text
-belt rx_active = { rx_used, rx_drv_active, cpy_rx0_active | cpy_rx1_active };
-belt rx_free   = { cpy_rx0_free | cpy_rx1_free, rx_drv_free, rx_avail };
+Belt rx_active = { rx_used, rx_drv_active, cpy_rx0_active | cpy_rx1_active };
+Belt rx_free   = { cpy_rx0_free | cpy_rx1_free, rx_drv_free, rx_avail };
 
 Conveyor rx = { rx_active, rx_free };
 ```

@@ -8,7 +8,7 @@ MemoryRegion r_ba(0x1000);
 Chan ab = a --> b via r_ab<uint64>;
 Chan ba = b --> a via r_ba<uint64>;
 
-belt out = { ab };
+Belt out = { ab };
 
 Conveyor v = { out };
 

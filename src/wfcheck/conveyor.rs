@@ -61,7 +61,7 @@ struct Belt<'a> {
 /// let ring = "ProtectionDomain A(10); ProtectionDomain B(20);
 ///     MemoryRegion r1(0x1000); MemoryRegion r2(0x1000);
 ///     Chan out = A --> B via r1<uint64>; Chan back = B --> A via r2<uint64>;
-///     belt there = { out }; belt home = { back };";
+///     Belt there = { out }; Belt home = { back };";
 /// assert!(conveyors(&format!("{ring} Conveyor c = {{ there, home }};")).is_ok());
 /// // `there` ends at B, where no belt of the conveyor starts.
 /// assert!(conveyors(&format!("{ring} Conveyor c = {{ there }};")).is_err());
@@ -541,8 +541,8 @@ mod tests {
     }
 
     const RX_ACTIVE: &str =
-        "belt rx_active = { rx_used, rx_drv_active, cpy_rx0_active | cpy_rx1_active };";
-    const RX_FREE: &str = "belt rx_free = { cpy_rx0_free | cpy_rx1_free, rx_drv_free, rx_avail };";
+        "Belt rx_active = { rx_used, rx_drv_active, cpy_rx0_active | cpy_rx1_active };";
+    const RX_FREE: &str = "Belt rx_free = { cpy_rx0_free | cpy_rx1_free, rx_drv_free, rx_avail };";
 
     /// Two rings that share no protection domain, a belt per queue.
     fn two_rings() -> String {
@@ -554,7 +554,7 @@ mod tests {
                 ("rs", "r", "s"),
                 ("sr", "s", "r"),
             ],
-        ) + "belt b1 = { pq }; belt b2 = { qp }; belt b3 = { rs }; belt b4 = { sr };"
+        ) + "Belt b1 = { pq }; Belt b2 = { qp }; Belt b3 = { rs }; Belt b4 = { sr };"
     }
 
     #[test]
@@ -585,8 +585,8 @@ mod tests {
                 ("tx_cli1_free", "net_virt_tx", "client1"),
             ],
         )
-            + "belt tx_active = { tx_cli0_active | tx_cli1_active, tx_drv_active, tx_avail };
-             belt tx_free = { tx_used, tx_drv_free, tx_cli0_free | tx_cli1_free };
+            + "Belt tx_active = { tx_cli0_active | tx_cli1_active, tx_drv_active, tx_avail };
+             Belt tx_free = { tx_used, tx_drv_free, tx_cli0_free | tx_cli1_free };
              Conveyor tx = { tx_active, tx_free };";
         assert!(check(&src).is_ok());
     }
@@ -602,7 +602,7 @@ mod tests {
         let src = system(
             &["a", "b", "c"],
             &[("ab", "a", "b"), ("bc", "b", "c"), ("ca", "c", "a")],
-        ) + "belt out = { ab }; belt back = { ca }; Conveyor v = { out, back };";
+        ) + "Belt out = { ab }; Belt back = { ca }; Conveyor v = { out, back };";
         let errors = check(&src).expect_err("open at b and at c");
         let text = format!("{errors}");
         assert!(text.contains("belt `out` ends at `b`"), "{text}");
@@ -611,7 +611,7 @@ mod tests {
 
     #[test]
     fn a_fork_without_a_bar_is_reported() {
-        let active = "belt rx_active = { rx_used, rx_drv_active, cpy_rx0_active, cpy_rx1_active };";
+        let active = "Belt rx_active = { rx_used, rx_drv_active, cpy_rx0_active, cpy_rx1_active };";
         let msg = error(&(rx() + active + RX_FREE + "Conveyor rx = { rx_active, rx_free };"));
         assert!(msg.contains("both leave `net_virt_rx`"), "{msg}");
         assert!(msg.contains("cpy_rx0_active | cpy_rx1_active"), "{msg}");
@@ -620,7 +620,7 @@ mod tests {
     #[test]
     fn a_bar_that_joins_no_fork_is_reported() {
         let active =
-            "belt rx_active = { rx_used | rx_drv_active, cpy_rx0_active | cpy_rx1_active };";
+            "Belt rx_active = { rx_used | rx_drv_active, cpy_rx0_active | cpy_rx1_active };";
         let msg = error(&(rx() + active + RX_FREE + "Conveyor rx = { rx_active, rx_free };"));
         assert!(msg.contains("`rx_used | rx_drv_active`"), "{msg}");
     }
@@ -628,7 +628,7 @@ mod tests {
     #[test]
     fn a_belt_that_goes_round_is_reported() {
         let src = system(&["a", "b"], &[("ab", "a", "b"), ("ba", "b", "a")])
-            + "belt ring = { ab, ba }; Conveyor v = { ring };";
+            + "Belt ring = { ab, ba }; Conveyor v = { ring };";
         let text = format!("{}", check(&src).expect_err("a belt has an end"));
         assert!(text.contains("belt `ring` goes round"), "{text}");
     }
@@ -639,8 +639,8 @@ mod tests {
             "{}",
             check(
                 &(two_rings()
-                    .replace("belt b1 = { pq };", "belt b1 = { pq, rs };")
-                    .replace("belt b3 = { rs };", "")
+                    .replace("Belt b1 = { pq };", "Belt b1 = { pq, rs };")
+                    .replace("Belt b3 = { rs };", "")
                     + "Conveyor v = { b1, b2, b4 };")
             )
             .expect_err("pq and rs are not joined")
@@ -662,8 +662,8 @@ mod tests {
                 ("out2", "r", "s"),
                 ("in2", "s", "r"),
             ],
-        ) + "belt a = { out1 }; belt b = { home1 }; belt x = { in1, step };
-             belt d = { out2 }; belt e = { in2 };
+        ) + "Belt a = { out1 }; Belt b = { home1 }; Belt x = { in1, step };
+             Belt d = { out2 }; Belt e = { in2 };
              Conveyor v = { a, b, x, d, e };";
         let msg = error(&src);
         assert!(msg.contains("can never come back"), "{msg}");
@@ -688,7 +688,7 @@ mod tests {
              MemoryRegion r1(0x1000); MemoryRegion r2(0x1000);
              Chan ab = a --> b via r1<uint64>; Chan ba = b --> a via r2<uint64>;
              Sync Chan arm = a --> timer;
-             belt out = { ab }; belt back = { ba }; Conveyor v = { out, back };";
+             Belt out = { ab }; Belt back = { ba }; Conveyor v = { out, back };";
         let msg = error(src);
         assert!(msg.contains("synchronous channel `arm`"), "{msg}");
     }
@@ -698,23 +698,23 @@ mod tests {
         let ring = system(&["a", "b"], &[("ab", "a", "b"), ("ba", "b", "a")]);
         for (decls, expected) in [
             (
-                "belt out = { nope }; belt back = { ba };",
+                "Belt out = { nope }; Belt back = { ba };",
                 "is not a channel",
             ),
             (
-                "belt out = { ab }; belt back = { ba }; belt again = { ab };",
+                "Belt out = { ab }; Belt back = { ba }; Belt again = { ab };",
                 "at most one belt",
             ),
             (
-                "belt out = { ab }; belt back = { ba }; Conveyor w = { nope };",
+                "Belt out = { ab }; Belt back = { ba }; Conveyor w = { nope };",
                 "is not a belt",
             ),
             (
-                "belt out = { ab }; belt back = { ba }; Conveyor w = { out };",
+                "Belt out = { ab }; Belt back = { ba }; Conveyor w = { out };",
                 "at most one conveyor",
             ),
             (
-                "belt out = { ab }; belt back = { ba }; belt out = { ab };",
+                "Belt out = { ab }; Belt back = { ba }; Belt out = { ab };",
                 "declared twice",
             ),
         ] {
@@ -731,7 +731,7 @@ mod tests {
         let src = "ProtectionDomain a(10); ProtectionDomain b(20);
              MemoryRegion r1(0x1000);
              Chan ab = a --> b via r1<uint64>; Chan ba = b --> a;
-             belt out = { ab }; belt back = { ba }; Conveyor v = { out, back };";
+             Belt out = { ab }; Belt back = { ba }; Conveyor v = { out, back };";
         let text = format!("{}", check(src).expect_err("ba carries nothing"));
         assert!(text.contains("`ba` is not a buffered channel"), "{text}");
     }
@@ -741,14 +741,14 @@ mod tests {
         let src = "ProtectionDomain a(10); ProtectionDomain b(20);
              MemoryRegion r1(0x1000); MemoryRegion r2(0x1000);
              Chan ab = a --> b via r1<uint64>; Chan ba = b --> a via r2<uint8>;
-             belt out = { ab }; belt back = { ba }; Conveyor v = { out, back };";
+             Belt out = { ab }; Belt back = { ba }; Conveyor v = { out, back };";
         let msg = error(src);
         assert!(msg.contains("one payload type"), "{msg}");
     }
 
     #[test]
     fn a_belt_in_no_conveyor_is_reported() {
-        let src = system(&["a", "b"], &[("ab", "a", "b")]) + "belt out = { ab };";
+        let src = system(&["a", "b"], &[("ab", "a", "b")]) + "Belt out = { ab };";
         let msg = error(&src);
         assert!(msg.contains("is in no conveyor"), "{msg}");
     }

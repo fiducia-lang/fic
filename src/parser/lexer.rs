@@ -60,7 +60,7 @@ pub mod keyword {
         PROTECTION_DOMAIN = "ProtectionDomain",
         SYSTEM = "System",
         CHAN = "Chan",
-        BELT = "belt",
+        BELT = "Belt",
         CONVEYOR = "Conveyor",
 
         // Channel labels

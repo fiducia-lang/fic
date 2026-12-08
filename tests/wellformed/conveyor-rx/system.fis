@@ -28,8 +28,8 @@ Chan cpy_rx1_free = copier1 --> net_virt_rx via r_cpy_rx1_free<uint64>;
 Chan rx_drv_free = net_virt_rx --> driver via r_rx_drv_free<uint64>;
 Chan rx_avail = driver --> nic via r_rx_avail<uint64>;
 
-belt rx_active = { rx_used, rx_drv_active, cpy_rx0_active | cpy_rx1_active };
-belt rx_free   = { cpy_rx0_free | cpy_rx1_free, rx_drv_free, rx_avail };
+Belt rx_active = { rx_used, rx_drv_active, cpy_rx0_active | cpy_rx1_active };
+Belt rx_free   = { cpy_rx0_free | cpy_rx1_free, rx_drv_free, rx_avail };
 
 Conveyor rx = { rx_active, rx_free };
 

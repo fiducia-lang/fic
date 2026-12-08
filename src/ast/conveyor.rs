@@ -1,6 +1,6 @@
 //! Belt and conveyor declaration AST nodes.
 //!
-//! A `belt` groups buffered channels that hand a buffer on from one to the
+//! A `Belt` groups buffered channels that hand a buffer on from one to the
 //! next; a `Conveyor` groups the belts a buffer goes round. Both are sets:
 //! the order of their members carries no meaning, since a channel already
 //! says which way it runs. The channels are declared as any other; these
@@ -20,10 +20,10 @@ pub struct Member {
 
 /// A belt: a set of buffered channels, its queues.
 ///
-/// ## `belt` Declaration (`.fis`)
+/// ## `Belt` Declaration (`.fis`)
 ///
 /// ```text
-/// belt rx_active = { rx_used, rx_drv_active, cpy_rx0_active | cpy_rx1_active };
+/// Belt rx_active = { rx_used, rx_drv_active, cpy_rx0_active | cpy_rx1_active };
 /// ```
 ///
 /// A queue is followed by another of the same belt when its receiver is the

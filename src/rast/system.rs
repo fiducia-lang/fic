@@ -177,6 +177,7 @@ fn channel(
             capacity,
             sender: env.mappings.push(at_sender),
             receiver: env.mappings.push(at_receiver),
+            by: ch.buffer.as_ref().and_then(|b| b.by.clone()),
         }
     });
     Ok(Channel {

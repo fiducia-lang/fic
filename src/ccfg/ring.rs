@@ -1,6 +1,12 @@
 //! Each buffered channel's ring ([`rings`]), sized as filib lays it out:
 //! [`HEADER`], then as many payload-sized slots as fit. A lowering, not a
 //! type, so it is sized here; a region with no slot is an error.
+//!
+//! A ring worked by a Pancake file (`by "ring.pnk"`) has the same header,
+//! and a word in every slot ([`WORD`]): its payload is a scalar, which a
+//! Pancake function takes and returns as one word, and it stays in its
+//! region's first page ([`PANCAKE_CAPACITY`]), which is what the file's
+//! contracts are proved for.
 
 use serde::Serialize;
 
@@ -18,6 +24,16 @@ pub const MAX_CAPACITY: u64 = (1 << 31) - 1;
 
 /// An `Address` on `AArch64`.
 const ADDRESS_BYTES: u64 = 8;
+
+/// A Pancake word, the slot of a ring a Pancake file works.
+pub const WORD: u64 = 8;
+
+/// The page a Pancake ring stays in.
+pub const PANCAKE_PAGE: u64 = 0x1000;
+
+/// The most slots a Pancake ring has: the [`WORD`]s of [`PANCAKE_PAGE`]
+/// after the [`HEADER`].
+pub const PANCAKE_CAPACITY: u64 = (PANCAKE_PAGE - HEADER) / WORD;
 
 /// `capacity` slots of `slot_size` bytes after the header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -47,7 +63,12 @@ pub fn rings(tenv: &TyEnv) -> Result<(IdVec<ChanId, Option<Ring>>, Diagnostics),
                 return None;
             };
             let at = |m: String| (format!("channel '{}': {m}", ch.name), ch.span.clone());
-            match ring(tenv, buffer.region, payload, ch.capacity) {
+            let sized = if buffer.by.is_some() {
+                pancake(tenv, buffer.region, payload, ch.capacity).map(|ring| (ring, None))
+            } else {
+                ring(tenv, buffer.region, payload, ch.capacity)
+            };
+            match sized {
                 Ok((ring, unused)) => {
                     if let Some(m) = unused {
                         let (m, span) = at(m);
@@ -115,6 +136,36 @@ fn ring(
         },
         unused,
     ))
+}
+
+/// A ring a Pancake file works: [`WORD`] slots, at most
+/// [`PANCAKE_CAPACITY`] of them.
+fn pancake(
+    tenv: &TyEnv,
+    region: MrId,
+    payload: &Ty,
+    declared: Option<u64>,
+) -> Result<Ring, String> {
+    let name = named(tenv, payload);
+    if !matches!(payload, Ty::Prim(_) | Ty::Addr(_)) || bytes(tenv, payload) == 0 {
+        return Err(format!(
+            "payload '{name}': a ring worked by a Pancake file carries one word, a scalar"
+        ));
+    }
+    let region = &tenv.mrs[region];
+    let size = region.size.value();
+    let fit = (size.saturating_sub(HEADER) / WORD).min(PANCAKE_CAPACITY);
+    let capacity = declared.unwrap_or(fit);
+    if capacity == 0 || capacity > fit {
+        return Err(format!(
+            "capacity {capacity}: a ring worked by a Pancake file holds 1 to {fit} slots, a word each in the first page of region '{}' ({size:#x} bytes) after the ring's {HEADER}-byte header",
+            region.name
+        ));
+    }
+    Ok(Ring {
+        capacity,
+        slot_size: WORD,
+    })
 }
 
 /// A type as the source writes it.
@@ -230,6 +281,34 @@ mod tests {
                 "{e}"
             );
         }
+    }
+
+    #[test]
+    fn a_pancake_ring_holds_a_word_in_each_slot_of_one_page() {
+        let by = |region: &str, payload: &str| {
+            system(region, payload).replace(">;", "> by \"ring.pnk\";")
+        };
+        // A byte is carried as a word.
+        assert_eq!(
+            ring_of(&by("0x1000", "uint8, 4")),
+            Ring {
+                capacity: 4,
+                slot_size: WORD
+            }
+        );
+        // Undeclared: what fits in the first page, whatever the region's size.
+        assert_eq!(ring_of(&by("0x200000, 0x200000", "uint8")).capacity, 510);
+        assert_eq!(PANCAKE_CAPACITY, 510);
+        let e = rejected(&by("0x200000, 0x200000", "uint8, 511"));
+        assert!(
+            e.contains("channel 'c': capacity 511: a ring worked by a Pancake file holds 1 to 510 slots, a word each in the first page of region 'ring' (0x200000 bytes) after the ring's 16-byte header"),
+            "{e}"
+        );
+        let e = rejected(&by("0x1000", "Slot"));
+        assert!(
+            e.contains("channel 'c': payload 'Slot': a ring worked by a Pancake file carries one word, a scalar"),
+            "{e}"
+        );
     }
 
     #[test]

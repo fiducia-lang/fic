@@ -5,6 +5,7 @@
 //! protection domains are the AST's own nodes.
 
 use std::ops::Range;
+use std::path::PathBuf;
 
 use serde::Serialize;
 
@@ -48,6 +49,9 @@ pub struct Buffer {
     pub sender: MappingId,
     /// Its mapping in the receiver's protection domain.
     pub receiver: MappingId,
+    /// The Pancake file that works the ring, `by "ring.pnk"`, as written;
+    /// `None`: filib's ring.
+    pub by: Option<PathBuf>,
 }
 
 impl Buffer {

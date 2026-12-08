@@ -21,6 +21,12 @@
 //! or run to completion. An invariant verified on it holds of the
 //! application; a counterexample may be one the platform cannot produce.
 //!
+//! But for the boot: `init` is committed, so every constructor finishes
+//! before any `notified` runs. On Microkit a PD of higher priority is
+//! notified, and runs, while one of lower priority is still in its `init`.
+//! Those runs are not in the model, and an invariant verified on it says
+//! nothing of them.
+//!
 //! Translation scheme summary:
 //! - A struct → a global `typedef struct { … } Name;` of the same fields,
 //!   after the structs its fields are of; a variable's type is `bool`,
@@ -59,7 +65,7 @@ use super::types::{const_decl, struct_order, struct_typedef, typedef_name, var_d
 use super::xta::{
     Expr, Instantiation, Nta, ProcLocalDecl, Template, Type, TypeExpr, VarDecl, KEYWORDS,
 };
-use super::{call, irq, queue};
+use super::{call, irq, queue, steps};
 
 /// Transpile a typed Fiducia project and its graphs to a UPPAAL NTA.
 ///
@@ -190,6 +196,11 @@ fn transpile_pd(
     if !buffered.received.is_empty() {
         declarations.push(queue::awake_decl());
     }
+    let graphs: Vec<_> = [&orchestration.init, &orchestration.notified]
+        .into_iter()
+        .chain(&orchestration.protected)
+        .collect();
+    declarations.extend(steps::locals(names, &graphs, &buffered, rings));
     if orchestration.protected.is_some() {
         declarations.push(ProcLocalDecl::Var(VarDecl::single(
             TypeExpr::plain(Type::Int),

@@ -2,7 +2,7 @@
 //! and the expressions of its guards and updates. A call into a contracted
 //! import calls its declared function (`contract`); any other is opaque.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::iter::once;
 
 use crate::ast::{BinaryOp, Lit, UnaryOp};
@@ -11,11 +11,11 @@ use crate::foreign::contract::ContractTable;
 use crate::tast::{self, BodyVar, EventBody, ProgramView, Ty};
 
 use super::contract::{chosen, ffi_name, term_args, term_with, Choice};
-use super::queue;
 use super::types::var_decl;
 use super::xta::{
     AssignOp, BinOp, BlockLocalDecl, Expr, FnDecl, Param, Stmt, Type, TypeExpr, UnOp,
 };
+use super::{queue, steps};
 
 /// Expression context. UPPAAL wants booleans in guards and as operands of
 /// `&&`/`||`/`!`, and integers elsewhere; a call in boolean position
@@ -34,6 +34,9 @@ pub(super) struct Func<'a> {
     /// While an event's function is printed: the ranged calls met so far,
     /// each a parameter the firing edge chooses.
     chosen: RefCell<Option<Vec<FfnId>>>,
+    /// While a guard is printed whose rings were looked at first
+    /// ([`Self::seen_guard`]).
+    looked: Cell<bool>,
 }
 
 impl<'a> Func<'a> {
@@ -41,6 +44,7 @@ impl<'a> Func<'a> {
         Self {
             contracts,
             chosen: RefCell::new(None),
+            looked: Cell::new(false),
         }
     }
 
@@ -206,10 +210,26 @@ impl<'a> Func<'a> {
         self.expr(names, body_vars, e, Cx::Int).to_string()
     }
 
-    /// A guard written in `process`, as label text.
+    /// A guard written in `process`, as label text. `c.ready` reads the
+    /// ring where the guard stands.
     pub(super) fn guard(&self, names: ProgramView<'_>, process: ProcId, e: &tast::Expr) -> String {
         let body_vars = &names.body().processes[process].body_vars;
         self.expr(names, body_vars, e, Cx::Bool).to_string()
+    }
+
+    /// [`Self::guard`], after a look at each ring a Pancake file works that
+    /// the guard reads: `c.ready` of such a ring is what the look saw
+    /// (`steps`), since reading its words takes steps.
+    pub(super) fn seen_guard(
+        &self,
+        names: ProgramView<'_>,
+        process: ProcId,
+        e: &tast::Expr,
+    ) -> String {
+        self.looked.set(true);
+        let guard = self.guard(names, process, e);
+        self.looked.set(false);
+        guard
     }
 
     /// An expression in a body whose variables are `body_vars`.
@@ -241,7 +261,14 @@ impl<'a> Func<'a> {
                 cx,
             ),
             tast::ExprKind::Sizeof { .. } => Expr::Verbatim("/* sizeof */ 0".to_string()),
-            tast::ExprKind::Ready(c) => Expr::Verbatim(queue::ready(&names.tenv.chans[*c].name)),
+            tast::ExprKind::Ready(c) => {
+                let name = &names.tenv.chans[*c].name;
+                if self.looked.get() && steps::worked(names, *c) {
+                    Expr::ident(steps::seen(name))
+                } else {
+                    Expr::Verbatim(queue::ready(name))
+                }
+            }
             // The model's integers are one unbounded int: a cast is its operand.
             tast::ExprKind::Cast { expr, .. } => sub(expr, Cx::Int),
             tast::ExprKind::Unary { op, operand } => match op {

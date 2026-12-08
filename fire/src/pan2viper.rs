@@ -6,6 +6,11 @@
 //! The header is also prepended: pancake2viper reads `/@ method … @/`
 //! declarations from its raw input, before `cpp`, so one reached only through
 //! `#include` is never seen. The include guard keeps the second copy inert.
+//!
+//! A ring file (`ring.rs`) is no part of that program: it is proved in a run
+//! of its own, against the model fic wrote for it and with fic's arguments
+//! only, since a `--model` or a macro of the project's could change what is
+//! proved.
 
 use std::fs;
 use std::io::Write;
@@ -15,12 +20,27 @@ use std::process::{Command, Stdio};
 use anyhow::{bail, Context, Result};
 
 use crate::project::Sources;
+use crate::ring::{Ring, MODEL_PATH};
 use crate::verify::{print_row, CheckResult, CodeVerifier, Report, Verifier};
 
-pub fn pancake_source(sources: &Sources, include: &Path) -> Result<Option<String>> {
+/// The project's Pancake program: its `.pnk` files but `ring`, the ring
+/// file, which is proved apart. `None` if there is none.
+pub fn pancake_source(
+    sources: &Sources,
+    include: &Path,
+    ring: Option<&Path>,
+) -> Result<Option<String>> {
     let Some(pnk_files) = sources.foreign.get("pnk") else {
         return Ok(None);
     };
+    let same = |a: &Path, b: &Path| match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    };
+    let pnk_files: Vec<_> = pnk_files
+        .iter()
+        .filter(|f| !ring.is_some_and(|ring| same(f, ring)))
+        .collect();
     if pnk_files.is_empty() {
         return Ok(None);
     }
@@ -69,13 +89,14 @@ impl Verifier for Pan2Viper<'_> {
 }
 
 struct PancakeResult {
+    label: String,
     ok: bool,
     tail: Vec<String>,
 }
 
 impl CheckResult for PancakeResult {
     fn label(&self) -> String {
-        "Pancake".to_string()
+        self.label.clone()
     }
 
     fn passed(&self) -> bool {
@@ -87,11 +108,68 @@ impl CheckResult for PancakeResult {
     }
 }
 
+/// One run of pancake2viper.
+struct Run<'a> {
+    /// Its row's label.
+    label: String,
+    /// Its line of the report file.
+    stat: &'a str,
+    /// The Viper program it writes, in the output directory.
+    viper: &'a str,
+    /// Its arguments after the two files.
+    args: Vec<String>,
+    /// What a failure means.
+    failed: &'a str,
+}
+
 impl Pan2Viper<'_> {
-    /// Run pancake2viper over `source` from `include`, writing the Viper
-    /// program to `out_dir`.
+    /// Run pancake2viper over the project's Pancake program `source` from
+    /// `include`, writing the Viper program to `out_dir`.
     pub(crate) fn verify(
         &self,
+        source: &str,
+        include: &Path,
+        out_dir: &Path,
+        report: &mut Report,
+    ) -> Result<()> {
+        let run = Run {
+            label: "Pancake".to_string(),
+            stat: "contracts",
+            viper: "pancake.vpr",
+            args: self.0.args.to_vec(),
+            failed: "pancake2viper could not prove the project's Pancake contracts — the UPPAAL \
+                     model assumes them, so its result would not hold of the code",
+        };
+        self.run(&run, source, include, out_dir, report)
+    }
+
+    /// Prove the ring file against the model fic wrote for it. The
+    /// project's arguments are not passed.
+    pub(crate) fn verify_ring(
+        &self,
+        ring: &Ring,
+        include: &Path,
+        out_dir: &Path,
+        report: &mut Report,
+    ) -> Result<()> {
+        let run = Run {
+            label: format!("Pancake ring: {}, against fic's steps", ring.name),
+            stat: "ring",
+            viper: "ring.vpr",
+            // The slot window covers every word of the pages, the header
+            // words among them: an access is told apart by its width.
+            args: ["--ignore-warnings", "--model", MODEL_PATH]
+                .map(str::to_owned)
+                .to_vec(),
+            failed: "pancake2viper could not prove the ring file against fic's steps — the \
+                     UPPAAL model's rings stand for that code, so its result would not hold of it",
+        };
+        self.run(&run, &ring.source, include, out_dir, report)
+    }
+
+    fn run(
+        &self,
+        run: &Run<'_>,
         source: &str,
         include: &Path,
         out_dir: &Path,
@@ -100,7 +178,7 @@ impl Pan2Viper<'_> {
         let names = exports(source);
         let tool = self.find().inspect_err(|_| {
             report.stat(
-                "contracts",
+                run.stat,
                 &format!(
                     "result: SKIPPED (pancake2viper not found)  functions: {}",
                     names.len()
@@ -114,12 +192,12 @@ impl Pan2Viper<'_> {
         // run is checked for having verified anything at all.
         fs::create_dir_all(out_dir)
             .with_context(|| format!("failed to create {}", out_dir.display()))?;
-        let viper = out_dir.join("pancake.vpr");
+        let viper = out_dir.join(run.viper);
         let mut cmd = Command::new(&tool);
         cmd.arg("transpile-verify")
             .arg("-")
             .arg(&viper)
-            .args(self.0.args)
+            .args(&run.args)
             .current_dir(include)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -152,7 +230,7 @@ impl Pan2Viper<'_> {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         report.stat(
-            "contracts",
+            run.stat,
             &format!(
                 "result: {}  functions: {}  transpiled: {}/{}  prover_time_s: {}",
                 if ok { "PASS" } else { "FAIL" },
@@ -185,15 +263,13 @@ impl Pan2Viper<'_> {
                 .collect()
         };
 
-        print_row(&PancakeResult { ok, tail }, report);
+        let label = run.label.clone();
+        print_row(&PancakeResult { label, ok, tail }, report);
 
         if ok {
             Ok(())
         } else {
-            bail!(
-                "pancake2viper could not prove the project's Pancake contracts — the UPPAAL \
-                 model assumes them, so its result would not hold of the code"
-            )
+            bail!("{}", run.failed)
         }
     }
 }
@@ -259,7 +335,7 @@ mod tests {
         std::fs::write(dir.join("b.pnk"), "export fun 1 g() { return 0; }\n").unwrap();
 
         let sources = Sources::discover(&dir).unwrap();
-        let text = pancake_source(&sources, &dir.join("include"))
+        let text = pancake_source(&sources, &dir.join("include"), None)
             .unwrap()
             .expect("pnk files present");
         assert!(text.contains("#include \"gen/types.pnk\""), "{text}");
@@ -270,24 +346,18 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    /// `pancake2viper` itself, on the real demo, when the toolchain is
-    /// installed. Skipped otherwise: proving contracts is optional by
-    /// design, and it needs `ViperTools`, a JVM and the `CakeML` compiler
-    /// that a machine testing fic need not carry.
-    ///
-    /// The header comes from the real `fic`, so the test covers the FFI
-    /// declarations fic generates. `Pan2Viper::verify` itself fails a run that
-    /// never transpiled the demo's exports.
-    #[test]
-    fn pancake2viper_proves_the_demo_contracts() {
+    /// pancake2viper and this branch's fic, or `None` with a line saying
+    /// which is missing: proving contracts needs `ViperTools`, a JVM and the
+    /// `CakeML` compiler, which a machine testing fic need not carry.
+    fn toolchain() -> Option<(Pan2Viper<'static>, PathBuf)> {
         let verifier = Pan2Viper(CodeVerifier::default());
         let Ok(tool) = verifier.find() else {
             eprintln!("skipping: pancake2viper not found ($PANCAKE2VIPER or PATH)");
-            return;
+            return None;
         };
         eprintln!("using {}", tool.display());
-        // This branch's fic, never an installed one: an older fic writes a
-        // header without the FFI declarations the demo's calls need.
+        // This branch's fic, never an installed one: an older fic writes
+        // other headers.
         let fic = std::env::var_os("FIRE_FIC").map_or_else(
             || {
                 std::env::current_exe()
@@ -304,8 +374,24 @@ mod tests {
                 "skipping: {} not built (`cargo build -p fic`)",
                 fic.display()
             );
-            return;
+            return None;
         }
+        Some((verifier, fic))
+    }
+
+    /// `pancake2viper` itself, on the real demo, when the toolchain is
+    /// installed. Skipped otherwise: proving contracts is optional by
+    /// design, and it needs `ViperTools`, a JVM and the `CakeML` compiler
+    /// that a machine testing fic need not carry.
+    ///
+    /// The header comes from the real `fic`, so the test covers the FFI
+    /// declarations fic generates. `Pan2Viper::verify` itself fails a run that
+    /// never transpiled the demo's exports.
+    #[test]
+    fn pancake2viper_proves_the_demo_contracts() {
+        let Some((verifier, fic)) = toolchain() else {
+            return;
+        };
 
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
@@ -321,7 +407,7 @@ mod tests {
             .expect("fic writes the model and the Pancake header");
 
         let sources = Sources::discover(&dir).unwrap();
-        let source = pancake_source(&sources, &include)
+        let source = pancake_source(&sources, &include, None)
             .unwrap()
             .expect("the copied .pnk is discovered");
 
@@ -333,5 +419,56 @@ mod tests {
         );
         std::fs::remove_dir_all(&dir).ok();
         result.expect("pancake2viper proves the demo's contracts");
+    }
+
+    /// The ring file of `demo/copier-pancake`, against the steps this
+    /// branch's fic writes for it: proved as it is, and refused once it no
+    /// longer makes the steps (the slot is never stored), though fic's rules
+    /// for a ring file still pass, since the contracts are untouched.
+    #[test]
+    fn pancake2viper_proves_the_demo_ring_and_refuses_a_wrong_one() {
+        let Some((verifier, fic)) = toolchain() else {
+            return;
+        };
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("fire/ has a parent");
+        let demo = repo.join("demo/copier-pancake");
+        let dir = std::env::temp_dir().join(format!("fire-ring-demo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in ["copier.fis", "virt.fi", "copy.fi", "client.fi", "ring.pnk"] {
+            std::fs::copy(demo.join(f), dir.join(f)).expect("demo source");
+        }
+        let include = dir.join("include");
+        let prove = || -> Result<()> {
+            crate::fic::invoke_fic_xta(&fic, &dir, &[], &dir.join("build/m.xta"), false)?;
+            let ring = crate::ring::find(&dir, &include)?.expect("fic wrote the ring's contracts");
+            // The ring file is the demo's only Pancake.
+            let sources = Sources::discover(&dir)?;
+            assert!(pancake_source(&sources, &include, Some(&ring.file))?.is_none());
+            verifier.verify_ring(
+                &ring,
+                &include,
+                &dir.join("build/gen"),
+                &mut Report::default(),
+            )
+        };
+        let proved = prove();
+
+        let path = dir.join("ring.pnk");
+        let ring = std::fs::read_to_string(&path).unwrap();
+        let store = "    !stw q + FIC_AT_SLOTS + 8 * slot, v;\n";
+        assert!(ring.contains(store), "{ring}");
+        std::fs::write(&path, ring.replacen(store, "", 1)).unwrap();
+        let refused = prove();
+
+        std::fs::remove_dir_all(&dir).ok();
+        proved.expect("pancake2viper proves the demo's ring file");
+        let err = refused.expect_err("a ring that never stores the slot");
+        assert!(
+            err.to_string()
+                .contains("could not prove the ring file against fic's steps"),
+            "{err}"
+        );
     }
 }

@@ -10,6 +10,15 @@
 //!   `fi_ready_or_ask`, which on an empty ring has asked to be notified, as
 //!   an empty `fi_recv` has, so a PD parked on the false guard wakes on a
 //!   send; anywhere else nothing waits on the answer, and it only looks.
+//!
+//! A channel declared `by "ring.pnk"` goes through that file's four
+//! functions instead (`foreign::pnk::ring`), each given the ring's address
+//! in this PD and its capacity. The unit joins them as filib's `chan.rs`
+//! joins its ring's ([`PANCAKE`]): a send notifies when the function says it
+//! claimed a request, and a receive asks and then takes, so a take always
+//! follows a look that saw a value, which is what its contract requires and
+//! what nothing but this C provides. Such a channel has no entry in filib's
+//! table.
 
 use std::fmt::Write as _;
 
@@ -17,6 +26,7 @@ use crate::base::{ChanId, Endpoint};
 use crate::ccfg::ring::bytes;
 use crate::ccfg::Ring;
 use crate::foreign::c::header::c_decl;
+use crate::foreign::pnk::ring::{ASK, READY};
 use crate::tast::Ty;
 
 use super::copy;
@@ -51,6 +61,59 @@ struct fi_ring { void *base_address; uint32_t capacity; size_t slot_size; };
 void fic_notify(microkit_channel ch) { microkit_notify(ch); }
 ";
 
+/// The Pancake ring functions, which `cake` compiles with word arguments
+/// and a word result, and the unit's two joins of them. A value crosses as
+/// a word: a scalar's bytes are its low ones (`AArch64` is little-endian).
+const PANCAKE: &str = "\
+/* The rings a Pancake file works: its four functions, a ring's address
+ * and capacity first. */
+uint64_t fic_ring_send(uint64_t q, uint64_t cap, uint64_t v);
+uint64_t fic_ring_ready(uint64_t q, uint64_t cap);
+uint64_t fic_ring_ask(uint64_t q, uint64_t cap);
+uint64_t fic_ring_take(uint64_t q, uint64_t cap);
+
+/* `c!v`: 0 lost; 2 says the receiver's request was claimed, so notify. */
+static inline bool fic_pnk_send(microkit_channel ch, uint64_t q, uint64_t cap, uint64_t v) {
+    uint64_t sent = fic_ring_send(q, cap, v);
+    if (sent == 2) {
+        microkit_notify(ch);
+    }
+    return sent != 0;
+}
+
+/* `c?x`: look, leaving a request on an empty ring; take only a value seen. */
+static inline bool fic_pnk_recv(uint64_t q, uint64_t cap, void *dst, size_t len) {
+    if (!fic_ring_ask(q, cap)) {
+        return false;
+    }
+    uint64_t v = fic_ring_take(q, cap);
+    if (len != 0) {
+        __builtin_memcpy(dst, &v, len);
+    }
+    return true;
+}
+
+";
+
+/// `chan`'s ring as a Pancake function takes it, if a Pancake file works
+/// it: its address in this PD and its capacity.
+fn pancake(names: CView<'_>, chan: ChanId) -> Option<String> {
+    let buffer = names.view.chan(chan).buffer.as_ref()?;
+    buffer.by.as_ref()?;
+    let (end, _) = names.view.chan(chan).end(names.view.pd)?;
+    let ring = of(names, chan)?;
+    let m = &names.view.tenv.mappings[buffer.mapping(end)];
+    Some(format!("{:#x}ull, {}ull", m.vaddr, ring.capacity))
+}
+
+/// Whether a Pancake file works one of this program's rings: the unit then
+/// links that file's object and sets up its runtime.
+pub(crate) fn has_pancake(names: CView<'_>) -> bool {
+    names
+        .ends()
+        .any(|(chan, _, _)| pancake(names, chan).is_some())
+}
+
 /// `chan`'s ring, if it is buffered: the one test for whether a channel's
 /// events go through filib, so a call always has its `fic_rings` entry.
 pub(super) fn of(names: CView<'_>, chan: ChanId) -> Option<&Ring> {
@@ -74,6 +137,10 @@ pub(super) fn decls(names: CView<'_>) -> String {
         let (Some(buffer), Some(ring)) = (&names.view.chan(chan).buffer, of(names, chan)) else {
             continue;
         };
+        // Not filib's.
+        if buffer.by.is_some() {
+            continue;
+        }
         let m = &names.view.tenv.mappings[buffer.mapping(end)];
         let _ = writeln!(
             table,
@@ -92,7 +159,8 @@ pub(super) fn decls(names: CView<'_>) -> String {
     } else {
         format!("{{\n{table}}}")
     };
-    format!("{calls}{HOOKS}const struct fi_ring fic_rings[64] = {table};\n\n")
+    let pancake = if has_pancake(names) { PANCAKE } else { "" };
+    format!("{calls}{HOOKS}const struct fi_ring fic_rings[64] = {table};\n\n{pancake}")
 }
 
 /// `c!e`: `val`, evaluated once, sent by filib (which notifies if it went
@@ -107,6 +175,14 @@ pub(super) fn send(
 ) -> String {
     let channel = names.c_chan(chan);
     let tenv = names.view.tenv;
+    // A scalar, by the ring's sizing: it crosses as a word.
+    if let Some(q) = pancake(names, chan) {
+        return format!(
+            "{{\n    {} = {val};\n    fic_trace(FIC_EV_SEND, {channel}, (uint64_t)fic_v);\n    \
+             (void)fic_pnk_send({channel}, {q}, (uint64_t)fic_v);\n}}\n",
+            c_decl(tenv, payload, "fic_v")
+        );
+    }
     let array = matches!(payload, Ty::Array { .. });
     // A value with padding goes through a zeroed buffer, field by field, so
     // none of this PD's stack reaches the shared ring (see `copy`). The
@@ -155,10 +231,13 @@ pub(super) fn send(
 /// `c.ready`: `c`'s ring holds a value, read as `reads` says.
 pub(super) fn ready(names: CView<'_>, chan: ChanId, reads: Reads) -> String {
     let channel = names.c_chan(chan);
-    match reads {
-        Reads::Look => format!("fi_ready({channel})"),
-        Reads::Ask => format!("fi_ready_or_ask({channel})"),
-        Reads::Seen => format!("fic_ready_{channel}"),
+    let (look, ask) = (READY.name, ASK.name);
+    match (reads, pancake(names, chan)) {
+        (Reads::Seen, _) => format!("fic_ready_{channel}"),
+        (Reads::Look, None) => format!("fi_ready({channel})"),
+        (Reads::Ask, None) => format!("fi_ready_or_ask({channel})"),
+        (Reads::Look, Some(q)) => format!("({look}({q}) != 0)"),
+        (Reads::Ask, Some(q)) => format!("({ask}({q}) != 0)"),
     }
 }
 
@@ -166,15 +245,34 @@ pub(super) fn ready(names: CView<'_>, chan: ChanId, reads: Reads) -> String {
 /// none); true if there was one.
 pub(super) fn recv(names: CView<'_>, chan: ChanId, _ring: &Ring, binder: Option<&str>) -> String {
     let channel = names.c_chan(chan);
-    match binder {
-        Some(var) => format!("fi_recv({channel}, &{var}, sizeof {var})"),
-        None => format!("fi_recv({channel}, NULL, 0)"),
+    match (binder, pancake(names, chan)) {
+        (Some(var), None) => format!("fi_recv({channel}, &{var}, sizeof {var})"),
+        (None, None) => format!("fi_recv({channel}, NULL, 0)"),
+        (Some(var), Some(q)) => format!("fic_pnk_recv({q}, &{var}, sizeof {var})"),
+        (None, Some(q)) => format!("fic_pnk_recv({q}, NULL, 0)"),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CALLS, HIDDEN, HOOKS};
+    use super::{ASK, CALLS, HIDDEN, HOOKS, PANCAKE, READY};
+    use crate::foreign::pnk::ring::{SEND, TAKE};
+
+    /// The unit declares the four functions a ring file exports, by the
+    /// names fic holds it to, each with its words.
+    #[test]
+    fn the_unit_declares_the_ring_file_s_four_functions() {
+        for f in [SEND, READY, ASK, TAKE] {
+            let words = vec!["uint64_t"; f.arity]
+                .iter()
+                .zip(["q", "cap", "v"])
+                .map(|(ty, name)| format!("{ty} {name}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let decl = format!("uint64_t {}({words});", f.name);
+            assert!(PANCAKE.contains(&decl), "{decl}");
+        }
+    }
 
     /// Every call and hook a unit declares is one the image build hides.
     #[test]

@@ -24,6 +24,7 @@ mod func;
 mod irq;
 pub mod model;
 mod queue;
+mod steps;
 mod types;
 pub mod xta;
 

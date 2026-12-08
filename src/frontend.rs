@@ -20,7 +20,8 @@ use crate::ast::{Program, RawAst, System};
 use crate::error::Diagnostic;
 use crate::foreign::contract::ContractTable;
 use crate::foreign::{
-    export, extract as extract_contracts, load as load_foreign, ForeignKind, ForeignModules,
+    export, export_ring, extract as extract_contracts, load as load_foreign, ForeignKind,
+    ForeignModules,
 };
 use crate::microkit::EntryPoints;
 use crate::parser::{format_errors, parse_program, parse_system};
@@ -244,7 +245,8 @@ pub fn resolve(
 }
 
 /// Run the passes in order on the data layer: [`resolve`], typing (every
-/// program on the typed system), then the process bodies' shape checks.
+/// program on the typed system), the ring file if a channel names one
+/// ([`export_ring`]), then the process bodies' shape checks.
 pub fn front_end(
     rawast: &RawAst,
     foreign: &mut ForeignModules,
@@ -257,6 +259,14 @@ pub fn front_end(
         eprintln!("{warnings}");
     }
     eprintln!("  \u{2713} Built the typed AST");
+
+    // A ring's Pancake file, once its rings are mapped.
+    if let Some(file) = export_ring(&tast.tenv, foreign)? {
+        eprintln!(
+            "  \u{2713} Held {} to the rules of a ring file and wrote its contracts",
+            file.display()
+        );
+    }
 
     check_tail_rec(&tast)?;
     eprintln!("  \u{2713} Checked process bodies (tail references)");

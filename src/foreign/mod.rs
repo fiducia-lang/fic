@@ -46,7 +46,7 @@ mod load;
 mod module;
 pub mod pnk;
 
-pub use export::{export, Header, DIR as INCLUDE_DIR, MARKER};
+pub use export::{export, export_ring, Header, DIR as INCLUDE_DIR, MARKER};
 pub use extract::{extract, Lift};
 pub use load::{load, parse, Reader};
 pub use module::{

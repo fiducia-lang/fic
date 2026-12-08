@@ -61,6 +61,8 @@ pub(super) fn distinct_fields(s: &ast::StructDecl) -> Vec<Fault> {
 
 /// A channel joins two distinct PDs, a sync one runs from the lower
 /// priority to the higher, and a buffer's payload is a struct or a scalar.
+/// A ring's `by` file is a `.pnk`, the same one for every channel before
+/// it in `env`.
 pub(super) fn channel(ch: &ast::ChannelDecl, chan: &Channel, env: &Env) -> Vec<Fault> {
     let mut faults = Vec::new();
     let (sender, receiver) = (&env.pds[chan.sender.pd], &env.pds[chan.receiver.pd]);
@@ -94,6 +96,34 @@ pub(super) fn channel(ch: &ast::ChannelDecl, chan: &Channel, env: &Env) -> Vec<F
             ),
             ch.span.clone(),
         ));
+    }
+    if let Some(by) = chan.buffer.as_ref().and_then(|b| b.by.as_ref()) {
+        if by.extension().is_none_or(|e| e != "pnk") {
+            faults.push((
+                format!(
+                    "channel '{}': by \"{}\": a ring is worked by a Pancake file (`.pnk`)",
+                    ch.name,
+                    by.display()
+                ),
+                ch.span.clone(),
+            ));
+        }
+        let other = env
+            .chans
+            .iter()
+            .find_map(|c| Some((c, c.buffer.as_ref()?.by.as_ref()?)));
+        if let Some((first, file)) = other.filter(|(_, file)| *file != by) {
+            faults.push((
+                format!(
+                    "channel '{}': by \"{}\", but channel '{}' is by \"{}\": one file works every Pancake ring of a system",
+                    ch.name,
+                    by.display(),
+                    first.name,
+                    file.display()
+                ),
+                ch.span.clone(),
+            ));
+        }
     }
     faults
 }
@@ -298,6 +328,32 @@ mod tests {
         );
         assert!(
             e.contains("channel 'c': buffer payload must be a struct or a scalar, not an array"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn one_pancake_file_works_every_ring_it_works() {
+        let fis = |first: &str, second: &str| {
+            format!(
+                "MemoryRegion q1(0x1000);
+                 MemoryRegion q2(0x1000);
+                 ProtectionDomain a(1);
+                 ProtectionDomain b(2);
+                 Chan c = a --> b via q1<uint8, 4> by \"{first}\";
+                 Chan d = b --> a via q2<uint8, 4> by \"{second}\";"
+            )
+        };
+        let programs = [("a", ""), ("b", "")];
+        assert!(built(&fis("ring.pnk", "ring.pnk"), &programs).is_ok());
+        let e = errors(&fis("ring.pnk", "other.pnk"), &programs);
+        assert!(
+            e.contains("channel 'd': by \"other.pnk\", but channel 'c' is by \"ring.pnk\": one file works every Pancake ring of a system"),
+            "{e}"
+        );
+        let e = errors(&fis("ring.c", "ring.c"), &programs);
+        assert!(
+            e.contains("channel 'c': by \"ring.c\": a ring is worked by a Pancake file (`.pnk`)"),
             "{e}"
         );
     }

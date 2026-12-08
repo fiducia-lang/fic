@@ -1,0 +1,99 @@
+/* The ring of every channel declared `by "ring.pnk"`: four functions, each
+ * one run through the steps fic prescribes (include/gen/ring.pnk, which fic
+ * writes). The contracts are fic's; the code is what pancake2viper proves
+ * against them.
+ *
+ * `q` is the ring's address and `cap` its slots. The tail is at 0, the head
+ * at 4, the flag at 8 (0: the receiver asks to be notified), and the slots,
+ * a word each, from 16. An index runs from 0 to 2 * cap - 1.
+ */
+#include "gen/ring.pnk"
+
+/* The sender: put `v` unless the ring is full, then look at the flag. */
+export fun 1 fic_ring_send(1 q, 1 cap, 1 v) {
+    /@ requires FIC_RING_SEND_PRE(q, cap, v) @/
+    /@ ensures FIC_RING_SEND_POST(q, cap, v) @/
+    var tail = 0;
+    !ld32 tail, q + FIC_AT_TAIL;
+    var head = 0;
+    !ld32 head, q + FIC_AT_HEAD;
+    var count = 0;
+    if tail >= head {
+        count = tail - head;
+    } else {
+        count = tail + 2 * cap - head;
+    }
+    if count == cap {
+        return 0;
+    }
+    var slot = tail;
+    if slot >= cap {
+        slot = slot - cap;
+    }
+    !stw q + FIC_AT_SLOTS + 8 * slot, v;
+    var next = tail + 1;
+    if next == 2 * cap {
+        next = 0;
+    }
+    !st32 q + FIC_AT_TAIL, next;
+    var flag = 0;
+    !ld32 flag, q + FIC_AT_FLAG;
+    if flag == 0 {
+        !st32 q + FIC_AT_FLAG, 1;
+        return 2;
+    }
+    return 1;
+}
+
+/* The receiver: is a value there? */
+export fun 1 fic_ring_ready(1 q, 1 cap) {
+    /@ requires FIC_RING_READY_PRE(q, cap) @/
+    /@ ensures FIC_RING_READY_POST(q, cap) @/
+    var head = 0;
+    !ld32 head, q + FIC_AT_HEAD;
+    var tail = 0;
+    !ld32 tail, q + FIC_AT_TAIL;
+    return tail != head;
+}
+
+/* The receiver: is a value there, and if not, ask to be notified of the
+ * next. The request goes in before the second look, so a value put between
+ * the two looks is seen, and one put after them finds the request. */
+export fun 1 fic_ring_ask(1 q, 1 cap) {
+    /@ requires FIC_RING_ASK_PRE(q, cap) @/
+    /@ ensures FIC_RING_ASK_POST(q, cap) @/
+    var head = 0;
+    !ld32 head, q + FIC_AT_HEAD;
+    var tail = 0;
+    !ld32 tail, q + FIC_AT_TAIL;
+    if tail != head {
+        return 1;
+    }
+    !st32 q + FIC_AT_FLAG, 0;
+    !ld32 tail, q + FIC_AT_TAIL;
+    if tail == head {
+        return 0;
+    }
+    !st32 q + FIC_AT_FLAG, 1;
+    return 1;
+}
+
+/* The receiver, with a value seen: take it. */
+export fun 1 fic_ring_take(1 q, 1 cap) {
+    /@ requires FIC_RING_TAKE_PRE(q, cap) @/
+    /@ ensures FIC_RING_TAKE_POST(q, cap) @/
+    var head = 0;
+    !ld32 head, q + FIC_AT_HEAD;
+    var slot = head;
+    if slot >= cap {
+        slot = slot - cap;
+    }
+    var v = 0;
+    !ldw v, q + FIC_AT_SLOTS + 8 * slot;
+    var next = head + 1;
+    if next == 2 * cap {
+        next = 0;
+    }
+    !st32 q + FIC_AT_HEAD, next;
+    return v;
+}

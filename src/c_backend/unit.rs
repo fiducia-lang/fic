@@ -183,7 +183,8 @@ fn pd_unit(
     // After the imports: a driver reaches a channel only through `!`/`?`.
     out.push_str(&ring::decls(names));
 
-    let pancake = files.iter().any(|f| f.kind == ForeignKind::Pancake);
+    // A ring's Pancake file runs on the same runtime as an imported one.
+    let pancake = files.iter().any(|f| f.kind == ForeignKind::Pancake) || ring::has_pancake(names);
     if pancake {
         out.push_str(&pancake_section(names.view, foreign));
     }

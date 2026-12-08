@@ -1,0 +1,269 @@
+const int RX_BUFS = 2;
+const int CLI_BUFS = 1;
+// A ring a Pancake file works: its words, and for queries its count and
+// whether its sender is between its put and the end of its send.
+typedef struct {
+    int[0, 2] length;
+    bool signalled;
+    int[1, 2] capacity;
+    int[0, 3] tail;
+    int[0, 3] head;
+    bool sending;
+} ring;
+// The values between two indices, which run mod 2n.
+int ring_count(int tail, int head, int n) {
+    return ((tail) >= (head)) ? ((tail) - (head)) : (((tail) + ((2) * (n))) - (head));
+}
+// An index moved on by one.
+int ring_next(int index, int n) {
+    return (((index) + (1)) == ((2) * (n))) ? (0) : ((index) + (1));
+}
+// The slot an index names.
+int ring_slot(int index, int n) {
+    return ((index) >= (n)) ? ((index) - (n)) : (index);
+}
+// An index as the other end loads it: the ring holds no more than its slots.
+int ring_seen(ring q, int index) {
+    assert((ring_count((q).tail, (q).head, (q).capacity)) <= ((q).capacity));
+    return index;
+}
+// What a step needs its end to have seen, where the end has no other step:
+// `index`, the other end's as last loaded, as it is.
+int ring_needs(bool seen, int index) {
+    assert(seen);
+    return index;
+}
+ring q_rx_active = { 0, false, 2, 0, 0, false };
+bool pend_rx_active;
+int q_rx_active_val[2];
+ring q_rx_free = { 0, false, 2, 0, 0, false };
+bool pend_rx_free;
+int q_rx_free_val[2];
+ring q_cli_active = { 0, false, 1, 0, 0, false };
+bool pend_cli_active;
+int q_cli_active_val[1];
+ring q_cli_free = { 0, false, 1, 0, 0, false };
+bool pend_cli_free;
+int q_cli_free_val[1];
+
+process Virt() {
+int out = 0;
+bool refilled = false;
+int b = 0;
+void first() {
+    out = (out) + (1);
+}
+void fill(int b) {
+    refilled = true;
+}
+bool awake = false;
+int[0, 3] peer_rx_active = 0;
+bool flag_rx_active = false;
+int[0, 3] peer_rx_free = 0;
+state Init, init_exit, init_L2, init_Rest, init_L4, Init_rx_active_s_tail, Init_rx_active_s_head, Init_rx_active_s_slot, Init_rx_active_s_put, Init_rx_active_s_flag, Init_rx_active_s_claim, init_Rest_rx_active_s_tail, init_Rest_rx_active_s_head, init_Rest_rx_active_s_slot, init_Rest_rx_active_s_put, init_Rest_rx_active_s_flag, init_Rest_rx_active_s_claim, Notified, Exit, L2, L3, L3_rx_active_s_tail, L3_rx_active_s_head, L3_rx_active_s_slot, L3_rx_active_s_put, L3_rx_active_s_flag, L3_rx_active_s_claim, Notified_rx_free_seen, Notified_rx_free_r_head, Notified_rx_free_r_tail, Notified_rx_free_r_ask, Notified_rx_free_r_again, Notified_rx_free_r_head_2, Notified_rx_free_r_slot;
+commit Init, init_exit, init_L2, init_Rest, init_L4, Init_rx_active_s_tail, Init_rx_active_s_head, Init_rx_active_s_slot, Init_rx_active_s_put, Init_rx_active_s_flag, Init_rx_active_s_claim, init_Rest_rx_active_s_tail, init_Rest_rx_active_s_head, init_Rest_rx_active_s_slot, init_Rest_rx_active_s_put, init_Rest_rx_active_s_flag, init_Rest_rx_active_s_claim;
+urgent Notified, Exit, L2, L3, L3_rx_active_s_tail, L3_rx_active_s_head, L3_rx_active_s_slot, L3_rx_active_s_put, L3_rx_active_s_flag, L3_rx_active_s_claim, Notified_rx_free_seen, Notified_rx_free_r_head, Notified_rx_free_r_tail, Notified_rx_free_r_ask, Notified_rx_free_r_again, Notified_rx_free_r_head_2, Notified_rx_free_r_slot;
+init Init;
+trans
+    Init -> Init_rx_active_s_tail { },
+    Init_rx_active_s_tail -> Init_rx_active_s_head { assign peer_rx_active = ring_seen(q_rx_active, q_rx_active.head); },
+    Init_rx_active_s_head -> init_L2 { guard ring_count(q_rx_active.tail, peer_rx_active, q_rx_active.capacity) == q_rx_active.capacity; assign peer_rx_active = 0; },
+    Init_rx_active_s_head -> Init_rx_active_s_slot { guard ring_count(q_rx_active.tail, peer_rx_active, q_rx_active.capacity) < q_rx_active.capacity; assign q_rx_active_val[ring_slot(q_rx_active.tail, q_rx_active.capacity)] = 0; },
+    Init_rx_active_s_slot -> Init_rx_active_s_put { assign peer_rx_active = ring_needs(ring_count(q_rx_active.tail, peer_rx_active, q_rx_active.capacity) < q_rx_active.capacity, peer_rx_active), q_rx_active.tail = ring_next(q_rx_active.tail, q_rx_active.capacity), q_rx_active.length = q_rx_active.length + 1, q_rx_active.sending = true; },
+    Init_rx_active_s_put -> Init_rx_active_s_flag { assign flag_rx_active = q_rx_active.signalled; },
+    Init_rx_active_s_flag -> init_L2 { guard flag_rx_active; assign q_rx_active.sending = false, peer_rx_active = 0, flag_rx_active = false; },
+    Init_rx_active_s_flag -> Init_rx_active_s_claim { guard !flag_rx_active; assign q_rx_active.signalled = true; },
+    Init_rx_active_s_claim -> init_L2 { assign pend_rx_active = true, q_rx_active.sending = false, peer_rx_active = 0, flag_rx_active = false; },
+    init_L2 -> init_Rest { assign first(); },
+    init_Rest -> init_Rest_rx_active_s_tail { guard (out) < (RX_BUFS); },
+    init_Rest_rx_active_s_tail -> init_Rest_rx_active_s_head { assign peer_rx_active = ring_seen(q_rx_active, q_rx_active.head); },
+    init_Rest_rx_active_s_head -> init_L4 { guard ring_count(q_rx_active.tail, peer_rx_active, q_rx_active.capacity) == q_rx_active.capacity; assign peer_rx_active = 0; },
+    init_Rest_rx_active_s_head -> init_Rest_rx_active_s_slot { guard ring_count(q_rx_active.tail, peer_rx_active, q_rx_active.capacity) < q_rx_active.capacity; assign q_rx_active_val[ring_slot(q_rx_active.tail, q_rx_active.capacity)] = out; },
+    init_Rest_rx_active_s_slot -> init_Rest_rx_active_s_put { assign peer_rx_active = ring_needs(ring_count(q_rx_active.tail, peer_rx_active, q_rx_active.capacity) < q_rx_active.capacity, peer_rx_active), q_rx_active.tail = ring_next(q_rx_active.tail, q_rx_active.capacity), q_rx_active.length = q_rx_active.length + 1, q_rx_active.sending = true; },
+    init_Rest_rx_active_s_put -> init_Rest_rx_active_s_flag { assign flag_rx_active = q_rx_active.signalled; },
+    init_Rest_rx_active_s_flag -> init_L4 { guard flag_rx_active; assign q_rx_active.sending = false, peer_rx_active = 0, flag_rx_active = false; },
+    init_Rest_rx_active_s_flag -> init_Rest_rx_active_s_claim { guard !flag_rx_active; assign q_rx_active.signalled = true; },
+    init_Rest_rx_active_s_claim -> init_L4 { assign pend_rx_active = true, q_rx_active.sending = false, peer_rx_active = 0, flag_rx_active = false; },
+    init_L4 -> init_Rest { assign first(); },
+    init_Rest -> init_exit { guard (out) >= (RX_BUFS); },
+    init_exit -> Notified { },
+    L2 -> L3 { assign fill(b); },
+    L3 -> L3_rx_active_s_tail { },
+    L3_rx_active_s_tail -> L3_rx_active_s_head { assign peer_rx_active = ring_seen(q_rx_active, q_rx_active.head); },
+    L3_rx_active_s_head -> Notified { guard ring_count(q_rx_active.tail, peer_rx_active, q_rx_active.capacity) == q_rx_active.capacity; assign peer_rx_active = 0; },
+    L3_rx_active_s_head -> L3_rx_active_s_slot { guard ring_count(q_rx_active.tail, peer_rx_active, q_rx_active.capacity) < q_rx_active.capacity; assign q_rx_active_val[ring_slot(q_rx_active.tail, q_rx_active.capacity)] = b; },
+    L3_rx_active_s_slot -> L3_rx_active_s_put { assign peer_rx_active = ring_needs(ring_count(q_rx_active.tail, peer_rx_active, q_rx_active.capacity) < q_rx_active.capacity, peer_rx_active), q_rx_active.tail = ring_next(q_rx_active.tail, q_rx_active.capacity), q_rx_active.length = q_rx_active.length + 1, q_rx_active.sending = true; },
+    L3_rx_active_s_put -> L3_rx_active_s_flag { assign flag_rx_active = q_rx_active.signalled; },
+    L3_rx_active_s_flag -> Notified { guard flag_rx_active; assign q_rx_active.sending = false, peer_rx_active = 0, flag_rx_active = false; },
+    L3_rx_active_s_flag -> L3_rx_active_s_claim { guard !flag_rx_active; assign q_rx_active.signalled = true; },
+    L3_rx_active_s_claim -> Notified { assign pend_rx_active = true, q_rx_active.sending = false, peer_rx_active = 0, flag_rx_active = false; },
+    Notified -> Notified_rx_free_r_head { guard awake; },
+    Notified_rx_free_r_head -> Notified_rx_free_r_tail { assign peer_rx_free = ring_seen(q_rx_free, q_rx_free.tail); },
+    Notified_rx_free_r_tail -> Notified_rx_free_seen { guard ring_count(peer_rx_free, q_rx_free.head, q_rx_free.capacity) > 0; },
+    Notified_rx_free_r_tail -> Notified_rx_free_r_ask { guard ring_count(peer_rx_free, q_rx_free.head, q_rx_free.capacity) == 0; assign q_rx_free.signalled = false; },
+    Notified_rx_free_r_ask -> Notified_rx_free_r_again { assign peer_rx_free = ring_seen(q_rx_free, q_rx_free.tail); },
+    Notified_rx_free_r_again -> Notified { guard ring_count(peer_rx_free, q_rx_free.head, q_rx_free.capacity) == 0; assign awake = false, peer_rx_free = 0; },
+    Notified_rx_free_r_again -> Notified_rx_free_seen { guard ring_count(peer_rx_free, q_rx_free.head, q_rx_free.capacity) > 0; assign q_rx_free.signalled = true; },
+    Notified_rx_free_seen -> Notified_rx_free_r_head_2 { assign peer_rx_free = ring_needs(ring_count(peer_rx_free, q_rx_free.head, q_rx_free.capacity) > 0, peer_rx_free); },
+    Notified_rx_free_r_head_2 -> Notified_rx_free_r_slot { assign peer_rx_free = ring_needs(ring_count(peer_rx_free, q_rx_free.head, q_rx_free.capacity) > 0, peer_rx_free), b = q_rx_free_val[ring_slot(q_rx_free.head, q_rx_free.capacity)]; },
+    Notified_rx_free_r_slot -> L2 { assign peer_rx_free = ring_needs(ring_count(peer_rx_free, q_rx_free.head, q_rx_free.capacity) > 0, peer_rx_free), q_rx_free.head = ring_next(q_rx_free.head, q_rx_free.capacity), q_rx_free.length = q_rx_free.length - 1, peer_rx_free = 0; },
+    Notified -> Notified { guard !awake && (pend_rx_free); assign awake = true, pend_rx_free = false; },
+    Exit -> Notified { };
+}
+
+process Copy() {
+bool copied = false;
+int f = 0;
+int c = 0;
+void copy_frame(int f, int c) {
+    copied = true;
+}
+bool awake = false;
+int[0, 2] owed = 0;
+int[0, 3] peer_rx_active = 0;
+int[0, 3] peer_rx_free = 0;
+bool flag_rx_free = false;
+int[0, 1] peer_cli_active = 0;
+bool flag_cli_active = false;
+int[0, 1] peer_cli_free = 0;
+state Init, init_exit, Notified, Exit, L2, L3, L4, L5, L2_cli_free_seen, L2_cli_free_empty, L2_cli_free_r_head, L2_cli_free_r_tail, L2_cli_free_r_ask, L2_cli_free_r_again, L2_cli_free_r_head_2, L2_cli_free_r_slot, L4_cli_active_s_tail, L4_cli_active_s_head, L4_cli_active_s_slot, L4_cli_active_s_put, L4_cli_active_s_flag, L4_cli_active_s_claim, L5_rx_free_s_tail, L5_rx_free_s_head, L5_rx_free_s_slot, L5_rx_free_s_put, L5_rx_free_s_flag, L5_rx_free_s_claim, Notified_rx_active_seen, Notified_rx_active_r_head, Notified_rx_active_r_tail, Notified_rx_active_r_ask, Notified_rx_active_r_again, Notified_cli_free_seen, Notified_cli_free_r_head, Notified_cli_free_r_tail, Notified_cli_free_r_ask, Notified_cli_free_r_again, Notified_rx_active_seen_2, Notified_rx_active_r_head_2, Notified_rx_active_r_tail_2, Notified_rx_active_r_ask_2, Notified_rx_active_r_again_2, Notified_rx_active_r_head_3, Notified_rx_active_r_slot;
+commit Init, init_exit;
+urgent Notified, Exit, L2, L3, L4, L5, L2_cli_free_seen, L2_cli_free_empty, L2_cli_free_r_head, L2_cli_free_r_tail, L2_cli_free_r_ask, L2_cli_free_r_again, L2_cli_free_r_head_2, L2_cli_free_r_slot, L4_cli_active_s_tail, L4_cli_active_s_head, L4_cli_active_s_slot, L4_cli_active_s_put, L4_cli_active_s_flag, L4_cli_active_s_claim, L5_rx_free_s_tail, L5_rx_free_s_head, L5_rx_free_s_slot, L5_rx_free_s_put, L5_rx_free_s_flag, L5_rx_free_s_claim, Notified_rx_active_seen, Notified_rx_active_r_head, Notified_rx_active_r_tail, Notified_rx_active_r_ask, Notified_rx_active_r_again, Notified_cli_free_seen, Notified_cli_free_r_head, Notified_cli_free_r_tail, Notified_cli_free_r_ask, Notified_cli_free_r_again, Notified_rx_active_seen_2, Notified_rx_active_r_head_2, Notified_rx_active_r_tail_2, Notified_rx_active_r_ask_2, Notified_rx_active_r_again_2, Notified_rx_active_r_head_3, Notified_rx_active_r_slot;
+init Init;
+trans
+    Init -> init_exit { },
+    init_exit -> Notified { },
+    L2 -> L2_cli_free_r_head { },
+    L2_cli_free_r_head -> L2_cli_free_r_tail { assign peer_cli_free = ring_seen(q_cli_free, q_cli_free.tail); },
+    L2_cli_free_r_tail -> L2_cli_free_seen { guard ring_count(peer_cli_free, q_cli_free.head, q_cli_free.capacity) > 0; },
+    L2_cli_free_r_tail -> L2_cli_free_r_ask { guard ring_count(peer_cli_free, q_cli_free.head, q_cli_free.capacity) == 0; assign q_cli_free.signalled = false; },
+    L2_cli_free_r_ask -> L2_cli_free_r_again { assign peer_cli_free = ring_seen(q_cli_free, q_cli_free.tail); },
+    L2_cli_free_r_again -> L2_cli_free_empty { guard ring_count(peer_cli_free, q_cli_free.head, q_cli_free.capacity) == 0; assign peer_cli_free = 0; },
+    L2_cli_free_r_again -> L2_cli_free_seen { guard ring_count(peer_cli_free, q_cli_free.head, q_cli_free.capacity) > 0; assign q_cli_free.signalled = true; },
+    L2_cli_free_seen -> L2_cli_free_r_head_2 { assign peer_cli_free = ring_needs(ring_count(peer_cli_free, q_cli_free.head, q_cli_free.capacity) > 0, peer_cli_free); },
+    L2_cli_free_r_head_2 -> L2_cli_free_r_slot { assign peer_cli_free = ring_needs(ring_count(peer_cli_free, q_cli_free.head, q_cli_free.capacity) > 0, peer_cli_free), c = q_cli_free_val[ring_slot(q_cli_free.head, q_cli_free.capacity)]; },
+    L2_cli_free_r_slot -> L3 { assign peer_cli_free = ring_needs(ring_count(peer_cli_free, q_cli_free.head, q_cli_free.capacity) > 0, peer_cli_free), q_cli_free.head = ring_next(q_cli_free.head, q_cli_free.capacity), q_cli_free.length = q_cli_free.length - 1, peer_cli_free = 0; },
+    L3 -> L4 { assign copy_frame(f, c); },
+    L4 -> L4_cli_active_s_tail { },
+    L4_cli_active_s_tail -> L4_cli_active_s_head { assign peer_cli_active = ring_seen(q_cli_active, q_cli_active.head); },
+    L4_cli_active_s_head -> L5 { guard ring_count(q_cli_active.tail, peer_cli_active, q_cli_active.capacity) == q_cli_active.capacity; assign peer_cli_active = 0; },
+    L4_cli_active_s_head -> L4_cli_active_s_slot { guard ring_count(q_cli_active.tail, peer_cli_active, q_cli_active.capacity) < q_cli_active.capacity; assign q_cli_active_val[ring_slot(q_cli_active.tail, q_cli_active.capacity)] = c; },
+    L4_cli_active_s_slot -> L4_cli_active_s_put { assign peer_cli_active = ring_needs(ring_count(q_cli_active.tail, peer_cli_active, q_cli_active.capacity) < q_cli_active.capacity, peer_cli_active), q_cli_active.tail = ring_next(q_cli_active.tail, q_cli_active.capacity), q_cli_active.length = q_cli_active.length + 1, q_cli_active.sending = true; },
+    L4_cli_active_s_put -> L4_cli_active_s_flag { assign flag_cli_active = q_cli_active.signalled; },
+    L4_cli_active_s_flag -> L5 { guard flag_cli_active; assign q_cli_active.sending = false, peer_cli_active = 0, flag_cli_active = false; },
+    L4_cli_active_s_flag -> L4_cli_active_s_claim { guard !flag_cli_active; assign q_cli_active.signalled = true; },
+    L4_cli_active_s_claim -> L5 { assign pend_cli_active = true, q_cli_active.sending = false, peer_cli_active = 0, flag_cli_active = false; },
+    L5 -> L5_rx_free_s_tail { },
+    L5_rx_free_s_tail -> L5_rx_free_s_head { assign peer_rx_free = ring_seen(q_rx_free, q_rx_free.head); },
+    L5_rx_free_s_head -> Notified { guard ring_count(q_rx_free.tail, peer_rx_free, q_rx_free.capacity) == q_rx_free.capacity; assign peer_rx_free = 0; },
+    L5_rx_free_s_head -> L5_rx_free_s_slot { guard ring_count(q_rx_free.tail, peer_rx_free, q_rx_free.capacity) < q_rx_free.capacity; assign q_rx_free_val[ring_slot(q_rx_free.tail, q_rx_free.capacity)] = f; },
+    L5_rx_free_s_slot -> L5_rx_free_s_put { assign peer_rx_free = ring_needs(ring_count(q_rx_free.tail, peer_rx_free, q_rx_free.capacity) < q_rx_free.capacity, peer_rx_free), q_rx_free.tail = ring_next(q_rx_free.tail, q_rx_free.capacity), q_rx_free.length = q_rx_free.length + 1, q_rx_free.sending = true; },
+    L5_rx_free_s_put -> L5_rx_free_s_flag { assign flag_rx_free = q_rx_free.signalled; },
+    L5_rx_free_s_flag -> Notified { guard flag_rx_free; assign q_rx_free.sending = false, peer_rx_free = 0, flag_rx_free = false; },
+    L5_rx_free_s_flag -> L5_rx_free_s_claim { guard !flag_rx_free; assign q_rx_free.signalled = true; },
+    L5_rx_free_s_claim -> Notified { assign pend_rx_free = true, q_rx_free.sending = false, peer_rx_free = 0, flag_rx_free = false; },
+    Notified -> Notified_rx_active_r_head { guard awake; },
+    Notified_rx_active_r_head -> Notified_rx_active_r_tail { assign peer_rx_active = ring_seen(q_rx_active, q_rx_active.tail); },
+    Notified_rx_active_r_tail -> Notified_rx_active_seen { guard ring_count(peer_rx_active, q_rx_active.head, q_rx_active.capacity) > 0; assign peer_rx_active = 0; },
+    Notified_rx_active_r_tail -> Notified_rx_active_r_ask { guard ring_count(peer_rx_active, q_rx_active.head, q_rx_active.capacity) == 0; assign q_rx_active.signalled = false; },
+    Notified_rx_active_r_ask -> Notified_rx_active_r_again { assign peer_rx_active = ring_seen(q_rx_active, q_rx_active.tail); },
+    Notified_rx_active_r_again -> Notified { guard (ring_count(peer_rx_active, q_rx_active.head, q_rx_active.capacity) == 0) && (owed > 1); assign owed = owed - 1, peer_rx_active = 0; },
+    Notified_rx_active_r_again -> Notified { guard (ring_count(peer_rx_active, q_rx_active.head, q_rx_active.capacity) == 0) && (owed <= 1); assign owed = 0, awake = false, peer_rx_active = 0; },
+    Notified_rx_active_r_again -> Notified_rx_active_seen { guard ring_count(peer_rx_active, q_rx_active.head, q_rx_active.capacity) > 0; assign q_rx_active.signalled = true, peer_rx_active = 0; },
+    Notified_rx_active_seen -> Notified_cli_free_r_head { },
+    Notified_cli_free_r_head -> Notified_cli_free_r_tail { assign peer_cli_free = ring_seen(q_cli_free, q_cli_free.tail); },
+    Notified_cli_free_r_tail -> Notified_cli_free_seen { guard ring_count(peer_cli_free, q_cli_free.head, q_cli_free.capacity) > 0; assign peer_cli_free = 0; },
+    Notified_cli_free_r_tail -> Notified_cli_free_r_ask { guard ring_count(peer_cli_free, q_cli_free.head, q_cli_free.capacity) == 0; assign q_cli_free.signalled = false; },
+    Notified_cli_free_r_ask -> Notified_cli_free_r_again { assign peer_cli_free = ring_seen(q_cli_free, q_cli_free.tail); },
+    Notified_cli_free_r_again -> Notified { guard (ring_count(peer_cli_free, q_cli_free.head, q_cli_free.capacity) == 0) && (owed > 1); assign owed = owed - 1, peer_cli_free = 0; },
+    Notified_cli_free_r_again -> Notified { guard (ring_count(peer_cli_free, q_cli_free.head, q_cli_free.capacity) == 0) && (owed <= 1); assign owed = 0, awake = false, peer_cli_free = 0; },
+    Notified_cli_free_r_again -> Notified_cli_free_seen { guard ring_count(peer_cli_free, q_cli_free.head, q_cli_free.capacity) > 0; assign q_cli_free.signalled = true, peer_cli_free = 0; },
+    Notified_cli_free_seen -> Notified_rx_active_r_head_2 { },
+    Notified_rx_active_r_head_2 -> Notified_rx_active_r_tail_2 { assign peer_rx_active = ring_seen(q_rx_active, q_rx_active.tail); },
+    Notified_rx_active_r_tail_2 -> Notified_rx_active_seen_2 { guard ring_count(peer_rx_active, q_rx_active.head, q_rx_active.capacity) > 0; },
+    Notified_rx_active_r_tail_2 -> Notified_rx_active_r_ask_2 { guard ring_count(peer_rx_active, q_rx_active.head, q_rx_active.capacity) == 0; assign q_rx_active.signalled = false; },
+    Notified_rx_active_r_ask_2 -> Notified_rx_active_r_again_2 { assign peer_rx_active = ring_seen(q_rx_active, q_rx_active.tail); },
+    Notified_rx_active_r_again_2 -> Notified { guard (ring_count(peer_rx_active, q_rx_active.head, q_rx_active.capacity) == 0) && (owed > 1); assign owed = owed - 1, peer_rx_active = 0; },
+    Notified_rx_active_r_again_2 -> Notified { guard (ring_count(peer_rx_active, q_rx_active.head, q_rx_active.capacity) == 0) && (owed <= 1); assign owed = 0, awake = false, peer_rx_active = 0; },
+    Notified_rx_active_r_again_2 -> Notified_rx_active_seen_2 { guard ring_count(peer_rx_active, q_rx_active.head, q_rx_active.capacity) > 0; assign q_rx_active.signalled = true; },
+    Notified_rx_active_seen_2 -> Notified_rx_active_r_head_3 { assign peer_rx_active = ring_needs(ring_count(peer_rx_active, q_rx_active.head, q_rx_active.capacity) > 0, peer_rx_active); },
+    Notified_rx_active_r_head_3 -> Notified_rx_active_r_slot { assign peer_rx_active = ring_needs(ring_count(peer_rx_active, q_rx_active.head, q_rx_active.capacity) > 0, peer_rx_active), f = q_rx_active_val[ring_slot(q_rx_active.head, q_rx_active.capacity)]; },
+    Notified_rx_active_r_slot -> L2 { assign peer_rx_active = ring_needs(ring_count(peer_rx_active, q_rx_active.head, q_rx_active.capacity) > 0, peer_rx_active), q_rx_active.head = ring_next(q_rx_active.head, q_rx_active.capacity), q_rx_active.length = q_rx_active.length - 1, peer_rx_active = 0; },
+    Notified -> Notified { guard !awake && (pend_rx_active || pend_cli_free); assign awake = true, owed = (pend_rx_active ? 1 : 0) + (pend_cli_free ? 1 : 0), pend_rx_active = false, pend_cli_free = false; },
+    Exit -> Notified { };
+}
+
+process Client() {
+int given = 0;
+bool got = false;
+int b = 0;
+void give() {
+    given = (given) + (1);
+}
+void use(int b) {
+    got = true;
+}
+bool awake = false;
+int[0, 1] peer_cli_active = 0;
+int[0, 1] peer_cli_free = 0;
+bool flag_cli_free = false;
+state Init, init_exit, init_L2, init_Rest, init_L4, Init_cli_free_s_tail, Init_cli_free_s_head, Init_cli_free_s_slot, Init_cli_free_s_put, Init_cli_free_s_flag, Init_cli_free_s_claim, init_Rest_cli_free_s_tail, init_Rest_cli_free_s_head, init_Rest_cli_free_s_slot, init_Rest_cli_free_s_put, init_Rest_cli_free_s_flag, init_Rest_cli_free_s_claim, Notified, Exit, L2, L3, L3_cli_free_s_tail, L3_cli_free_s_head, L3_cli_free_s_slot, L3_cli_free_s_put, L3_cli_free_s_flag, L3_cli_free_s_claim, Notified_cli_active_seen, Notified_cli_active_r_head, Notified_cli_active_r_tail, Notified_cli_active_r_ask, Notified_cli_active_r_again, Notified_cli_active_r_head_2, Notified_cli_active_r_slot;
+commit Init, init_exit, init_L2, init_Rest, init_L4, Init_cli_free_s_tail, Init_cli_free_s_head, Init_cli_free_s_slot, Init_cli_free_s_put, Init_cli_free_s_flag, Init_cli_free_s_claim, init_Rest_cli_free_s_tail, init_Rest_cli_free_s_head, init_Rest_cli_free_s_slot, init_Rest_cli_free_s_put, init_Rest_cli_free_s_flag, init_Rest_cli_free_s_claim;
+urgent Notified, Exit, L2, L3, L3_cli_free_s_tail, L3_cli_free_s_head, L3_cli_free_s_slot, L3_cli_free_s_put, L3_cli_free_s_flag, L3_cli_free_s_claim, Notified_cli_active_seen, Notified_cli_active_r_head, Notified_cli_active_r_tail, Notified_cli_active_r_ask, Notified_cli_active_r_again, Notified_cli_active_r_head_2, Notified_cli_active_r_slot;
+init Init;
+trans
+    Init -> Init_cli_free_s_tail { },
+    Init_cli_free_s_tail -> Init_cli_free_s_head { assign peer_cli_free = ring_seen(q_cli_free, q_cli_free.head); },
+    Init_cli_free_s_head -> init_L2 { guard ring_count(q_cli_free.tail, peer_cli_free, q_cli_free.capacity) == q_cli_free.capacity; assign peer_cli_free = 0; },
+    Init_cli_free_s_head -> Init_cli_free_s_slot { guard ring_count(q_cli_free.tail, peer_cli_free, q_cli_free.capacity) < q_cli_free.capacity; assign q_cli_free_val[ring_slot(q_cli_free.tail, q_cli_free.capacity)] = 0; },
+    Init_cli_free_s_slot -> Init_cli_free_s_put { assign peer_cli_free = ring_needs(ring_count(q_cli_free.tail, peer_cli_free, q_cli_free.capacity) < q_cli_free.capacity, peer_cli_free), q_cli_free.tail = ring_next(q_cli_free.tail, q_cli_free.capacity), q_cli_free.length = q_cli_free.length + 1, q_cli_free.sending = true; },
+    Init_cli_free_s_put -> Init_cli_free_s_flag { assign flag_cli_free = q_cli_free.signalled; },
+    Init_cli_free_s_flag -> init_L2 { guard flag_cli_free; assign q_cli_free.sending = false, peer_cli_free = 0, flag_cli_free = false; },
+    Init_cli_free_s_flag -> Init_cli_free_s_claim { guard !flag_cli_free; assign q_cli_free.signalled = true; },
+    Init_cli_free_s_claim -> init_L2 { assign pend_cli_free = true, q_cli_free.sending = false, peer_cli_free = 0, flag_cli_free = false; },
+    init_L2 -> init_Rest { assign give(); },
+    init_Rest -> init_Rest_cli_free_s_tail { guard (given) < (CLI_BUFS); },
+    init_Rest_cli_free_s_tail -> init_Rest_cli_free_s_head { assign peer_cli_free = ring_seen(q_cli_free, q_cli_free.head); },
+    init_Rest_cli_free_s_head -> init_L4 { guard ring_count(q_cli_free.tail, peer_cli_free, q_cli_free.capacity) == q_cli_free.capacity; assign peer_cli_free = 0; },
+    init_Rest_cli_free_s_head -> init_Rest_cli_free_s_slot { guard ring_count(q_cli_free.tail, peer_cli_free, q_cli_free.capacity) < q_cli_free.capacity; assign q_cli_free_val[ring_slot(q_cli_free.tail, q_cli_free.capacity)] = given; },
+    init_Rest_cli_free_s_slot -> init_Rest_cli_free_s_put { assign peer_cli_free = ring_needs(ring_count(q_cli_free.tail, peer_cli_free, q_cli_free.capacity) < q_cli_free.capacity, peer_cli_free), q_cli_free.tail = ring_next(q_cli_free.tail, q_cli_free.capacity), q_cli_free.length = q_cli_free.length + 1, q_cli_free.sending = true; },
+    init_Rest_cli_free_s_put -> init_Rest_cli_free_s_flag { assign flag_cli_free = q_cli_free.signalled; },
+    init_Rest_cli_free_s_flag -> init_L4 { guard flag_cli_free; assign q_cli_free.sending = false, peer_cli_free = 0, flag_cli_free = false; },
+    init_Rest_cli_free_s_flag -> init_Rest_cli_free_s_claim { guard !flag_cli_free; assign q_cli_free.signalled = true; },
+    init_Rest_cli_free_s_claim -> init_L4 { assign pend_cli_free = true, q_cli_free.sending = false, peer_cli_free = 0, flag_cli_free = false; },
+    init_L4 -> init_Rest { assign give(); },
+    init_Rest -> init_exit { guard (given) >= (CLI_BUFS); },
+    init_exit -> Notified { },
+    L2 -> L3 { assign use(b); },
+    L3 -> L3_cli_free_s_tail { },
+    L3_cli_free_s_tail -> L3_cli_free_s_head { assign peer_cli_free = ring_seen(q_cli_free, q_cli_free.head); },
+    L3_cli_free_s_head -> Notified { guard ring_count(q_cli_free.tail, peer_cli_free, q_cli_free.capacity) == q_cli_free.capacity; assign peer_cli_free = 0; },
+    L3_cli_free_s_head -> L3_cli_free_s_slot { guard ring_count(q_cli_free.tail, peer_cli_free, q_cli_free.capacity) < q_cli_free.capacity; assign q_cli_free_val[ring_slot(q_cli_free.tail, q_cli_free.capacity)] = b; },
+    L3_cli_free_s_slot -> L3_cli_free_s_put { assign peer_cli_free = ring_needs(ring_count(q_cli_free.tail, peer_cli_free, q_cli_free.capacity) < q_cli_free.capacity, peer_cli_free), q_cli_free.tail = ring_next(q_cli_free.tail, q_cli_free.capacity), q_cli_free.length = q_cli_free.length + 1, q_cli_free.sending = true; },
+    L3_cli_free_s_put -> L3_cli_free_s_flag { assign flag_cli_free = q_cli_free.signalled; },
+    L3_cli_free_s_flag -> Notified { guard flag_cli_free; assign q_cli_free.sending = false, peer_cli_free = 0, flag_cli_free = false; },
+    L3_cli_free_s_flag -> L3_cli_free_s_claim { guard !flag_cli_free; assign q_cli_free.signalled = true; },
+    L3_cli_free_s_claim -> Notified { assign pend_cli_free = true, q_cli_free.sending = false, peer_cli_free = 0, flag_cli_free = false; },
+    Notified -> Notified_cli_active_r_head { guard awake; },
+    Notified_cli_active_r_head -> Notified_cli_active_r_tail { assign peer_cli_active = ring_seen(q_cli_active, q_cli_active.tail); },
+    Notified_cli_active_r_tail -> Notified_cli_active_seen { guard ring_count(peer_cli_active, q_cli_active.head, q_cli_active.capacity) > 0; },
+    Notified_cli_active_r_tail -> Notified_cli_active_r_ask { guard ring_count(peer_cli_active, q_cli_active.head, q_cli_active.capacity) == 0; assign q_cli_active.signalled = false; },
+    Notified_cli_active_r_ask -> Notified_cli_active_r_again { assign peer_cli_active = ring_seen(q_cli_active, q_cli_active.tail); },
+    Notified_cli_active_r_again -> Notified { guard ring_count(peer_cli_active, q_cli_active.head, q_cli_active.capacity) == 0; assign awake = false, peer_cli_active = 0; },
+    Notified_cli_active_r_again -> Notified_cli_active_seen { guard ring_count(peer_cli_active, q_cli_active.head, q_cli_active.capacity) > 0; assign q_cli_active.signalled = true; },
+    Notified_cli_active_seen -> Notified_cli_active_r_head_2 { assign peer_cli_active = ring_needs(ring_count(peer_cli_active, q_cli_active.head, q_cli_active.capacity) > 0, peer_cli_active); },
+    Notified_cli_active_r_head_2 -> Notified_cli_active_r_slot { assign peer_cli_active = ring_needs(ring_count(peer_cli_active, q_cli_active.head, q_cli_active.capacity) > 0, peer_cli_active), b = q_cli_active_val[ring_slot(q_cli_active.head, q_cli_active.capacity)]; },
+    Notified_cli_active_r_slot -> L2 { assign peer_cli_active = ring_needs(ring_count(peer_cli_active, q_cli_active.head, q_cli_active.capacity) > 0, peer_cli_active), q_cli_active.head = ring_next(q_cli_active.head, q_cli_active.capacity), q_cli_active.length = q_cli_active.length - 1, peer_cli_active = 0; },
+    Notified -> Notified { guard !awake && (pend_cli_active); assign awake = true, pend_cli_active = false; },
+    Exit -> Notified { };
+}
+
+process ChannelAutogen() {
+state Init;
+init Init;
+}
+
+virt = Virt();
+copy = Copy();
+client = Client();
+system virt, copy, client, ChannelAutogen;

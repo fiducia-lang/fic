@@ -1,5 +1,6 @@
 //! Integration tests for `--emit=xta`, exercised against the ping-pong demo
-//! and its Pancake twin.
+//! and its Pancake twin, and against `demo/copier-pancake` for a ring a
+//! Pancake file works.
 //!
 //! Two layers:
 //!
@@ -86,6 +87,13 @@ fn frama_c_available() -> bool {
 #[test]
 fn test_pingpongpan_xta_snapshot() {
     snapshot("pingpongpan");
+}
+
+/// A ring a Pancake file works is its loads and stores in the model
+/// (`xta_backend/steps.rs`), one transition each: the copier's, whole.
+#[test]
+fn test_copier_pancake_xta_snapshot() {
+    snapshot("copier-pancake");
 }
 
 /// Generate `demo/<demo>`'s model and compare it with

@@ -7,18 +7,23 @@
 import "c/eth.h" as eth;
 
 Mapping regs(virtio_window, "rw", false);
-// The NIC's rings: the driver writes the avail ones and only reads the used.
+// The NIC's virtqs: the driver writes the tables and the avail rings, and
+// only reads the used rings.
+Mapping rx_desc(hw_rx_desc, "rw", false);
 Mapping rx_avail(hw_rx_avail, "rw", false);
 Mapping rx_used(hw_rx_used, "r", false);
+Mapping tx_desc(hw_tx_desc, "rw", false);
 Mapping tx_avail(hw_tx_avail, "rw", false);
 Mapping tx_used(hw_tx_used, "r", false);
 
 b: Buf;
 up: bool;
 
-evt setup: up = eth.eth_setup(regs.vaddr,
-                              rx_avail.vaddr, rx_avail.paddr, rx_used.vaddr, rx_used.paddr,
-                              tx_avail.vaddr, tx_avail.paddr, tx_used.vaddr, tx_used.paddr);
+evt setup: {
+    eth.eth_rx_virtq(rx_desc.vaddr, rx_desc.paddr, rx_avail.vaddr, rx_avail.paddr, rx_used.vaddr, rx_used.paddr);
+    eth.eth_tx_virtq(tx_desc.vaddr, tx_desc.paddr, tx_avail.vaddr, tx_avail.paddr, tx_used.vaddr, tx_used.paddr);
+    up = eth.eth_setup(regs.vaddr);
+}
 
 evt ack: eth.eth_ack_isr();
 

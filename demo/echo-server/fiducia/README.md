@@ -78,17 +78,19 @@ its used ring; on `tx` the other way round. fic cannot declare them yet, a
 channel's two ends being PDs, so they are regions the driver alone maps,
 and `c/eth.c` moves the buffers (`rx_put`, `rx_take`, `tx_put`, `tx_take`).
 
-Each ring has a region of its own, as every other queue has:
+Each virtq is in three regions of small pages, so that a ring has a region
+of its own, as every other queue has:
 
-| Region | Holds | Written by | The driver maps it |
-|---|---|---|---|
-| `hw_rx_avail` | the rx descriptor table and avail ring | the driver | `rw` |
-| `hw_rx_used` | the rx used ring, and the virtio-net headers the NIC writes | the NIC | `r` |
-| `hw_tx_avail` | the tx descriptor table and avail ring, and the headers the driver writes | the driver | `rw` |
-| `hw_tx_used` | the tx used ring | the NIC | `r` |
+| Region | Holds | Size | Written by | The driver maps it |
+|---|---|---|---|---|
+| `hw_rx_desc`, `hw_tx_desc` | the descriptor table, 512 of 16 bytes, then a virtio-net header a descriptor | 4 pages | the driver (the rx headers, the NIC) | `rw` |
+| `hw_rx_avail`, `hw_tx_avail` | the avail ring, 1030 bytes | 1 page | the driver | `rw` |
+| `hw_rx_used`, `hw_tx_used` | the used ring, 4102 bytes | 2 pages | the NIC | `r` |
 
-sDDF lays all of them out in one region; the device takes an address for
-each, so they need not be together.
+sDDF lays all six out in one region; the device takes an address for each,
+so they need not be together. A region of more than one page has to be
+contiguous for the device: it was in the runs made, and nothing here checks
+it.
 
 ## Faithful to sDDF, and not
 
@@ -158,8 +160,8 @@ RESULT: FAIL stall
 **The last check fails, and is left failing.** `inject.py` expects client 0
 to echo at most its pool, 512: with sDDF's numbers the whole flood passes
 the copier during the stall, which copies 511 and drops the rest. With the
-pools sized to the virtq, 766 and 767 came back in the two runs made
-(2026-12-08):
+pools sized to the virtq, 766 or 767 came back in each of the three runs
+made (2026-12-08):
 part of the flood was still on its way when the stall ended. Client 1 was
 answered throughout, which is what the stall is there to show; why the
 flood is slower has not been looked into.

@@ -12,7 +12,7 @@ use crate::{
     typ::{
         rtyp::Typ,
         scope::{Scope, Value},
-        typ,
+        typ::{self, InferTy},
     },
 };
 
@@ -47,14 +47,11 @@ pub fn build(ast: RawAst) -> System {
 
     for cd in &ast.system.consts {
         let mut scope = scope_ref.borrow_mut();
-        // TODO: CORRECT TYPE
-        scope.values.insert(
-            cd.name.clone(),
-            (
-                Some(Value::Const(ConstVal::Lit)),
-                Rc::new(RefCell::new(Typ::Void)),
-            ),
-        );
+        let ty = scope.get_type(typ::Typ::Unknown(InferTy::Unknown)).unwrap();
+        // TODO: CORRECT VALUE
+        scope
+            .values
+            .insert(cd.name.clone(), (Some(Value::Const(ConstVal::Lit)), ty));
     }
 
     for mr in &ast.system.memory_regions {

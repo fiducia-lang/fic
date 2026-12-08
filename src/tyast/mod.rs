@@ -23,7 +23,7 @@ pub use expr::{BinaryOp, CExpr, Expr, ExprKind, Lit, UnaryOp};
 pub use infoflow::SecurityLabel;
 pub use process::{BindAnnotation, Process, ProcessDecl};
 pub use program::{EntryBinding, Import, MappingDecl, Program};
-pub use statement::{Assign, Dbg, DbgArg, Statement, VarDecl};
+pub use statement::{Assign, Statement, VarDecl};
 pub use system::{MemoryRegionDecl, ProtectionDomainDecl, System, SystemDecl};
 
 /// A parsed project: the `.fis` system description and its programs, one

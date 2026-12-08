@@ -99,4 +99,16 @@ impl Scope {
             },
         }
     }
+
+    pub fn get_all_of_type(&self, typ: Rc<RefCell<Typ>>) -> Rc<[Value]> {
+        let mut vs = vec![];
+        for (name, (value, vtyp)) in &self.values {
+            if *vtyp == typ {
+                if let Some(v) = value {
+                    vs.push(v.clone());
+                }
+            }
+        }
+        vs.into()
+    }
 }

@@ -127,6 +127,7 @@ pub mod middle;
 pub mod parser;
 pub mod rast;
 pub mod rtyast_new;
+pub mod rtyccfg;
 pub mod tast;
 pub mod ty;
 pub mod tyast;

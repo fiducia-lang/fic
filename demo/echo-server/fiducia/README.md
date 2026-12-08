@@ -94,17 +94,22 @@ it.
 
 ### The two signals
 
-Neither carries anything, and both are written in the driver's program. The
-NIC's to the driver is the interrupt, `irq?79`, which does not say which
-used ring changed, so the driver looks at both. The driver's to the NIC is
-the *kick*, a write to the NIC's `QueueNotify` register, here an event of
-its own after a buffer goes onto an avail ring:
+Neither carries anything, and both are written in the driver's program, the
+same way. The NIC's to the driver is the interrupt, `irq?79`, which does
+not say which used ring changed, so the driver looks at both. The driver's
+to the NIC is the *kick*, `kick!N`: look at the avail ring of virtq `N`, 0
+the rx one and 1 the tx one.
 
 ```
         irq?79 -> ack -> TxReturn()
-     [] drv_rx_free?d -> rx_put.d -> rx_kick -> Notified()
-     [] drv_tx_active?d -> tx_put.d -> tx_kick -> Notified();
+     [] drv_rx_free?d -> rx_put.d -> kick!0 -> Notified()
+     [] drv_tx_active?d -> tx_put.d -> kick!1 -> Notified();
 ```
+
+A kick never waits. `kick!N` is provisional in `fic`: the platform
+delivers an interrupt, but a kick is a write to one of the device's
+registers, here `QueueNotify`, which the program's own C performs
+(`fic_kick` in `c/eth.c`). The model shows nothing for it.
 
 ### Proposed: the rings as queues of the conveyor
 
@@ -137,21 +142,11 @@ evt rx_take:         b = rx.used.deq();
         [!rx.used.empty] rx_take -> drv_rx_active!b -> RxReturn()
 ```
 
-The declaration is of memory only. The two signals stay in the program and
-name no memory, and the kick would be written as the interrupt is, a signal
-to the NIC where `irq?79` is a signal from it, with the virtq's number:
-
-```
-        irq?79 -> ack -> TxReturn()
-     [] drv_rx_free?d -> rx_put.d -> kick!0 -> Notified()
-     [] drv_tx_active?d -> tx_put.d -> kick!1 -> Notified();
-```
-
-A kick never waits. Unlike an interrupt, which the platform delivers, it is
-a write to one of the device's registers, so something has to say what
-`kick!n` writes: the queue's layout, or the driver. What this would give: `fic` could check the
+The declaration is of memory only. The two signals stay as above, in the
+program, and name no memory. What this would give: `fic` could check the
 pools against the virtq's 256, and that the driver passes on every buffer
-it takes; the driver would hold no buffer between invocations.
+it takes; the driver would hold no buffer between invocations; and the
+runtime library, knowing the queue's layout, could perform the kick.
 
 ## Faithful to sDDF, and not
 
@@ -221,7 +216,7 @@ RESULT: FAIL stall
 **The last check fails, and is left failing.** `inject.py` expects client 0
 to echo at most its pool, 512: with sDDF's numbers the whole flood passes
 the copier during the stall, which copies 511 and drops the rest. With the
-pools sized to the virtq, 766 or 767 came back in each of the four runs
+pools sized to the virtq, 766 or 767 came back in each of the five runs
 made (2026-12-08):
 part of the flood was still on its way when the stall ended. Client 1 was
 answered throughout, which is what the stall is there to show; why the

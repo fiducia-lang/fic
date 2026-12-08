@@ -207,10 +207,6 @@ void eth_rx_put(struct Buf b)
     rx_last_desc_idx += 2;
 }
 
-void eth_rx_kick(void)
-{
-    virtio_transport_queue_notify(&dev, VIRTIO_NET_RX_QUEUE);
-}
 
 void eth_tx_put(struct Buf b)
 {
@@ -242,9 +238,11 @@ void eth_tx_put(struct Buf b)
     tx_last_desc_idx += 2;
 }
 
-void eth_tx_kick(void)
+/* `kick!N` in eth_driver.fi: tell the NIC to look at virtq N's avail ring,
+ * 0 the rx one and 1 the tx one, by a write to its QueueNotify register. */
+void fic_kick(unsigned int queue)
 {
-    virtio_transport_queue_notify(&dev, VIRTIO_NET_TX_QUEUE);
+    virtio_transport_queue_notify(&dev, queue);
 }
 
 bool eth_rx_done(void)

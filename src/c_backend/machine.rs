@@ -300,6 +300,14 @@ fn action(names: CView<'_>, process: ProcId, event: &Event) -> String {
             "fic_trace(FIC_EV_IRQ_ACK, irq, {irq});\n\
              microkit_irq_ack((microkit_channel)irq);\n"
         ),
+        // The device's queue number is `irq`'s place in the event. The
+        // program's foreign code defines `fic_kick`.
+        Event::Irq {
+            irq: queue,
+            kind: IrqKind::Kick,
+        } => format!(
+            "{{\n    extern void fic_kick(unsigned int queue);\n    fic_kick({queue});\n}}\n"
+        ),
         Event::Comm(Comm::Recv { .. })
         | Event::Irq {
             kind: IrqKind::Await,

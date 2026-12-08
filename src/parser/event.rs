@@ -71,7 +71,7 @@ fn body(input: &mut Input<'_>) -> PResult<Vec<Statement>> {
 
 /// Parse an [`Event`] — the LHS of a process prefix.
 ///
-/// Dispatches on syntactic shape: `irq?N` / `irq!N` → [`Event::IEVENT`];
+/// Dispatches on syntactic shape: `irq?N` / `irq!N` / `kick!N` → [`Event::IEVENT`];
 /// `c?x` / `c!e` / `c?` / `c!` → [`Event::CMEvent`]; `name.x.y` → [`Event::CPEvent`].
 /// Sub-process calls (`Name(args)`) are handled by process.rs — they
 /// are a process-level concept with deliberately distinct syntax.
@@ -86,6 +86,15 @@ pub fn parse(input: &mut Input<'_>) -> PResult<Event> {
             _: ws,
             irq: cut_err(digit1.try_map(|s: &str| s.parse::<u32>()))
                 .context(StrContext::Label("IRQ number"))
+                .context(StrContext::Expected(StrContextValue::Description(
+                    "integer literal",
+                ))),
+        }},
+        seq! { Event::IEVENT {
+            _: (reserved(keyword::KICK), ws, '!', ws),
+            kind: "".value(IrqKind::Kick),
+            irq: cut_err(digit1.try_map(|s: &str| s.parse::<u32>()))
+                .context(StrContext::Label("queue number"))
                 .context(StrContext::Expected(StrContextValue::Description(
                     "integer literal",
                 ))),
@@ -220,5 +229,19 @@ mod tests {
         let mut remaining = LocatingSlice::new(src);
         let evt = parse_evt_decl(&mut remaining).unwrap();
         assert_eq!(&src[evt.span.clone()], src);
+    }
+    #[test]
+    fn a_kick_is_a_signal_to_the_device() {
+        let mut input = LocatingSlice::new("kick!1");
+        let event = parse(&mut input).unwrap();
+        assert!(matches!(
+            event,
+            Event::IEVENT {
+                irq: 1,
+                kind: IrqKind::Kick
+            }
+        ));
+        // It carries nothing, and it is not awaited.
+        assert!(parse(&mut LocatingSlice::new("kick?1")).is_err());
     }
 }

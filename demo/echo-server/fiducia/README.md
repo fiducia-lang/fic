@@ -137,8 +137,19 @@ evt rx_take:         b = rx.used.deq();
         [!rx.used.empty] rx_take -> drv_rx_active!b -> RxReturn()
 ```
 
-The declaration is of memory only. The two signals stay as above, in the
-program, and name no memory. What this would give: `fic` could check the
+The declaration is of memory only. The two signals stay in the program and
+name no memory, and the kick would be written as the interrupt is, a signal
+to the NIC where `irq?79` is a signal from it, with the virtq's number:
+
+```
+        irq?79 -> ack -> TxReturn()
+     [] drv_rx_free?d -> rx_put.d -> kick!0 -> Notified()
+     [] drv_tx_active?d -> tx_put.d -> kick!1 -> Notified();
+```
+
+A kick never waits. Unlike an interrupt, which the platform delivers, it is
+a write to one of the device's registers, so something has to say what
+`kick!n` writes: the queue's layout, or the driver. What this would give: `fic` could check the
 pools against the virtq's 256, and that the driver passes on every buffer
 it takes; the driver would hold no buffer between invocations.
 

@@ -79,7 +79,7 @@ jobs:
 
       - name: Install cargo-edit
         if: steps.pr.outputs.found == 'true'
-        uses: taiki-e/install-action@v2.90.11
+        uses: taiki-e/install-action@v2.90.14
         with:
           tool: cargo-edit
 

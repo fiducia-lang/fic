@@ -18,7 +18,9 @@
 //! model is the specification, so it is assumed: that a load or store of a
 //! ring word does what its method says. And Viper sees one function at a
 //! time, so what two ends making these steps do to each other is checked
-//! elsewhere: `filib/pnk/steps.xta`, by `verifyta`, in fic's tests.
+//! elsewhere: in the model fic generates for the program, where each of
+//! these steps is a transition, by `verifyta` on the project's queries, the
+//! rows that follow.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -141,7 +143,7 @@ impl CheckResult for Model {
     fn detail(&self) -> Vec<String> {
         [
             "fic's specification: what each load and store of a ring word does",
-            "two ends making these steps: filib/pnk/steps.xta, checked by fic's tests",
+            "two ends making these steps: each is a transition of the model the queries are checked on",
             "on one core; that a function returns follows from its shape, not from Viper",
         ]
         .map(|l| format!("    {l}"))

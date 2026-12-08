@@ -14,6 +14,17 @@ use super::func::Func;
 use super::xta::Transition;
 use super::{irq, queue};
 
+/// A kick changes nothing the model has: the device is not in it.
+fn is_kick(label: &Label) -> bool {
+    matches!(
+        label,
+        Label::Event(Event::Irq {
+            kind: IrqKind::Kick,
+            ..
+        })
+    )
+}
+
 /// One Ccfg edge as its transitions: guard via [`Func::guard`]; `hang`
 /// and silent edges unlabelled. A buffered send is two, Send and Loss
 /// ([`queue::send`]). In a PD that receives on a buffered channel, any other
@@ -109,6 +120,7 @@ pub(super) fn transpile_edge(
             irq,
             kind: IrqKind::Ack,
         })) => (guard, None, Some(irq::ack(*irq))),
+        Some(label) if is_kick(label) => (guard, None, None),
         None | Some(Label::Hang) => (guard, None, None),
         Some(Label::Event(event)) => {
             let (sync, update) = transpile_event(names, edge.process, event);

@@ -1,0 +1,61 @@
+// sDDF's rx virtualiser (network/components/virt_rx.c): a frame goes to the
+// copier of the client whose MAC it is for, to both if broadcast, and
+// otherwise straight back to the driver. A broadcast buffer returns to the
+// driver once both copiers have freed it. Buffers are io addresses below it
+// and offsets into rx_dma above it.
+import "c/virt.h" as virt;
+
+Mapping data(rx_dma, "r", false);
+
+i: int;
+out: Buf;
+dest: int;
+last: bool;
+
+evt next: {
+    out = virt.nth_io(i, data.paddr);
+    i = i + 1;
+}
+
+evt classify.|b: Buf|: {
+    out = virt.to_offset(b, data.paddr);
+    dest = virt.route(data.vaddr, out);
+}
+
+evt back: out = virt.to_io(out, data.paddr);
+
+evt freed.|b: Buf|: {
+    last = virt.release(b);
+    out = virt.to_io(b, data.paddr);
+}
+
+// Every rx buffer starts with the driver, as sDDF's net_buffers_init.
+@bind(microkit.init)
+proc Init() {
+    Provide();
+}
+
+proc Provide() {
+        [i < RX_BUFFERS] next -> drv_rx_free!out -> Provide()
+     [] [i >= RX_BUFFERS] Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+        drv_rx_active?b -> classify.b -> Route()
+     [] copy0_rx_free?b -> freed.b -> Return()
+     [] copy1_rx_free?b -> freed.b -> Return();
+}
+
+// `dest`: a client, 2 for both, or negative for none.
+proc Route() {
+        [dest == 0] copy0_rx_active!out -> Notified()
+     [] [dest == 1] copy1_rx_active!out -> Notified()
+     [] [dest == 2] copy0_rx_active!out -> copy1_rx_active!out -> Notified()
+     [] [dest < 0 || dest > 2] back -> drv_rx_free!out -> Notified();
+}
+
+proc Return() {
+        [last] drv_rx_free!out -> Notified()
+     [] [!last] Notified();
+}

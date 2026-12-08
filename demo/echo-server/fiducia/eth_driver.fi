@@ -1,0 +1,65 @@
+// sDDF's virtio-net driver (drivers/network/virtio/common/ethernet.c): its
+// device code is c/eth.c over sDDF's virtio transport; its queue moves are
+// these transitions. Every receive is at the head of Notified, so no IRQ or
+// buffer waits behind another. A virtq is never full when a buffer comes:
+// it holds every buffer of its conveyor (echo_server.fis), so the receives
+// carry no guard.
+import "c/eth.h" as eth;
+
+Mapping regs(virtio_window, "rw", false);
+// The NIC's virtqs: the driver writes the tables and the avail rings, and
+// only reads the used rings.
+Mapping rx_desc(hw_rx_desc, "rw", false);
+Mapping rx_avail(hw_rx_avail, "rw", false);
+Mapping rx_used(hw_rx_used, "r", false);
+Mapping tx_desc(hw_tx_desc, "rw", false);
+Mapping tx_avail(hw_tx_avail, "rw", false);
+Mapping tx_used(hw_tx_used, "r", false);
+
+b: Buf;
+up: bool;
+
+evt setup: {
+    eth.eth_rx_virtq(rx_desc.vaddr, rx_desc.paddr, rx_avail.vaddr, rx_avail.paddr, rx_used.vaddr, rx_used.paddr);
+    eth.eth_tx_virtq(tx_desc.vaddr, tx_desc.paddr, tx_avail.vaddr, tx_avail.paddr, tx_used.vaddr, tx_used.paddr);
+    up = eth.eth_setup(regs.vaddr);
+}
+
+evt ack: eth.eth_ack_isr();
+
+// A buffer onto a virtq's avail ring, and off its used ring.
+evt rx_put.|d: Buf|: eth.eth_rx_put(d);
+
+evt tx_put.|d: Buf|: eth.eth_tx_put(d);
+
+// The two signals carry nothing. The NIC's to the driver is the interrupt,
+// `irq?79`; the driver's to the NIC is the kick, `kick!0` for the rx virtq
+// and `kick!1` for the tx one, which c/eth.c performs (`fic_kick`).
+
+evt rx_take: b = eth.eth_rx_take();
+
+evt tx_take: b = eth.eth_tx_take();
+
+@bind(microkit.init)
+proc Init() {
+    setup -> Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+        irq?79 -> ack -> TxReturn()
+     [] drv_rx_free?d -> rx_put.d -> kick!0 -> Notified()
+     [] drv_tx_active?d -> tx_put.d -> kick!1 -> Notified();
+}
+
+// The NIC's used rings: sent buffers back to net_virt_tx, filled ones up to
+// net_virt_rx; then the IRQ is acked.
+proc TxReturn() {
+        [eth.eth_tx_done()] tx_take -> drv_tx_free!b -> TxReturn()
+    default RxReturn();
+}
+
+proc RxReturn() {
+        [eth.eth_rx_done()] rx_take -> drv_rx_active!b -> RxReturn()
+    default (irq!79 -> Notified());
+}

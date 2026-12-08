@@ -1,0 +1,50 @@
+// Echo client 0: answers ARP for its address, ICMP echo, and UDP on port 7
+// (echo), building each reply in a free tx buffer. sDDF's clients run lwIP;
+// this one is a few checks in c/echo.c. client0.fi and client1.fi differ
+// only in the client's number.
+import "c/echo.h" as echo;
+
+Mapping rx(client_rx0, "r", false);
+Mapping tx(client_tx0, "rw", false);
+
+i: int;
+next_buf: Buf;
+held: Buf;
+reply: Buf;
+answer: bool;
+
+evt next: {
+    next_buf = echo.nth_rx(i);
+    i = i + 1;
+}
+
+evt inspect.|b: Buf|: {
+    held = b;
+    answer = echo.wants_reply(0, rx.vaddr, b);
+}
+
+evt build.|t: Buf|: {
+    reply = echo.build_reply(0, tx.vaddr, t, rx.vaddr, held);
+    dbg("echo ", reply.len, " bytes");
+}
+
+// Every rx buffer starts with the copier.
+@bind(microkit.init)
+proc Init() {
+    Provide();
+}
+
+proc Provide() {
+        [i < CLI_BUFFERS] next -> cli0_rx_free!next_buf -> Provide()
+     [] [i >= CLI_BUFFERS] Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+    cli0_rx_active?b -> inspect.b -> Answer();
+}
+
+proc Answer() {
+        [answer] cli0_tx_free?t -> build.t -> cli0_tx_active!reply -> cli0_rx_free!held -> Notified()
+     [] [!answer] cli0_rx_free!held -> Notified();
+}

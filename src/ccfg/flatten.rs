@@ -359,6 +359,7 @@ mod tests {
                 Event::Irq { irq, kind } => match kind {
                     IrqKind::Await => format!("irq?{irq}"),
                     IrqKind::Ack => format!("irq!{irq}"),
+                    IrqKind::Kick => format!("kick!{irq}"),
                 },
             }
         }

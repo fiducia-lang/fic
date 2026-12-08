@@ -80,6 +80,10 @@ pub enum IrqKind {
     Await,
     /// `irq!N` — acknowledge.
     Ack,
+    /// `kick!N` — the signal the other way: tell the device to look at its
+    /// queue `N`. It carries nothing and never waits. Provisional: the
+    /// program's own foreign code performs it, as `fic_kick(N)`.
+    Kick,
 }
 
 /// A computation-event declaration.

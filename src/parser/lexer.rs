@@ -97,6 +97,7 @@ pub mod keyword {
         AS = "as",
         MAPPING = "Mapping",
         IRQ = "irq",
+        KICK = "kick",
         EVT = "evt",
         PROC = "proc",
         SKIP = "Skip",

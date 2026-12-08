@@ -13,6 +13,7 @@
 
 pub mod annotation;
 mod header;
+pub mod model;
 pub mod ring;
 // The reader, named for the language.
 #[allow(clippy::module_inception)]

@@ -2,14 +2,17 @@
 //! fic writes for it, and what fic holds the file to.
 //!
 //! The file gives the code and fic the specification. fic writes two files
-//! to `include/gen/`: [`MODEL`], the steps a ring end may make, each load
-//! and store of a ring word a Viper method that requires the step before
-//! it; and [`header`], a `requires` and an `ensures` for each of the four
-//! [`FUNCTIONS`], as macros over that model. `pancake2viper` then proves
-//! that each function makes exactly one run through the steps and returns
-//! what that run gives (`fire verify`). What two ends making those steps
-//! do to each other is not Viper's to say: `filib/pnk/steps.xta` checks
-//! that, once, for every interleaving.
+//! to `include/gen/`, both rendered from its table of the steps
+//! (`ccfg/steps.rs`, by `model.rs`): [`model`], the steps a ring end may
+//! make, each load and store of a ring word a Viper method that requires
+//! the step before it; and [`header`], a `requires` and an `ensures` for
+//! each of the four [`FUNCTIONS`], as macros over that model.
+//! `pancake2viper` then proves that each function makes exactly one run
+//! through the steps and returns what that run gives (`fire verify`). What
+//! two ends making those steps do to each other is not Viper's to say: the
+//! model fic generates for the program makes the same steps, from the same
+//! table, and `verifyta` checks the program's queries on it
+//! (`xta_backend/steps.rs`).
 //!
 //! A proof is worth what its statement is, so the file may not touch the
 //! statement. [`check`] reads it as a small part of Pancake and rejects
@@ -44,15 +47,9 @@ use std::ops::Range;
 
 use crate::foreign::MARKER;
 
-/// The steps of a ring end, as a Viper model: `include/gen/ring.vpr`.
-pub const MODEL: &str = include_str!("../../../filib/pnk/ring.vpr");
+use super::model::{contracts, viper};
 
-/// The contracts over [`MODEL`]: `include/gen/ring.pnk`, but for the
-/// ring file's name and where the rings are mapped, which [`header`]
-/// fills in.
-pub const SPEC: &str = include_str!("../../../filib/pnk/spec.pnk");
-
-/// [`MODEL`]'s file under `include/gen/`.
+/// [`model`]'s file under `include/gen/`.
 pub const MODEL_FILE: &str = "ring.vpr";
 
 /// [`header`]'s file under `include/gen/`.
@@ -135,22 +132,25 @@ pub fn window(vaddrs: &[u64]) -> Result<Range<u64>, String> {
 }
 
 /// `include/gen/ring.pnk` for the ring file written `by`, its rings mapped
-/// in `window`: [`SPEC`] under fic's marker, the file's name and the
+/// in `window`: the contracts under fic's marker, the file's name and the
 /// window's ends filled in. `fire verify` renders it the same way and
 /// holds the project's copy to the result.
 #[must_use]
 pub fn header(by: &str, window: &Range<u64>) -> String {
-    let spec = SPEC
+    let spec = contracts()
         .replace("@BY@", by)
         .replace("@LO@", &format!("{:#x}", window.start))
         .replace("@HI@", &format!("{:#x}", window.end));
     format!("{MARKER} for the rings a Pancake file works. Do not edit. */\n{spec}")
 }
 
-/// `include/gen/ring.vpr`: [`MODEL`] under fic's marker.
+/// `include/gen/ring.vpr`: the steps as a Viper model, under fic's marker.
 #[must_use]
 pub fn model() -> String {
-    format!("{MARKER}: the steps of a ring a Pancake file works. Do not edit. */\n{MODEL}")
+    format!(
+        "{MARKER}: the steps of a ring a Pancake file works. Do not edit. */\n{}",
+        viper()
+    )
 }
 
 /// Hold the ring file `src` to the rules of this module.
@@ -547,6 +547,7 @@ fn words(text: &str) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ccfg::steps::OPS;
 
     /// The demo's ring file: the one the rules are written for.
     const RING: &str = include_str!("../../../demo/copier-pancake/ring.pnk");
@@ -770,17 +771,22 @@ mod tests {
             header.ends_with("#endif /* FIC_GEN_RING_PNK */\n"),
             "{header}"
         );
-        assert!(model().ends_with(MODEL));
+        assert!(model().ends_with(&viper()));
         assert!(super::window(&[0x4000_0800]).is_err());
         assert!(super::window(&[0x4000_0000, 0x4000_0000 + WIDEST]).is_err());
     }
 
+    /// The four functions are the table's four calls, each with its two
+    /// contracts.
     #[test]
-    fn every_function_has_its_contracts_in_the_header() {
-        for f in FUNCTIONS {
+    fn every_function_is_a_call_of_the_table_with_its_contracts() {
+        let spec = contracts();
+        for (f, op) in FUNCTIONS.iter().zip(OPS) {
+            assert_eq!(f.name, format!("fic_ring_{}", op.name));
+            assert_eq!(f.macros, op.name.to_uppercase());
             for suffix in ["PRE", "POST"] {
                 let name = format!("#define FIC_RING_{}_{suffix}(", f.macros);
-                assert!(SPEC.contains(&name), "{name}");
+                assert!(spec.contains(&name), "{name}");
             }
         }
     }

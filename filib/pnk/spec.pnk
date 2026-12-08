@@ -3,10 +3,10 @@
 #define FIC_GEN_RING_PNK
 
 /* What a ring file must prove of its four functions (`by "file.pnk"`), over
- * the steps of filib/pnk/ring.vpr. fic writes this file to
- * include/gen/ring.pnk, with the name of the ring file above and, below,
- * where the system's rings are mapped. The ring file includes it and gives
- * each function its two contracts, and nothing else.
+ * the steps of gen/ring.vpr. fic renders both from its table of the steps
+ * and writes this file to include/gen/ring.pnk, with the name of the ring
+ * file above and, below, where the system's rings are mapped. The ring file
+ * includes it and gives each function its two contracts, and nothing else.
  *
  * Never write the annotation delimiters inside a comment: cake's lexer sees
  * them there too.
@@ -44,16 +44,6 @@
 #define FIC_AT_FLAG 8
 #define FIC_AT_SLOTS 16
 
-/* The steps, numbered as in ring.vpr. */
-#define FIC_P_NEW 0
-#define FIC_S_HEAD 2
-#define FIC_S_FLAG 5
-#define FIC_S_CLAIM 6
-#define FIC_R_TAIL 12
-#define FIC_R_AGAIN 14
-#define FIC_R_CANCEL 15
-#define FIC_R_TOOK 17
-
 #define FIC_LEN(t, h, n) ((t) >= (h) ? (t) - (h) : (t) + 2 * (n) - (h))
 #define FIC_NEXT(i, n) ((i) + 1 == 2 * (n) ? 0 : (i) + 1)
 #define FIC_COUNT(q, cap) FIC_LEN(fic_ring(q).fic_tail, fic_ring(q).fic_head, cap)
@@ -61,30 +51,46 @@
 /* This end of the ring at `q`: its record, and what always holds of it. */
 #define FIC_RING_END(q, cap) (acc(gv.fic_cur) && acc(fic_ring(q).fic_pc) && acc(fic_ring(q).fic_ops) && acc(fic_ring(q).fic_tail) && acc(fic_ring(q).fic_head) && acc(fic_ring(q).fic_flag) && acc(fic_ring(q).fic_val) && FIC_RINGS_LO <= q && q + 4096 <= FIC_RINGS_HI && (q - FIC_RINGS_LO) % 4096 == 0 && fic_cap(q) == cap && 1 <= cap && cap <= 510 && 0 <= fic_ring(q).fic_tail && fic_ring(q).fic_tail < 2 * cap && 0 <= fic_ring(q).fic_head && fic_ring(q).fic_head < 2 * cap && FIC_COUNT(q, cap) <= cap)
 
+/* The steps, numbered as in gen/ring.vpr. */
+#define FIC_P_NEW 0
+#define FIC_S_TAIL 1
+#define FIC_S_HEAD 2
+#define FIC_S_SLOT 3
+#define FIC_S_PUT 4
+#define FIC_S_FLAG 5
+#define FIC_S_CLAIM 6
+#define FIC_R_HEAD 11
+#define FIC_R_TAIL 12
+#define FIC_R_ASK 13
+#define FIC_R_AGAIN 14
+#define FIC_R_CANCEL 15
+#define FIC_R_SLOT 16
+#define FIC_R_TOOK 17
+
 /* The last call on this end ran to its end. */
 #define FIC_SENT(q, cap) (fic_ring(q).fic_pc == FIC_P_NEW || (fic_ring(q).fic_pc == FIC_S_HEAD && FIC_COUNT(q, cap) == cap) || (fic_ring(q).fic_pc == FIC_S_FLAG && fic_ring(q).fic_flag != 0) || fic_ring(q).fic_pc == FIC_S_CLAIM)
 #define FIC_RECEIVED(q, cap) (fic_ring(q).fic_pc == FIC_P_NEW || fic_ring(q).fic_pc == FIC_R_TAIL || (fic_ring(q).fic_pc == FIC_R_AGAIN && FIC_COUNT(q, cap) == 0) || fic_ring(q).fic_pc == FIC_R_CANCEL || fic_ring(q).fic_pc == FIC_R_TOOK)
 
-/* send(q, cap, v), by the sender. One run through the sender's steps:
- * 0, having looked and found the ring full, with nothing stored;
- * 1, having put `v`, then read the flag and found no request;
- * 2, having put `v`, then read a request and claimed it. */
+/* send(q, cap, v), by the sender. 0, having looked and found the ring full,
+ * with nothing stored; 1, having put `v`, then read the flag and found no
+ * request; 2, having put `v`, then read a request and claimed it: the caller
+ * notifies. */
 #define FIC_RING_SEND_PRE(q, cap, v) (FIC_RING_END(q, cap) && fic_sends(q) && FIC_SENT(q, cap) && 0 <= v && bounded64(v))
-#define FIC_RING_SEND_POST(q, cap, v) (FIC_RING_END(q, cap) && ((retval == 0 && fic_ring(q).fic_pc == FIC_S_HEAD && FIC_COUNT(q, cap) == cap && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 2 && fic_ring(q).fic_tail == old(fic_ring(q).fic_tail)) || (retval == 1 && fic_ring(q).fic_pc == FIC_S_FLAG && fic_ring(q).fic_flag != 0 && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 5 && fic_ring(q).fic_val == v) || (retval == 2 && fic_ring(q).fic_pc == FIC_S_CLAIM && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 6 && fic_ring(q).fic_val == v)))
+#define FIC_RING_SEND_POST(q, cap, v) (FIC_RING_END(q, cap) && ((retval == 0 && fic_ring(q).fic_pc == FIC_S_HEAD && FIC_COUNT(q, cap) == cap && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 2 && fic_ring(q).fic_tail == old(fic_ring(q).fic_tail)) || (retval == 1 && fic_ring(q).fic_pc == FIC_S_FLAG && fic_ring(q).fic_flag != 0 && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 5 && fic_ring(q).fic_tail == FIC_NEXT(old(fic_ring(q).fic_tail), cap) && fic_ring(q).fic_val == v) || (retval == 2 && fic_ring(q).fic_pc == FIC_S_CLAIM && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 6 && fic_ring(q).fic_tail == FIC_NEXT(old(fic_ring(q).fic_tail), cap) && fic_ring(q).fic_val == v)))
 
 /* ready(q, cap), by the receiver. One look: whether a value is there. */
 #define FIC_RING_READY_PRE(q, cap) (FIC_RING_END(q, cap) && !fic_sends(q) && FIC_RECEIVED(q, cap))
-#define FIC_RING_READY_POST(q, cap) (FIC_RING_END(q, cap) && fic_ring(q).fic_pc == FIC_R_TAIL && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 2 && fic_ring(q).fic_head == old(fic_ring(q).fic_head) && retval == (FIC_COUNT(q, cap) > 0 ? 1 : 0))
+#define FIC_RING_READY_POST(q, cap) (FIC_RING_END(q, cap) && ((retval == (FIC_COUNT(q, cap) > 0 ? 1 : 0) && fic_ring(q).fic_pc == FIC_R_TAIL && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 2 && fic_ring(q).fic_head == old(fic_ring(q).fic_head))))
 
-/* ask(q, cap), by the receiver. 1 with a value seen: at the first look, or
- * at the second, the request then cancelled. 0 with the request stored
- * before a look that found the ring empty. */
-#define FIC_RING_ASK_PRE(q, cap) FIC_RING_READY_PRE(q, cap)
-#define FIC_RING_ASK_POST(q, cap) (FIC_RING_END(q, cap) && fic_ring(q).fic_head == old(fic_ring(q).fic_head) && ((retval == 1 && fic_ring(q).fic_pc == FIC_R_TAIL && FIC_COUNT(q, cap) > 0 && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 2) || (retval == 0 && fic_ring(q).fic_pc == FIC_R_AGAIN && FIC_COUNT(q, cap) == 0 && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 4) || (retval == 1 && fic_ring(q).fic_pc == FIC_R_CANCEL && FIC_COUNT(q, cap) > 0 && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 5)))
+/* ask(q, cap), by the receiver. 1 with a value seen: at the first look, or at
+ * the second, the request then taken back. 0 with the request stored before a
+ * look that found the ring empty. */
+#define FIC_RING_ASK_PRE(q, cap) (FIC_RING_END(q, cap) && !fic_sends(q) && FIC_RECEIVED(q, cap))
+#define FIC_RING_ASK_POST(q, cap) (FIC_RING_END(q, cap) && ((retval == 1 && fic_ring(q).fic_pc == FIC_R_TAIL && FIC_COUNT(q, cap) > 0 && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 2 && fic_ring(q).fic_head == old(fic_ring(q).fic_head)) || (retval == 0 && fic_ring(q).fic_pc == FIC_R_AGAIN && FIC_COUNT(q, cap) == 0 && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 4 && fic_ring(q).fic_head == old(fic_ring(q).fic_head)) || (retval == 1 && fic_ring(q).fic_pc == FIC_R_CANCEL && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 5 && fic_ring(q).fic_head == old(fic_ring(q).fic_head))))
 
-/* take(q, cap), by the receiver, with a value seen: the value loaded from
- * the head's slot, the head then moved past it. */
-#define FIC_RING_TAKE_PRE(q, cap) (FIC_RING_READY_PRE(q, cap) && FIC_COUNT(q, cap) > 0)
-#define FIC_RING_TAKE_POST(q, cap) (FIC_RING_END(q, cap) && fic_ring(q).fic_pc == FIC_R_TOOK && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 3 && retval == fic_ring(q).fic_val && fic_ring(q).fic_tail == old(fic_ring(q).fic_tail) && fic_ring(q).fic_head == FIC_NEXT(old(fic_ring(q).fic_head), cap))
+/* take(q, cap), by the receiver, with a value seen: the value loaded from the
+ * head's slot, the head then moved past it. */
+#define FIC_RING_TAKE_PRE(q, cap) (FIC_RING_END(q, cap) && !fic_sends(q) && FIC_RECEIVED(q, cap) && FIC_COUNT(q, cap) > 0)
+#define FIC_RING_TAKE_POST(q, cap) (FIC_RING_END(q, cap) && ((retval == fic_ring(q).fic_val && fic_ring(q).fic_pc == FIC_R_TOOK && fic_ring(q).fic_ops == old(fic_ring(q).fic_ops) + 3 && fic_ring(q).fic_head == FIC_NEXT(old(fic_ring(q).fic_head), cap) && fic_ring(q).fic_tail == old(fic_ring(q).fic_tail))))
 
 #endif /* FIC_GEN_RING_PNK */

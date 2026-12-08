@@ -89,23 +89,23 @@ Chan cli1_tx_free = net_virt_tx --> client1 via q_cli1_tx_free<Buf, TX_BUFFERS>;
 
 // The rx conveyor: from the driver, which has the NIC fill a buffer, to the
 // copier of the client the frame is for, and back.
-belt rx_active = { drv_rx_active, copy0_rx_active | copy1_rx_active };
-belt rx_free = { copy0_rx_free | copy1_rx_free, drv_rx_free };
+Belt rx_active = { drv_rx_active, copy0_rx_active | copy1_rx_active };
+Belt rx_free = { copy0_rx_free | copy1_rx_free, drv_rx_free };
 Conveyor rx = { rx_active, rx_free };
 
 // Each client's rx conveyor: between its copier and itself.
-belt cli0_active = { cli0_rx_active };
-belt cli0_free = { cli0_rx_free };
+Belt cli0_active = { cli0_rx_active };
+Belt cli0_free = { cli0_rx_free };
 Conveyor cli0_cpy = { cli0_active, cli0_free };
 
-belt cli1_active = { cli1_rx_active };
-belt cli1_free = { cli1_rx_free };
+Belt cli1_active = { cli1_rx_active };
+Belt cli1_free = { cli1_rx_free };
 Conveyor cli1_cpy = { cli1_active, cli1_free };
 
 // The tx conveyor: from each client to the driver, which has the NIC send
 // the frame, and back to the client the buffer is of.
-belt tx_active = { cli0_tx_active | cli1_tx_active, drv_tx_active };
-belt tx_free = { drv_tx_free, cli0_tx_free | cli1_tx_free };
+Belt tx_active = { cli0_tx_active | cli1_tx_active, drv_tx_active };
+Belt tx_free = { drv_tx_free, cli0_tx_free | cli1_tx_free };
 Conveyor tx = { tx_active, tx_free };
 
 System = eth_driver ||| net_virt_rx ||| net_virt_tx ||| copy0 ||| copy1 ||| client0 ||| client1;

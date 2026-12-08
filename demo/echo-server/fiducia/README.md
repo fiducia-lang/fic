@@ -44,7 +44,7 @@ Each of these channels has a free queue back the other way
 ## The conveyors
 
 A buffer goes round a loop of queues, and `echo_server.fis` says so: a
-`belt` is the queues that hand a buffer on from one to the next, and a
+`Belt` is the queues that hand a buffer on from one to the next, and a
 `Conveyor` is the belts a buffer goes round.
 
 | Conveyor | Belts | Buffers |

@@ -19,8 +19,13 @@ bool eth_setup(uintptr_t regs);
 void eth_ack_isr(void);
 bool eth_rx_room(void);
 bool eth_tx_room(void);
+/* A buffer onto a virtq's avail ring. The NIC is told by a kick, not here. */
 void eth_rx_put(struct Buf b);
 void eth_tx_put(struct Buf b);
+/* The kick: tells the NIC to look at a virtq's avail ring (a write to its
+ * QueueNotify register). */
+void eth_rx_kick(void);
+void eth_tx_kick(void);
 bool eth_rx_done(void);
 bool eth_tx_done(void);
 struct Buf eth_rx_take(void);

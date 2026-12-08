@@ -205,7 +205,10 @@ void eth_rx_put(struct Buf b)
     rx_virtq.avail->ring[rx_virtq.avail->idx % rx_virtq.num] = hdr_desc_idx;
     rx_virtq.avail->idx++;
     rx_last_desc_idx += 2;
+}
 
+void eth_rx_kick(void)
+{
     virtio_transport_queue_notify(&dev, VIRTIO_NET_RX_QUEUE);
 }
 
@@ -237,7 +240,10 @@ void eth_tx_put(struct Buf b)
 
     tx_virtq.avail->idx++;
     tx_last_desc_idx += 2;
+}
 
+void eth_tx_kick(void)
+{
     virtio_transport_queue_notify(&dev, VIRTIO_NET_TX_QUEUE);
 }
 

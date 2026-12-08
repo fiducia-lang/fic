@@ -27,9 +27,16 @@ evt setup: {
 
 evt ack: eth.eth_ack_isr();
 
+// A buffer onto a virtq's avail ring, and off its used ring.
 evt rx_put.|d: Buf|: eth.eth_rx_put(d);
 
 evt tx_put.|d: Buf|: eth.eth_tx_put(d);
+
+// The two signals carry nothing. The NIC's to the driver is the interrupt,
+// `irq?79`; the driver's to the NIC is the kick, a write to a register.
+evt rx_kick: eth.eth_rx_kick();
+
+evt tx_kick: eth.eth_tx_kick();
 
 evt rx_take: b = eth.eth_rx_take();
 
@@ -43,8 +50,8 @@ proc Init() {
 @bind(microkit.notified)
 proc Notified() {
         irq?79 -> ack -> TxReturn()
-     [] drv_rx_free?d -> rx_put.d -> Notified()
-     [] drv_tx_active?d -> tx_put.d -> Notified();
+     [] drv_rx_free?d -> rx_put.d -> rx_kick -> Notified()
+     [] drv_tx_active?d -> tx_put.d -> tx_kick -> Notified();
 }
 
 // The NIC's used rings: sent buffers back to net_virt_tx, filled ones up to

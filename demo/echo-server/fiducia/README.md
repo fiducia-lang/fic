@@ -92,6 +92,56 @@ so they need not be together. A region of more than one page has to be
 contiguous for the device: it was in the runs made, and nothing here checks
 it.
 
+### The two signals
+
+Neither carries anything, and both are written in the driver's program. The
+NIC's to the driver is the interrupt, `irq?79`, which does not say which
+used ring changed, so the driver looks at both. The driver's to the NIC is
+the *kick*, a write to the NIC's `QueueNotify` register, here an event of
+its own after a buffer goes onto an avail ring:
+
+```
+        irq?79 -> ack -> TxReturn()
+     [] drv_rx_free?d -> rx_put.d -> rx_kick -> Notified()
+     [] drv_tx_active?d -> tx_put.d -> tx_kick -> Notified();
+```
+
+### Proposed: the rings as queues of the conveyor
+
+Not implemented; written here for discussion. A virtq would be declared
+once, beside the channels, with its owner in place of a channel's two ends:
+
+```
+Queue rx = eth_driver via virtq(hw_rx_desc, hw_rx_avail, hw_rx_used)<Buf, 256>;
+Queue tx = eth_driver via virtq(hw_tx_desc, hw_tx_avail, hw_tx_used)<Buf, 256>;
+```
+
+It has two members, fixed by the layout as a mapping's `vaddr` and `paddr`
+are: `rx.avail`, which the owner writes and the NIC reads, and `rx.used`,
+the other way. A belt lists them, and the conveyor then closes through the
+NIC and not at the driver:
+
+```
+Belt rx_active = { rx.used, drv_rx_active, copy0_rx_active | copy1_rx_active };
+Belt rx_free   = { copy0_rx_free | copy1_rx_free, drv_rx_free, rx.avail };
+```
+
+A queue is not a channel, so the program does not send or receive on it.
+The runtime library gives it an interface, with a contract on each
+operation, and the driver's four events become calls to it:
+
+```
+evt rx_put.|d: Buf|: rx.avail.enq(d);
+evt rx_take:         b = rx.used.deq();
+...
+        [!rx.used.empty] rx_take -> drv_rx_active!b -> RxReturn()
+```
+
+The declaration is of memory only. The two signals stay as above, in the
+program, and name no memory. What this would give: `fic` could check the
+pools against the virtq's 256, and that the driver passes on every buffer
+it takes; the driver would hold no buffer between invocations.
+
 ## Faithful to sDDF, and not
 
 - **The numbers are not sDDF's.** sDDF has 512 buffers a pool and 1024
@@ -160,7 +210,7 @@ RESULT: FAIL stall
 **The last check fails, and is left failing.** `inject.py` expects client 0
 to echo at most its pool, 512: with sDDF's numbers the whole flood passes
 the copier during the stall, which copies 511 and drops the rest. With the
-pools sized to the virtq, 766 or 767 came back in each of the three runs
+pools sized to the virtq, 766 or 767 came back in each of the four runs
 made (2026-12-08):
 part of the flood was still on its way when the stall ended. Client 1 was
 answered throughout, which is what the stall is there to show; why the

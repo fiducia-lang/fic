@@ -29,8 +29,16 @@ struct Buf {
 // slot 31, IRQ 48 + 31.
 MemoryRegion virtio_window(0x1000, 0x1000, 0xa003000);
 
-// The driver's virtqs and virtio-net headers (sDDF's HW_RING_SIZE).
-MemoryRegion hw_ring(0x200000, 0x200000);
+// The NIC's four rings, a region each, as every other queue has: the rx
+// and the tx virtq, each split by who writes it. An avail region holds the
+// virtq's descriptor table and its avail ring, which the driver writes; a
+// used region holds its used ring, which the NIC writes. (sDDF lays all of
+// them out in one region.) Each is one large page: contiguous, as the NIC
+// needs.
+MemoryRegion hw_rx_avail(0x200000, 0x200000);
+MemoryRegion hw_rx_used(0x200000, 0x200000);
+MemoryRegion hw_tx_avail(0x200000, 0x200000);
+MemoryRegion hw_tx_used(0x200000, 0x200000);
 
 // Frame buffers of 2 KiB each (sDDF's NET_BUFFER_SIZE), in regions of sDDF's
 // sizes, 1 MiB a pool; the rx and tx pools use the first part of theirs. The NIC writes rx_dma and reads each client's tx region, so those

@@ -45,7 +45,8 @@ void _sddf_putchar(char c)
 
 #define RX_COUNT 512
 #define TX_COUNT 512
-#define HW_RING_SIZE (0x10000)
+/* Each of the four ring regions (echo_server.fis). */
+#define HW_REGION_SIZE (0x200000)
 
 /* QEMU virt's virtio-mmio slots are 0x200 apart in the window. */
 #define SLOTS 8
@@ -87,7 +88,8 @@ static bool probe(uintptr_t regs)
     return false;
 }
 
-bool eth_setup(uintptr_t regs, uintptr_t hw_vaddr, uintptr_t hw_paddr)
+bool eth_setup(uintptr_t regs, uintptr_t rx_avail, uintptr_t rx_avail_io, uintptr_t rx_used, uintptr_t rx_used_io,
+               uintptr_t tx_avail, uintptr_t tx_avail_io, uintptr_t tx_used, uintptr_t tx_used_io)
 {
     if (!probe(regs)) {
         LOG_DRIVER_ERR("no virtio-net device\n");
@@ -111,35 +113,38 @@ bool eth_setup(uintptr_t regs, uintptr_t hw_vaddr, uintptr_t hw_paddr)
 
     volatile virtio_net_config_t *config = (virtio_net_config_t *)virtio_transport_get_device_config(&dev);
 
-    size_t rx_desc_off = 0;
-    size_t rx_avail_off = ALIGN(rx_desc_off + (16 * RX_COUNT), 2);
-    size_t rx_used_off = ALIGN(rx_avail_off + (6 + 2 * RX_COUNT), 4);
-    size_t tx_desc_off = ALIGN(rx_used_off + (6 + 8 * RX_COUNT), 16);
-    size_t tx_avail_off = ALIGN(tx_desc_off + (16 * TX_COUNT), 2);
-    size_t tx_used_off = ALIGN(tx_avail_off + (6 + 2 * TX_COUNT), 4);
-    size_t virtq_size = tx_used_off + (6 + 8 * TX_COUNT);
+    /* An avail region: the descriptor table, then the avail ring; the tx
+     * one then has the virtio-net headers the driver writes. A used region:
+     * the used ring; the rx one then has the headers the NIC writes. A
+     * header is found by its descriptor's index, so there is one a
+     * descriptor. */
+    size_t rx_avail_off = ALIGN(16 * RX_COUNT, 2);
+    size_t tx_avail_off = ALIGN(16 * TX_COUNT, 2);
+    size_t tx_headers_off = ALIGN(tx_avail_off + (6 + 2 * TX_COUNT), 2);
+    size_t rx_headers_off = ALIGN(6 + 8 * RX_COUNT, 2);
+    assert(rx_avail_off + (6 + 2 * RX_COUNT) <= HW_REGION_SIZE);
+    assert(rx_headers_off + RX_COUNT * sizeof(virtio_net_hdr_t) <= HW_REGION_SIZE);
+    assert(tx_headers_off + TX_COUNT * sizeof(virtio_net_hdr_t) <= HW_REGION_SIZE);
+    assert(6 + 8 * TX_COUNT <= HW_REGION_SIZE);
 
     rx_virtq.num = RX_COUNT;
-    rx_virtq.desc = (struct virtq_desc *)(hw_vaddr + rx_desc_off);
-    rx_virtq.avail = (struct virtq_avail *)(hw_vaddr + rx_avail_off);
-    rx_virtq.used = (struct virtq_used *)(hw_vaddr + rx_used_off);
+    rx_virtq.desc = (struct virtq_desc *)rx_avail;
+    rx_virtq.avail = (struct virtq_avail *)(rx_avail + rx_avail_off);
+    rx_virtq.used = (struct virtq_used *)rx_used;
 
     tx_virtq.num = TX_COUNT;
-    tx_virtq.desc = (struct virtq_desc *)(hw_vaddr + tx_desc_off);
-    tx_virtq.avail = (struct virtq_avail *)(hw_vaddr + tx_avail_off);
-    tx_virtq.used = (struct virtq_used *)(hw_vaddr + tx_used_off);
+    tx_virtq.desc = (struct virtq_desc *)tx_avail;
+    tx_virtq.avail = (struct virtq_avail *)(tx_avail + tx_avail_off);
+    tx_virtq.used = (struct virtq_used *)tx_used;
 
-    virtio_net_tx_headers = (virtio_net_hdr_t *)(hw_vaddr + virtq_size);
-    virtio_net_tx_headers_paddr = hw_paddr + virtq_size;
-    size_t tx_headers_size = ((TX_COUNT / 2) * sizeof(virtio_net_hdr_t));
-    virtio_net_rx_headers_paddr = virtio_net_tx_headers_paddr + tx_headers_size;
-    size_t rx_headers_size = ((RX_COUNT / 2) * sizeof(virtio_net_hdr_t));
-    assert(virtq_size + tx_headers_size + rx_headers_size <= HW_RING_SIZE);
+    virtio_net_tx_headers = (virtio_net_hdr_t *)(tx_avail + tx_headers_off);
+    virtio_net_tx_headers_paddr = tx_avail_io + tx_headers_off;
+    virtio_net_rx_headers_paddr = rx_used_io + rx_headers_off;
 
-    assert(virtio_transport_queue_setup(&dev, VIRTIO_NET_RX_QUEUE, RX_COUNT, hw_paddr + rx_desc_off,
-                                        hw_paddr + rx_avail_off, hw_paddr + rx_used_off));
-    assert(virtio_transport_queue_setup(&dev, VIRTIO_NET_TX_QUEUE, TX_COUNT, hw_paddr + tx_desc_off,
-                                        hw_paddr + tx_avail_off, hw_paddr + tx_used_off));
+    assert(virtio_transport_queue_setup(&dev, VIRTIO_NET_RX_QUEUE, RX_COUNT, rx_avail_io,
+                                        rx_avail_io + rx_avail_off, rx_used_io));
+    assert(virtio_transport_queue_setup(&dev, VIRTIO_NET_TX_QUEUE, TX_COUNT, tx_avail_io,
+                                        tx_avail_io + tx_avail_off, tx_used_io));
 
     config->mac[0] = 0x52;
     config->mac[1] = 0x54;

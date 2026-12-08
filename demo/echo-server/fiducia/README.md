@@ -70,6 +70,26 @@ follow.
   frames each way. So `rx` has 256 buffers, and `tx` has 128 a client, the
   two clients' together filling the driver's tx queues.
 
+## The NIC's rings
+
+The NIC's rings are queues of the two conveyors as well: on `rx` the driver
+puts an empty buffer on the rx virtq's avail ring and takes a filled one off
+its used ring; on `tx` the other way round. fic cannot declare them yet, a
+channel's two ends being PDs, so they are regions the driver alone maps,
+and `c/eth.c` moves the buffers (`rx_put`, `rx_take`, `tx_put`, `tx_take`).
+
+Each ring has a region of its own, as every other queue has:
+
+| Region | Holds | Written by | The driver maps it |
+|---|---|---|---|
+| `hw_rx_avail` | the rx descriptor table and avail ring | the driver | `rw` |
+| `hw_rx_used` | the rx used ring, and the virtio-net headers the NIC writes | the NIC | `r` |
+| `hw_tx_avail` | the tx descriptor table and avail ring, and the headers the driver writes | the driver | `rw` |
+| `hw_tx_used` | the tx used ring | the NIC | `r` |
+
+sDDF lays all of them out in one region; the device takes an address for
+each, so they need not be together.
+
 ## Faithful to sDDF, and not
 
 - **The numbers are not sDDF's.** sDDF has 512 buffers a pool and 1024
@@ -138,7 +158,8 @@ RESULT: FAIL stall
 **The last check fails, and is left failing.** `inject.py` expects client 0
 to echo at most its pool, 512: with sDDF's numbers the whole flood passes
 the copier during the stall, which copies 511 and drops the rest. With the
-pools sized to the virtq, 766 came back in the one run made (2026-12-08):
+pools sized to the virtq, 766 and 767 came back in the two runs made
+(2026-12-08):
 part of the flood was still on its way when the stall ended. Client 1 was
 answered throughout, which is what the stall is there to show; why the
 flood is slower has not been looked into.

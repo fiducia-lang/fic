@@ -8,7 +8,11 @@
 
 #include "gen/types.h"
 
-bool eth_setup(uintptr_t regs, uintptr_t hw_vaddr, uintptr_t hw_paddr);
+/* The NIC's rings are in four regions, each given by its address here and
+ * its io address: an avail region holds a virtq's descriptor table and avail
+ * ring, a used region its used ring. */
+bool eth_setup(uintptr_t regs, uintptr_t rx_avail, uintptr_t rx_avail_io, uintptr_t rx_used, uintptr_t rx_used_io,
+               uintptr_t tx_avail, uintptr_t tx_avail_io, uintptr_t tx_used, uintptr_t tx_used_io);
 void eth_ack_isr(void);
 bool eth_rx_room(void);
 bool eth_tx_room(void);

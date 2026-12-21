@@ -28,6 +28,7 @@ use std::ops::Range;
 
 use serde::Serialize;
 
+use crate::ast;
 use crate::typ::typ::Typ;
 
 use super::expr::Expr;
@@ -40,6 +41,16 @@ pub struct StructField {
     pub ty: Typ,
     /// Byte span of the field in the source.
     pub span: Range<usize>,
+}
+
+impl From<ast::StructField> for StructField {
+    fn from(value: ast::StructField) -> Self {
+        Self {
+            name: value.name,
+            ty: value.ty.into(),
+            span: value.span,
+        }
+    }
 }
 
 /// A struct type declaration: `struct Name { field: Type; ... }`.
@@ -60,6 +71,18 @@ pub struct StructDecl {
     /// Byte span of the declaration in the source.
     pub span: Range<usize>,
 }
+
+impl From<ast::StructDecl> for StructDecl {
+    fn from(value: ast::StructDecl) -> Self {
+        Self {
+            name: value.name,
+            packed: value.packed,
+            fields: value.fields.iter().map(|f| f.clone().into()).collect(),
+            span: value.span,
+        }
+    }
+}
+
 /// A constant declaration: `const NAME: Type = expr;`.
 ///
 /// `NAME` uses `SCREAMING_SNAKE_CASE` by convention. The value is folded
@@ -75,4 +98,15 @@ pub struct ConstDecl {
     pub value: Expr,
     /// Byte span of the declaration in the source.
     pub span: Range<usize>,
+}
+
+impl From<ast::ConstDecl> for ConstDecl {
+    fn from(value: ast::ConstDecl) -> Self {
+        Self {
+            name: value.name,
+            ty: value.ty.into(),
+            value: value.value.into(),
+            span: value.span,
+        }
+    }
 }

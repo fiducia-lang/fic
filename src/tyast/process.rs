@@ -38,8 +38,9 @@
 use serde::Serialize;
 use std::ops::Range;
 
+use crate::ast;
 use crate::typ::scope::Scope;
-use crate::typ::typ::Typ;
+use crate::typ::typ::{InferTy, Typ};
 
 use super::event::Event;
 use super::expr::Expr;
@@ -59,6 +60,16 @@ pub struct BindAnnotation {
     pub entry: String,
     /// Byte span of the `platform.entry` pair in the source.
     pub span: Range<usize>,
+}
+
+impl From<ast::BindAnnotation> for BindAnnotation {
+    fn from(value: ast::BindAnnotation) -> Self {
+        Self {
+            platform: value.platform,
+            entry: value.entry,
+            span: value.span,
+        }
+    }
 }
 
 /// A named process declaration: `@bind(...)?  proc Name(params) { body }`.
@@ -81,6 +92,22 @@ pub struct ProcessDecl {
     /// `@bind(...)` annotation is not included; like the other declaration
     /// spans, whitespace consumed before the keyword is.
     pub span: Range<usize>,
+}
+
+impl From<ast::ProcessDecl> for ProcessDecl {
+    fn from(value: ast::ProcessDecl) -> Self {
+        ProcessDecl {
+            name: value.name,
+            params: value
+                .params
+                .iter()
+                .map(|p| (p.0.clone().into(), p.1.clone()))
+                .collect(),
+            body: value.body.into(),
+            binds: value.binds.iter().map(|b| b.clone().into()).collect(),
+            span: value.span,
+        }
+    }
 }
 
 /// A process expression.
@@ -118,6 +145,35 @@ pub enum Process {
     /// Assignments and external calls are not permitted in process bodies —
     /// side effects belong exclusively in `evt` declarations.
     Decl(VarDecl),
+}
+
+impl From<ast::Process> for Process {
+    fn from(value: ast::Process) -> Self {
+        match value {
+            ast::Process::Skip => Process::Skip,
+            ast::Process::Div => Process::Div,
+            ast::Process::Prefix(e, p) => Process::Prefix(e.into(), Box::new((*p).into())),
+            ast::Process::Seq(s) => Process::Seq(s.iter().map(|p| p.clone().into()).collect()),
+            ast::Process::Choice { branches, default } => Process::Choice {
+                branches: branches.iter().map(|p| p.clone().into()).collect(),
+                default: default.map(|p| Box::new((*p).into())),
+            },
+            ast::Process::Guard(e, p) => Process::Guard(e.into(), Box::new((*p).into())),
+            ast::Process::ProcessRef { name, params, span } => Process::ProcessRef {
+                name,
+                params: params
+                    .iter()
+                    .map(|p| Expr {
+                        kind: super::ExprKind::Var(p.clone()),
+                        ty: Typ::Unknown(InferTy::Unknown),
+                        span: Range { start: 0, end: 0 },
+                    })
+                    .collect(),
+                span,
+            },
+            ast::Process::Decl(v) => Process::Decl(v.into()),
+        }
+    }
 }
 
 impl Process {

@@ -24,6 +24,5 @@ pub struct Edge {
 #[derive(Debug, Clone)]
 pub enum Label {
     Event(Event),
-    Declaration,
     Hang,
 }

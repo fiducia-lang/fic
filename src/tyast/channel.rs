@@ -7,6 +7,7 @@ use serde::Serialize;
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
 
+use crate::ast;
 use crate::typ::typ::Typ;
 
 /// Backing memory buffer for an async channel (`via buf<Type>`).
@@ -20,6 +21,22 @@ pub struct ChannelBuffer {
     /// The ring's capacity, `via buf<T, N>`; without one, as many slots as
     /// fit in the region.
     pub capacity: Option<u64>,
+}
+
+impl From<ast::ChannelBuffer> for ChannelBuffer {
+    fn from(value: ast::ChannelBuffer) -> Self {
+        ChannelBuffer {
+            region: value.region,
+            payload: value.payload.into(),
+            capacity: value
+                .capacity
+                .map(|a| match a {
+                    ast::ArraySize::Named(_) => None,
+                    ast::ArraySize::Lit(s) => Some(s),
+                })
+                .flatten(),
+        }
+    }
 }
 
 /// Channel declaration connecting two protection domains.
@@ -84,6 +101,22 @@ pub struct ChannelDecl {
     pub span: Range<usize>,
 }
 
+impl From<ast::ChannelDecl> for ChannelDecl {
+    fn from(value: ast::ChannelDecl) -> Self {
+        ChannelDecl {
+            kind: value.kind.into(),
+            name: value.name,
+            sender: value.sender,
+            receiver: value.receiver,
+            buffer: value.buffer.map(|b| b.into()),
+            payload: value.payload.map(|p| p.into()),
+            sender_offset: value.sender_offset,
+            receiver_offset: value.receiver_offset,
+            span: value.span,
+        }
+    }
+}
+
 /// The kind of inter-PD channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum ChannelKind {
@@ -93,6 +126,16 @@ pub enum ChannelKind {
     AsyncUni,
     /// Asynchronous bidirectional: `[Async] Chan a <-> b`
     AsyncBi,
+}
+
+impl From<ast::ChannelKind> for ChannelKind {
+    fn from(value: ast::ChannelKind) -> Self {
+        match value {
+            ast::ChannelKind::AsyncUni => Self::AsyncUni,
+            ast::ChannelKind::AsyncBi => Self::AsyncBi,
+            ast::ChannelKind::SyncUni => Self::SyncUni,
+        }
+    }
 }
 
 impl Display for ChannelKind {

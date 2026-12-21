@@ -6,6 +6,7 @@ use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
 use std::path::PathBuf;
 
+use crate::ast;
 use crate::tyast::data::StructDecl;
 use crate::typ::scope::Scope;
 use crate::typ::typ::{Address, StructTy};
@@ -42,6 +43,28 @@ pub struct System {
     pub filename: String,
 }
 
+impl From<ast::System> for System {
+    fn from(value: ast::System) -> Self {
+        Self {
+            structs: value.structs.iter().map(|s| s.clone().into()).collect(),
+            consts: value.consts.iter().map(|c| c.clone().into()).collect(),
+            memory_regions: value
+                .memory_regions
+                .iter()
+                .map(|m| m.clone().into())
+                .collect(),
+            protection_domains: value
+                .protection_domains
+                .iter()
+                .map(|p| p.clone().into())
+                .collect(),
+            channels: value.channels.iter().map(|c| c.clone().into()).collect(),
+            system: value.system.map(|s| s.into()),
+            filename: value.filename,
+        }
+    }
+}
+
 #[repr(u64)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PageSize {
@@ -50,6 +73,15 @@ pub enum PageSize {
     Small = 0x1000,
     /// 2 MiB large page.
     Large = 0x0020_0000,
+}
+
+impl From<ast::PageSize> for PageSize {
+    fn from(value: ast::PageSize) -> Self {
+        match value {
+            ast::PageSize::Small => PageSize::Small,
+            ast::PageSize::Large => PageSize::Large,
+        }
+    }
 }
 
 /// Memory region declaration.
@@ -90,6 +122,19 @@ pub struct MemoryRegionDecl {
     pub phys_addr: Option<Address>,
     /// Byte span of the entire declaration in the source.
     pub span: Range<usize>,
+}
+
+impl From<ast::MemoryRegionDecl> for MemoryRegionDecl {
+    fn from(value: ast::MemoryRegionDecl) -> Self {
+        Self {
+            security_label: value.security_label.into(),
+            name: value.name,
+            size: value.size.into(),
+            page_size: value.page_size.into(),
+            phys_addr: value.phys_addr.map(|a| a.into()),
+            span: value.span,
+        }
+    }
 }
 
 /// Protection domain declaration.
@@ -142,6 +187,20 @@ pub struct ProtectionDomainDecl {
     pub span: Range<usize>,
 }
 
+impl From<ast::ProtectionDomainDecl> for ProtectionDomainDecl {
+    fn from(value: ast::ProtectionDomainDecl) -> Self {
+        ProtectionDomainDecl {
+            name: value.name,
+            priority: value.priority,
+            irq: value.irq,
+            budget: value.budget,
+            period: value.period,
+            fi: value.fi,
+            span: value.span,
+        }
+    }
+}
+
 /// System composition declaration.
 ///
 /// ## `System` Declaration (`.fis`)
@@ -166,6 +225,15 @@ pub struct SystemDecl {
     pub pds: Vec<(String, usize)>,
     /// Byte span of the entire declaration in the source.
     pub span: Range<usize>,
+}
+
+impl From<ast::SystemDecl> for SystemDecl {
+    fn from(value: ast::SystemDecl) -> Self {
+        SystemDecl {
+            pds: value.pds,
+            span: value.span,
+        }
+    }
 }
 
 impl ProtectionDomainDecl {

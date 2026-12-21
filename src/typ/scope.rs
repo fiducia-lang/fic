@@ -1,5 +1,7 @@
 use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc};
 
+use inkwell::values::AnyValueEnum;
+
 use crate::{
     rtyast_new::{
         builtin::{ArgumentValue, ArrayTy, ConstVal, PointerTy},
@@ -16,7 +18,7 @@ use crate::{
 
 #[derive(Debug, Clone)]
 pub enum Value {
-    LLVMVal,
+    LLVMVal, /*(AnyValueEnum)*/
     Const(ConstVal),
     MemoryRegion(MemoryRegionValue),
     ProtectionDomain(ProtectionDomainValue),

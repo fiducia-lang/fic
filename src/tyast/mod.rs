@@ -26,6 +26,8 @@ pub use program::{EntryBinding, Import, MappingDecl, Program};
 pub use statement::{Assign, Statement, VarDecl};
 pub use system::{MemoryRegionDecl, ProtectionDomainDecl, System, SystemDecl};
 
+use crate::ast;
+
 /// A parsed project: the `.fis` system description and its programs, one
 /// per protection domain.
 ///
@@ -38,4 +40,13 @@ pub struct RawAst {
     /// Each protection domain's program, `programs[i]` implementing
     /// `system.protection_domains[i]`.
     pub programs: Vec<Program>,
+}
+
+impl From<ast::RawAst> for RawAst {
+    fn from(value: ast::RawAst) -> Self {
+        RawAst {
+            system: value.system.into(),
+            programs: value.programs.iter().map(|p| p.clone().into()).collect(),
+        }
+    }
 }

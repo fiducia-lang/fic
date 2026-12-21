@@ -6,7 +6,7 @@
 use serde::Serialize;
 use std::ops::Range;
 
-use crate::typ::typ::Typ;
+use crate::{ast, typ::typ::Typ};
 
 use super::expr::{CExpr, Expr};
 
@@ -19,6 +19,17 @@ pub enum Statement {
     Assign(Assign),
     /// Function call as a statement: `alias.f(..);`.
     Call(CExpr),
+}
+
+impl From<ast::Statement> for Statement {
+    fn from(value: ast::Statement) -> Self {
+        match value {
+            ast::Statement::Decl(d) => Statement::Decl(d.into()),
+            ast::Statement::Assign(a) => Statement::Assign(a.into()),
+            ast::Statement::Call(c) => Statement::Call(c.into()),
+            _ => panic!("No debug statements!!!"),
+        }
+    }
 }
 
 /// A variable declaration.
@@ -51,6 +62,16 @@ pub struct VarDecl {
     pub span: Range<usize>,
 }
 
+impl From<ast::VarDecl> for VarDecl {
+    fn from(value: ast::VarDecl) -> Self {
+        VarDecl {
+            type_name: value.type_name.into(),
+            var_name: value.var_name,
+            span: value.span,
+        }
+    }
+}
+
 /// Assignment AST node.
 #[derive(Debug, Clone)]
 pub struct Assign {
@@ -60,4 +81,14 @@ pub struct Assign {
     pub rhs: Expr,
     /// Byte span of the whole statement, `x = e;`.
     pub span: Range<usize>,
+}
+
+impl From<ast::Assign> for Assign {
+    fn from(value: ast::Assign) -> Self {
+        Self {
+            var_name: value.var_name,
+            rhs: value.rhs.into(),
+            span: value.span,
+        }
+    }
 }

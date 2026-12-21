@@ -19,6 +19,8 @@ use std::ops::Range;
 
 use serde::Serialize;
 
+use crate::ast;
+use crate::tyast::Lit;
 use crate::typ::scope::Scope;
 use crate::typ::typ::Typ;
 
@@ -60,6 +62,42 @@ pub enum Event {
     },
 }
 
+impl From<ast::Event> for Event {
+    fn from(value: ast::Event) -> Self {
+        match value {
+            ast::Event::CMEvent {
+                channel,
+                kind,
+                span,
+            } => Event::CMEvent {
+                channel,
+                kind: kind.into(),
+                span,
+            },
+            ast::Event::IEVENT { irq, kind } => Event::IEVENT {
+                irq,
+                kind: kind.into(),
+            },
+            ast::Event::CPEvent {
+                name,
+                carriers,
+                span,
+            } => Event::CPEvent {
+                name,
+                carriers: carriers
+                    .iter()
+                    .map(|a| Expr {
+                        kind: super::ExprKind::Lit(Lit::Bool(true)),
+                        ty: Typ::Bool,
+                        span: Range { start: 0, end: 0 },
+                    })
+                    .collect(), // TODO!: FIX!!!
+                span,
+            },
+        }
+    }
+}
+
 /// Direction of a [`Event::CMEvent`].
 #[derive(Debug, Clone)]
 pub enum CommKind {
@@ -75,6 +113,17 @@ pub enum CommKind {
     },
 }
 
+impl From<ast::CommKind> for CommKind {
+    fn from(value: ast::CommKind) -> Self {
+        match value {
+            ast::CommKind::Send { expr } => CommKind::Send {
+                expr: expr.map(|e| e.into()),
+            },
+            ast::CommKind::Recv { var } => CommKind::Recv { var },
+        }
+    }
+}
+
 /// Direction of an [`Event::IEVENT`].
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 pub enum IrqKind {
@@ -82,6 +131,15 @@ pub enum IrqKind {
     Await,
     /// `irq!N` — acknowledge.
     Ack,
+}
+
+impl From<ast::IrqKind> for IrqKind {
+    fn from(value: ast::IrqKind) -> Self {
+        match value {
+            ast::IrqKind::Ack => IrqKind::Ack,
+            ast::IrqKind::Await => IrqKind::Await,
+        }
+    }
 }
 
 /// A computation-event declaration.
@@ -125,4 +183,19 @@ pub struct EvtDecl {
     pub body: Vec<Statement>,
     /// Byte span of the declaration in the source.
     pub span: Range<usize>,
+}
+
+impl From<ast::EvtDecl> for EvtDecl {
+    fn from(value: ast::EvtDecl) -> Self {
+        EvtDecl {
+            name: value.name,
+            carriers: value
+                .carriers
+                .iter()
+                .map(|a| (a.0.clone().into(), a.1.clone()))
+                .collect(),
+            body: value.body.iter().map(|s| s.clone().into()).collect(),
+            span: value.span,
+        }
+    }
 }

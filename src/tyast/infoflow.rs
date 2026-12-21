@@ -27,6 +27,8 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+use crate::ast;
+
 /// A two-level security label for information flow control.
 ///
 /// `Low` data can flow anywhere; `High` data must stay at `High`.
@@ -44,6 +46,15 @@ pub enum SecurityLabel {
     Low,
     /// High-security (confidential) data.
     High,
+}
+
+impl From<ast::SecurityLabel> for SecurityLabel {
+    fn from(value: ast::SecurityLabel) -> Self {
+        match value {
+            ast::SecurityLabel::Low => SecurityLabel::Low,
+            ast::SecurityLabel::High => SecurityLabel::High,
+        }
+    }
 }
 
 impl SecurityLabel {

@@ -6,6 +6,8 @@ use std::process::exit;
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
+use fic::typ::scope::Value;
+use fic::{rtyast_new, rtyccfg, tyast};
 use serde::Serialize;
 
 use fic::emit::c::write as write_c;

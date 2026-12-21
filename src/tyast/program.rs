@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
+use crate::ast;
 use crate::typ::scope::Scope;
 use crate::typ::typ::Address;
 
@@ -41,6 +42,23 @@ pub struct Program {
     pub entry_bindings: Vec<EntryBinding>,
 }
 
+impl From<ast::Program> for Program {
+    fn from(value: ast::Program) -> Self {
+        Program {
+            imports: value.imports.iter().map(|i| i.clone().into()).collect(),
+            mappings: value.mappings.iter().map(|m| m.clone().into()).collect(),
+            vars: value.vars.iter().map(|v| v.clone().into()).collect(),
+            events: value.events.iter().map(|e| e.clone().into()).collect(),
+            processes: value.processes.iter().map(|p| p.clone().into()).collect(),
+            entry_bindings: value
+                .entry_bindings
+                .iter()
+                .map(|e| e.clone().into())
+                .collect(),
+        }
+    }
+}
+
 /// One resolved platform entry-point binding: `@bind(<platform>.<entry>)` on
 /// the process at [`Self::process`] (an index into [`Program::processes`]).
 #[derive(Debug, Clone, Serialize)]
@@ -51,6 +69,16 @@ pub struct EntryBinding {
     pub entry: String,
     /// Index into [`Program::processes`] of the bound process.
     pub process: usize,
+}
+
+impl From<ast::EntryBinding> for EntryBinding {
+    fn from(value: ast::EntryBinding) -> Self {
+        Self {
+            platform: value.platform,
+            entry: value.entry,
+            process: value.process,
+        }
+    }
 }
 
 /// An import declaration referencing an external implementation file.
@@ -104,6 +132,16 @@ pub struct Import {
     pub span: Range<usize>,
 }
 
+impl From<ast::Import> for Import {
+    fn from(value: ast::Import) -> Self {
+        Self {
+            path: value.path,
+            alias: value.alias,
+            span: value.span,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Permission {
     /// Read-only.
@@ -118,6 +156,19 @@ pub enum Permission {
     X,
     /// Write-execute.
     WX,
+}
+
+impl From<ast::Permission> for Permission {
+    fn from(value: ast::Permission) -> Self {
+        match value {
+            ast::Permission::R => Permission::R,
+            ast::Permission::RW => Permission::RW,
+            ast::Permission::RX => Permission::RX,
+            ast::Permission::RWX => Permission::RWX,
+            ast::Permission::X => Permission::X,
+            ast::Permission::WX => Permission::WX,
+        }
+    }
 }
 
 impl From<Permission> for u8 {
@@ -180,4 +231,20 @@ pub struct MappingDecl {
     pub vaddr_offset: usize,
     /// Byte span of the entire declaration in the source.
     pub span: Range<usize>,
+}
+
+impl From<ast::MappingDecl> for MappingDecl {
+    fn from(value: ast::MappingDecl) -> Self {
+        MappingDecl {
+            security_label: value.security_label.into(),
+            name: value.name,
+            mem_region: value.mem_region,
+            vaddr: value.vaddr.map(|a| a.into()),
+            perms: value.perms.into(),
+            cached: value.cached,
+            mem_region_offset: value.mem_region_offset,
+            vaddr_offset: value.vaddr_offset,
+            span: value.span,
+        }
+    }
 }

@@ -199,6 +199,9 @@
                 pkgsCross.aarch64-embedded.stdenv.cc.bintools
                 pkgsCross.aarch64-embedded.stdenv.cc
                 pkg-config
+                llvm
+                libffi
+                libxml2
               ];
             }
             // hostCcEnv;
@@ -314,28 +317,28 @@
           };
           devShells.default = craneLib.devShell (
             {
-            packages =
-              (commonArgs.nativeBuildInputs or [ ])
-              ++ (commonArgs.buildInputs or [ ])
-              ++ [
-                pkgs.rust-analyzer-unwrapped
-                pkgs.scc # SLOC counting, in benchmark.yml
-                # foreign/c.rs's C reader: libclang, loaded only when a
-                # project imports a `.h`/`.c` file. `clang-unwrapped` supplies
-                # libclang.so and the matching `clang` for its
-                # `-print-resource-dir`.
-                pkgs.llvmPackages.clang-unwrapped
-              ];
+              packages =
+                (commonArgs.nativeBuildInputs or [ ])
+                ++ (commonArgs.buildInputs or [ ])
+                ++ [
+                  pkgs.rust-analyzer-unwrapped
+                  pkgs.scc # SLOC counting, in benchmark.yml
+                  # foreign/c.rs's C reader: libclang, loaded only when a
+                  # project imports a `.h`/`.c` file. `clang-unwrapped` supplies
+                  # libclang.so and the matching `clang` for its
+                  # `-print-resource-dir`.
+                  pkgs.llvmPackages.clang-unwrapped
+                ];
 
-            LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
-            RUST_SRC_PATH = "${
-              pkgs.rust-bin.${rustChannel}.${rustVersion}.rust-src
-            }/lib/rustlib/src/rust/library";
-            MICROKIT_SDK = mkSdk pkgs;
-            # The image build's cross toolchain, by the names fic reads.
-            GCC = "${pkgs.pkgsCross.aarch64-embedded.stdenv.cc}/bin/aarch64-none-elf-gcc";
-            LD = "${pkgs.pkgsCross.aarch64-embedded.stdenv.cc.bintools.bintools}/bin/aarch64-none-elf-ld";
-          }
+              LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
+              RUST_SRC_PATH = "${
+                pkgs.rust-bin.${rustChannel}.${rustVersion}.rust-src
+              }/lib/rustlib/src/rust/library";
+              MICROKIT_SDK = mkSdk pkgs;
+              # The image build's cross toolchain, by the names fic reads.
+              GCC = "${pkgs.pkgsCross.aarch64-embedded.stdenv.cc}/bin/aarch64-none-elf-gcc";
+              LD = "${pkgs.pkgsCross.aarch64-embedded.stdenv.cc.bintools.bintools}/bin/aarch64-none-elf-ld";
+            }
             // pancakeEnv
             // framacEnv
             // hostCcEnv

@@ -61,6 +61,7 @@ clang-sys = { version = "1", features = ["runtime", "clang_6_0"] }
 # `ConstValue`'s conversions into and out of each Rust integer type
 # (eval/fold.rs): derived, one per width, instead of written out.
 derive_more = { version = "2.1.1", features = ["from", "try_into"] }
+inkwell = { version = "0.10.0", features = ["llvm21-1"] }
 
 [dev-dependencies]
 # The ring's layout constants, checked against `tast::ring`'s copy.

@@ -1,8 +1,11 @@
+//! Scope definition for mapping types to references and variables to their value.
+
 use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc};
 
 use inkwell::values::AnyValueEnum;
 
 use crate::{
+    foreign_new::clang::ClangReader,
     rtyast_new::{
         builtin::{ArgumentValue, ArrayTy, ConstVal, PointerTy},
         channel::ChannelValue,
@@ -35,9 +38,12 @@ pub struct Scope {
     pub values: HashMap<String, (Option<Value>, Rc<RefCell<Typ>>)>,
     pub typ: HashMap<typ::Typ, Rc<RefCell<Typ>>>,
     pub parent: Option<Rc<RefCell<Scope>>>,
+    pub clang_reader: Option<Rc<ClangReader>>,
 }
 
 impl Scope {
+    /// Get a type reference from a unresolved type. (Helpful for making sure variables of the same
+    /// type have the same type reference for type checking and don't have to do a deep check.)
     pub fn get_type(&mut self, typ: typ::Typ) -> Option<Rc<RefCell<Typ>>> {
         match self.typ.get(&typ) {
             None => match &self.parent.clone() {
@@ -51,6 +57,7 @@ impl Scope {
         }
     }
 
+    /// For types that are not explicitly defined and named by the developer (i.e. pointer types, integer types, etc), create a reference in our type list, to ensure that these types are resolved to the same reference in the future.
     fn create_default_type(&mut self, typ: typ::Typ) -> Option<Rc<RefCell<Typ>>> {
         match self.typ.get(&typ) {
             None => match typ.clone() {
@@ -71,18 +78,24 @@ impl Scope {
                     Some(t) => Some(self.insert_type(typ, Typ::Pointer(PointerTy { ty: t }))),
                     None => None,
                 },
-                _ => None,
+                _ => {
+                    println!("{:?}", typ);
+                    None
+                }
             },
             Some(t) => Some(t.clone()),
         }
     }
 
-    fn insert_type(&mut self, typ: typ::Typ, rtyp: Typ) -> Rc<RefCell<Typ>> {
+    /// Insert a new type into the current scope
+    pub fn insert_type(&mut self, typ: typ::Typ, rtyp: Typ) -> Rc<RefCell<Typ>> {
         let t = Rc::new(RefCell::new(rtyp));
         self.typ.insert(typ, t.clone());
         t
     }
 
+    /// Get the type reference for a variable in this scope, checks parent scopes if not found in
+    /// current scope.
     pub fn get_var_type(&self, id: String) -> Option<Rc<RefCell<Typ>>> {
         match self.values.get(&id) {
             Some(v) => Some(v.1.clone()),
@@ -92,6 +105,8 @@ impl Scope {
             },
         }
     }
+
+    /// Get the current value of a given variable.
     pub fn get_var(&self, id: String) -> Option<Value> {
         match self.values.get(&id) {
             Some(v) => v.0.clone(),
@@ -102,6 +117,8 @@ impl Scope {
         }
     }
 
+    /// Get all variables of a given type currently in scope.
+    /// TODO!: Check parent too; Return variable name alongside its value.
     pub fn get_all_of_type(&self, typ: Rc<RefCell<Typ>>) -> Rc<[Value]> {
         let mut vs = vec![];
         for (name, (value, vtyp)) in &self.values {
@@ -112,5 +129,15 @@ impl Scope {
             }
         }
         vs.into()
+    }
+
+    pub fn get_clang_reader(&self) -> Rc<ClangReader> {
+        match &self.clang_reader {
+            Some(v) => v.clone(),
+            None => match &self.parent {
+                Some(p) => p.borrow().get_clang_reader(),
+                None => panic!("No clang reader"),
+            },
+        }
     }
 }

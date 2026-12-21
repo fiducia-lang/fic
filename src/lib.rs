@@ -121,6 +121,7 @@ pub mod ccfg;
 pub mod emit;
 pub mod error;
 pub mod foreign;
+pub mod foreign_new;
 pub mod frontend;
 pub mod microkit;
 pub mod middle;

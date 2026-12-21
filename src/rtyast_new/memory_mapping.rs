@@ -1,3 +1,5 @@
+//! Type and value definitions for memory mappings.
+
 use std::{cell::RefCell, rc::Rc};
 
 use crate::{

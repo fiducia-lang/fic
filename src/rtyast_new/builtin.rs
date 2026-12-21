@@ -1,3 +1,5 @@
+//! Type definitions for builtin types and their values, such as integers, arrays, const values, etc.
+
 use std::{cell::RefCell, rc::Rc};
 
 use crate::typ::{rtyp::Typ, typ};

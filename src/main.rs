@@ -1,12 +1,14 @@
 //! Fiducia Compiler CLI
 
 use std::fs::write;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
 use fic::typ::scope::Value;
+use fic::typ::{rtyp, typ};
 use fic::{rtyast_new, rtyccfg, tyast};
 use serde::Serialize;
 
@@ -229,6 +231,54 @@ fn main() -> Result<()> {
             let out = output_path(input, ext, cli.output.as_ref());
             emit_xta::write(&nta, &out, cli.pretty)?;
             eprintln!("  \u{2713} UPPAAL model written to {}", out.display());
+        }
+        // TEMPORARY
+        Some("rty_test") => {
+            let (rawast, mut foreign, env, tenv) = parse(input, &cli.include)?;
+            let tyast: tyast::RawAst = rawast.into();
+            let system = rtyast_new::system::build(tyast, input.clone());
+            let ccfg = rtyccfg::build::build(&system);
+            let dd_pd = system.scope.borrow_mut().get_var("dd".to_string());
+            if let Some(Value::ProtectionDomain(p)) = dd_pd {
+                let test_import = p.scope.borrow_mut().get_var("test".to_string());
+                if let Some(Value::Import(i)) = test_import {
+                    let mut import_scope = i.scope.borrow_mut();
+                    let test_struct = import_scope.get_type(typ::Typ::NamedType("test".into()));
+                    let test_function = import_scope.get_var_type("testa".to_string());
+                    if let Some(s) = test_struct.clone() {
+                        let s_borrowed = s.borrow_mut();
+                        match s_borrowed.deref().clone() {
+                            rtyp::Typ::Struct(st) => {
+                                for sf in st.fields.iter() {
+                                    println!("{}, {:?}", sf.name, sf.ty);
+                                }
+                            }
+                            _ => println!("WRONG TYPE!!"),
+                        }
+                    } else {
+                        println!("No Type");
+                    }
+                    if let Some(f) = test_function {
+                        let f_borrowed = f.borrow_mut();
+                        match f_borrowed.deref().clone() {
+                            rtyp::Typ::Function(ft) => {
+                                for fa in ft.args.iter() {
+                                    println!("{:?}", fa);
+                                    assert_eq!(fa.clone(), test_struct.clone().unwrap());
+                                }
+                            }
+                            _ => println!("WRONG TYPE!!"),
+                        }
+                    } else {
+                        println!("No function!");
+                    }
+                } else {
+                    println!("No import!!");
+                }
+            } else {
+                println!("No dd!!");
+            }
+            println!("{}", ccfg.programs.len());
         }
         // Default: compile to a Microkit bootable image.
         None => {

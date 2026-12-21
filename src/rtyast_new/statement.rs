@@ -1,3 +1,5 @@
+//! Definitions for event statements
+
 use std::{cell::RefCell, rc::Rc};
 
 use crate::{

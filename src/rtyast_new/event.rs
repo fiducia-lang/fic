@@ -1,3 +1,4 @@
+//! Type and value definitions for events.
 use std::{cell::RefCell, collections::HashMap, range::Range, rc::Rc};
 
 use crate::{
@@ -86,6 +87,7 @@ pub fn build_event(
         values: HashMap::new(),
         typ: HashMap::new(),
         parent: Some(parent),
+        clang_reader: None,
     }));
     let carriers;
     {

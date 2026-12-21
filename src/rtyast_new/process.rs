@@ -1,3 +1,5 @@
+//! Type and value definitions for named processes and their bodies.
+
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use crate::{
@@ -107,6 +109,7 @@ pub fn build_process(
         values: HashMap::new(),
         typ: HashMap::new(),
         parent: Some(parent),
+        clang_reader: None,
     }));
 
     let params;

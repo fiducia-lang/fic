@@ -1,3 +1,5 @@
+//! Type and value definitions for protection domains.
+
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use crate::{
@@ -30,6 +32,7 @@ pub fn build_protection_domain(
         values: HashMap::new(),
         typ: HashMap::new(),
         parent: Some(parent),
+        clang_reader: None,
     }));
 
     for vd in &program.vars {

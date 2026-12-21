@@ -1,3 +1,4 @@
+//! Type and value definitions for Channels.
 use std::{cell::RefCell, rc::Rc};
 
 use crate::{

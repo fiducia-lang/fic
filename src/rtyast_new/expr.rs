@@ -1,10 +1,17 @@
+//! Expression definitions
+
 use std::{cell::RefCell, ops::Range, rc::Rc};
 
 use serde::Serialize;
 
 use crate::{
     tyast,
-    typ::{rtyp::Typ, scope::Scope},
+    typ::{
+        check::Checker,
+        rtyp::{InferTy, Typ},
+        scope::{Scope, Value},
+        typ,
+    },
 };
 
 /// A literal value — the base case of the expression grammar.
@@ -220,5 +227,124 @@ pub fn build_expr(expr: &tyast::Expr, scope: Rc<RefCell<Scope>>) -> Expr {
     Expr {
         kind: expr_kind,
         ty: scope.borrow_mut().get_type(expr.ty.clone()).unwrap(),
+    }
+}
+
+impl Checker for Lit {
+    fn check_type(&mut self, scope: Rc<RefCell<Scope>>) -> bool {
+        true
+    }
+
+    fn infer_type(&mut self, scope: Rc<RefCell<Scope>>) -> Rc<RefCell<Typ>> {
+        match self {
+            Lit::Bool(_) => scope.borrow_mut().get_type(typ::Typ::Bool).unwrap(),
+            Lit::Int(v) => Rc::new(RefCell::new(Typ::Unknown(InferTy::Integer {
+                signed: false,
+                min_size: 64 - i64::leading_zeros(*v) as usize,
+            }))),
+            Lit::Hex(v) => Rc::new(RefCell::new(Typ::Unknown(InferTy::Integer {
+                signed: false,
+                min_size: 64 - u64::leading_zeros(*v) as usize,
+            }))),
+        }
+    }
+}
+
+impl Checker for Expr {
+    fn check_type(&mut self, scope: Rc<RefCell<Scope>>) -> bool {
+        todo!();
+    }
+
+    /// Basic type inferer for expressions (INCOMPLETE!!!)
+    fn infer_type(&mut self, scope: Rc<RefCell<Scope>>) -> Rc<RefCell<Typ>> {
+        let typ = self.ty.borrow().clone();
+        match typ {
+            Typ::Unknown(_) => {
+                self.ty = match &mut self.kind {
+                    ExprKind::Lit(l) => l.infer_type(scope),
+                    ExprKind::Var(v) => match scope.borrow().get_var_type(v.clone()) {
+                        None => Rc::new(RefCell::new(Typ::Error)),
+                        Some(t) => t,
+                    },
+                    ExprKind::Call(c) => {
+                        let v = scope.borrow().get_var(c.alias.clone());
+                        if let Some(import) = v {
+                            let fn_type = match import {
+                                Value::Import(i) => {
+                                    if let Some(f) =
+                                        i.scope.borrow().get_var_type(c.fn_name.clone())
+                                    {
+                                        match &*f.borrow() {
+                                            Typ::Function(f) => f.clone(),
+                                            _ => return Rc::new(RefCell::new(Typ::Error)),
+                                        }
+                                    } else {
+                                        return Rc::new(RefCell::new(Typ::Error));
+                                    }
+                                }
+                                _ => return Rc::new(RefCell::new(Typ::Error)),
+                            };
+
+                            for (i, arg) in c.args.iter_mut().enumerate() {
+                                match fn_type.args.get(i) {
+                                    None => return Rc::new(RefCell::new(Typ::Error)),
+                                    Some(a) => {
+                                        if arg.infer_type(scope.clone()) != a.clone() {
+                                            return Rc::new(RefCell::new(Typ::Error));
+                                        }
+                                    }
+                                }
+                            }
+                            fn_type.ret.clone()
+                        } else {
+                            return Rc::new(RefCell::new(Typ::Error));
+                        }
+                    }
+                    // TODO: ONLY ALLOW SIZED TYPES
+                    ExprKind::Sizeof(_) => Rc::new(RefCell::new(Typ::Unknown(InferTy::Integer {
+                        signed: false,
+                        min_size: todo!(),
+                    }))),
+                    ExprKind::Unary { op, operand } => {
+                        let expr_type = operand.infer_type(scope.clone());
+                        match op {
+                            UnaryOp::Neg => {
+                                todo!()
+                            }
+                            _ => todo!(),
+                        }
+                    }
+                    ExprKind::Binary { op, lhs, rhs } => {
+                        let lhs_typ = lhs.infer_type(scope.clone());
+                        let rhs_typ = rhs.infer_type(scope.clone());
+                        match op {
+                            _ => Rc::new(RefCell::new(Typ::Error)),
+                        }
+                    }
+                    ExprKind::Field { expr, field } => {
+                        let expr_typ = expr.infer_type(scope);
+                        let field_typ = match &*expr_typ.borrow() {
+                            Typ::Struct(s) => {
+                                for f in s.fields.iter() {
+                                    if f.name == field.clone() {
+                                        return f.ty.clone();
+                                    }
+                                }
+                                return Rc::new(RefCell::new(Typ::Error));
+                            }
+                            _ => Rc::new(RefCell::new(Typ::Error)),
+                        };
+                        field_typ
+                    }
+                    ExprKind::Cast { expr, ty } => {
+                        let _expr_type = expr.infer_type(scope);
+                        // TODO: CHECK IF expr_type CAN CAST BEFORE RETURNING
+                        ty.clone()
+                    }
+                }
+            }
+            _ => {}
+        };
+        self.ty.clone()
     }
 }

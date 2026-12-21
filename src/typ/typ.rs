@@ -74,7 +74,7 @@ impl From<ast::Type> for Typ {
                 ast::PrimitiveType::UInt32 => Typ::UInteger(UIntTy::UInt32),
                 ast::PrimitiveType::UInt64 => Typ::UInteger(UIntTy::UInt64),
                 ast::PrimitiveType::Bool => Typ::Bool,
-                ast::PrimitiveType::Byte => Typ::UChar,
+                ast::PrimitiveType::Byte => Typ::UChar, // TBD!
                 ast::PrimitiveType::Address => Typ::Pointer(PointerTy {
                     ty: Box::new(Typ::Void),
                 }),

@@ -17,6 +17,10 @@ use crate::{
     },
 };
 
+/// Builds a System of CCFGs from an rtyast_new System
+///
+/// Currently doesn't query for entry bindings and uses hardcoded Init and Notified names for
+/// processes. This is to be fixed.
 pub fn build(system: &System) -> super::system::System {
     let system_scope = system.scope.borrow();
     let mut orchestrations = vec![];
@@ -26,10 +30,10 @@ pub fn build(system: &System) -> super::system::System {
             let pd_scope = pd_val.scope.borrow();
             let init_process = pd_scope.get_var("Init".to_string());
             if let Some(Value::Process(p)) = init_process {
-                let init = to_ccfg(p);
+                let init = to_ccfg("Init".to_string(), p);
                 let notified_process = pd_scope.get_var("Notified".to_string());
                 if let Some(Value::Process(p)) = notified_process {
-                    let notified = to_ccfg(p);
+                    let notified = to_ccfg("Notified".to_string(), p);
                     orchestrations.push(Orchestration {
                         init: init,
                         notified: notified,
@@ -44,12 +48,13 @@ pub fn build(system: &System) -> super::system::System {
     }
 }
 
-pub fn to_ccfg(process: ProcessValue) -> Ccfg {
+pub fn to_ccfg(name: String, process: ProcessValue) -> Ccfg {
     let mut flattener = Flattener {
         edges: vec![],
         refs: HashMap::new(),
         next: 2,
     };
+    flattener.refs.insert(name, 0);
 
     flattener.flatten(process.body, 0, 1, None, process.scope.clone());
 
@@ -67,6 +72,7 @@ pub struct Flattener {
 }
 
 impl Flattener {
+    /// Flattens a process into a graph of edges of a CCFG and inlines any process references.
     pub fn flatten(
         &mut self,
         process: Process,

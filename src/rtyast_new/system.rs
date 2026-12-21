@@ -1,6 +1,9 @@
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+//! System definition
+
+use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc};
 
 use crate::{
+    foreign_new::{clang::ClangReader, reader::Reader},
     rtyast_new::{
         builtin::ConstVal,
         channel::{build_channel, ChannelTy, ChannelValue},
@@ -21,11 +24,13 @@ pub struct System {
     pub scope: Rc<RefCell<Scope>>,
 }
 
-pub fn build(ast: RawAst) -> System {
+/// Builds rtyast_new System from tyast.
+pub fn build(ast: RawAst, directory: PathBuf) -> System {
     let scope_ref = Rc::new(RefCell::new(Scope {
         values: HashMap::new(),
         typ: HashMap::new(),
         parent: None,
+        clang_reader: Some(Rc::new(ClangReader::initialise(directory))),
     }));
     for st in &ast.system.structs {
         let mut scope = scope_ref.borrow_mut();

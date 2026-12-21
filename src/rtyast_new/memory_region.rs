@@ -1,3 +1,5 @@
+//! Type and value definitions for memory regions.
+
 use crate::rtyast_new::infoflow::SecurityLabel;
 
 #[derive(Clone, Eq, PartialEq, Debug)]

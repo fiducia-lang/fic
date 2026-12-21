@@ -1,3 +1,5 @@
+//! Type definitions for structs.
+
 use std::{cell::RefCell, rc::Rc};
 
 use crate::typ::rtyp::Typ;

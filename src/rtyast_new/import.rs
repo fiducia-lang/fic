@@ -1,6 +1,9 @@
+//! Value definition for imports.
+
 use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc};
 
 use crate::{
+    foreign_new::{clang::ClangReader, reader::Reader},
     tyast::Import,
     typ::{
         rtyp::Typ,
@@ -23,7 +26,15 @@ pub fn build_import(
         values: HashMap::new(),
         typ: HashMap::new(),
         parent: Some(parent.clone()),
+        clang_reader: None,
     }));
+    match import.path.extension().unwrap().to_str().unwrap() {
+        "h" => {
+            let reader = scope_ref.borrow().get_clang_reader();
+            reader.read(import.path.clone(), scope_ref.clone());
+        }
+        _ => {}
+    };
     (
         Some(Value::Import(ImportValue {
             path: import.path.clone(),

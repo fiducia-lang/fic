@@ -35,7 +35,7 @@ pub enum Typ {
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum InferTy {
-    Integer,
+    Integer { signed: bool, min_size: usize },
     Float,
     Unknown,
 }

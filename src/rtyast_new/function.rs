@@ -1,3 +1,5 @@
+//! Function type definitions
+
 use std::{cell::RefCell, rc::Rc};
 
 use crate::typ::rtyp::Typ;

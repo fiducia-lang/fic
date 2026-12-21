@@ -11,3 +11,7 @@ pub struct Orchestration {
     /// `microkit.protected`'s graph, if the program binds it.
     pub protected: Option<Ccfg>,
 }
+
+pub struct System {
+    pub programs: Vec<Orchestration>,
+}

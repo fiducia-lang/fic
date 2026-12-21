@@ -6,7 +6,10 @@ use crate::{
         process::{Process, ProcessValue},
         system::System,
     },
-    rtyccfg::graph::{Ccfg, Edge, Label},
+    rtyccfg::{
+        graph::{Ccfg, Edge, Label},
+        system::Orchestration,
+    },
     typ::{
         rtyp::Typ,
         scope::{Scope, Value},
@@ -14,36 +17,46 @@ use crate::{
     },
 };
 
-pub fn build(system: &System) {
+pub fn build(system: &System) -> super::system::System {
     let system_scope = system.scope.borrow();
+    let mut orchestrations = vec![];
     let pds = system_scope.get_all_of_type(Rc::new(RefCell::new(Typ::ProtectionDomain)));
     for pd in pds.iter() {
         if let Value::ProtectionDomain(pd_val) = pd {
             let pd_scope = pd_val.scope.borrow();
-            let init_process = pd_scope.get_var("init".to_string());
+            let init_process = pd_scope.get_var("Init".to_string());
             if let Some(Value::Process(p)) = init_process {
                 let init = to_ccfg(p);
+                let notified_process = pd_scope.get_var("Notified".to_string());
+                if let Some(Value::Process(p)) = notified_process {
+                    let notified = to_ccfg(p);
+                    orchestrations.push(Orchestration {
+                        init: init,
+                        notified: notified,
+                        protected: None,
+                    });
+                }
             }
         }
+    }
+    super::system::System {
+        programs: orchestrations,
     }
 }
 
 pub fn to_ccfg(process: ProcessValue) -> Ccfg {
-    let edges = vec![];
-    /*match process.body {
-        Process::Skip => edges.push(Edge {
-            source: 0,
-            process_scope: process.scope.clone(),
-            guard: None,
-            label: None,
-            target: 1,
-        }),
-    };*/
+    let mut flattener = Flattener {
+        edges: vec![],
+        refs: HashMap::new(),
+        next: 2,
+    };
+
+    flattener.flatten(process.body, 0, 1, None, process.scope.clone());
 
     Ccfg {
         entry: 0,
-        exits: vec![].into(),
-        edges: edges.into(),
+        exits: vec![1].into(),
+        edges: flattener.edges.iter().map(|e| e.clone()).collect(),
     }
 }
 
@@ -51,7 +64,6 @@ pub struct Flattener {
     edges: Vec<Edge>,
     refs: HashMap<String, u64>,
     next: u64,
-    scope: Rc<RefCell<Scope>>,
 }
 
 impl Flattener {
@@ -66,7 +78,7 @@ impl Flattener {
         match process {
             Process::Decl(_) => self.edges.push(Edge {
                 source: from,
-                process_scope: self.scope.clone(),
+                process_scope: scope.clone(),
                 guard,
                 label: None,
                 target: to,
@@ -98,14 +110,14 @@ impl Flattener {
             Process::Div => {
                 self.edges.push(Edge {
                     source: from,
-                    process_scope: self.scope.clone(),
+                    process_scope: scope.clone(),
                     guard,
                     label: Some(Label::Hang),
                     target: self.next,
                 });
                 self.edges.push(Edge {
                     source: self.next,
-                    process_scope: self.scope.clone(),
+                    process_scope: scope.clone(),
                     guard: None,
                     label: Some(Label::Hang),
                     target: self.next,
@@ -125,7 +137,7 @@ impl Flattener {
                 }
                 self.edges.push(Edge {
                     source: prev,
-                    process_scope: self.scope.clone(),
+                    process_scope: scope.clone(),
                     guard: None,
                     label: None,
                     target: to,
@@ -133,7 +145,7 @@ impl Flattener {
             }
             Process::Skip => self.edges.push(Edge {
                 source: from,
-                process_scope: self.scope.clone(),
+                process_scope: scope.clone(),
                 guard,
                 label: None,
                 target: to,
@@ -143,30 +155,82 @@ impl Flattener {
                 match *p {
                     Process::Decl(_) | Process::Skip => self.edges.push(Edge {
                         source: from,
-                        process_scope: self.scope.clone(),
+                        process_scope: scope.clone(),
                         guard,
                         label,
                         target: to,
                     }),
-                    Process::ProcessRef { name, params } => {
-                        todo!()
-                    }
+                    Process::ProcessRef { name, params } => match self.refs.get(&name) {
+                        Some(i) => {
+                            self.edges.push(Edge {
+                                source: from,
+                                process_scope: scope.clone(),
+                                guard,
+                                label,
+                                target: i.clone(),
+                            });
+                        }
+                        None => {
+                            let s = scope.borrow_mut();
+                            let process_value = s.get_var(name.clone());
+                            if let Some(Value::Process(p)) = process_value {
+                                self.edges.push(Edge {
+                                    source: from,
+                                    process_scope: scope.clone(),
+                                    guard,
+                                    label,
+                                    target: self.next,
+                                });
+                                self.refs.insert(name, self.next);
+                                self.next += 1;
+                                self.flatten(p.body, self.next - 1, to, None, p.scope.clone());
+                            } else {
+                                panic!("No process called {}", name);
+                            }
+                        }
+                    },
                     rest => {
                         self.edges.push(Edge {
                             source: from,
-                            process_scope: self.scope.clone(),
+                            process_scope: scope.clone(),
                             guard,
                             label,
                             target: self.next,
                         });
                         self.next += 1;
-                        self.flatten(rest, self.next - 1, to, None, scope)
+                        self.flatten(rest, self.next - 1, to, None, scope.clone())
                     }
                 }
             }
-            Process::ProcessRef { name, params } => {
-                todo!()
-            }
+            Process::ProcessRef { name, params } => match self.refs.get(&name) {
+                Some(i) => {
+                    self.edges.push(Edge {
+                        source: from,
+                        process_scope: scope.clone(),
+                        guard,
+                        label: None,
+                        target: i.clone(),
+                    });
+                }
+                None => {
+                    let s = scope.borrow_mut();
+                    let process_value = s.get_var(name.clone());
+                    if let Some(Value::Process(p)) = process_value {
+                        self.edges.push(Edge {
+                            source: from,
+                            process_scope: scope.clone(),
+                            guard,
+                            label: None,
+                            target: self.next,
+                        });
+                        self.refs.insert(name, self.next);
+                        self.next += 1;
+                        self.flatten(p.body, self.next - 1, to, None, p.scope.clone());
+                    } else {
+                        panic!("No process called {}", name);
+                    }
+                }
+            },
         }
     }
 }
